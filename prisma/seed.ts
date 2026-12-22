@@ -1,0 +1,469 @@
+import "dotenv/config";
+import { PrismaClient } from "../src/generated/prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import bcrypt from "bcryptjs";
+
+const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+const prisma = new PrismaClient({ adapter });
+
+async function main() {
+  const templates = await Promise.all([
+    prisma.template.upsert({
+      where: { key: "minimal" },
+      update: {},
+      create: {
+        key: "minimal",
+        name: "Minimal",
+        description: "Clean, centered, lots of whitespace. Great for boutique brands.",
+        previewImageUrl: "/templates/minimal.svg",
+        defaultTheme: {
+          primaryColor: "#16a34a",
+          secondaryColor: "#111827",
+          logoUrl: "",
+          heroHeadline: "Simple things, made well.",
+          heroSubtext: "A small batch of products we love.",
+        },
+      },
+    }),
+    prisma.template.upsert({
+      where: { key: "classic" },
+      update: {},
+      create: {
+        key: "classic",
+        name: "Classic",
+        description: "Traditional storefront with a bold header banner and product grid.",
+        previewImageUrl: "/templates/classic.svg",
+        defaultTheme: {
+          primaryColor: "#b45309",
+          secondaryColor: "#292524",
+          logoUrl: "",
+          heroHeadline: "Quality goods since day one.",
+          heroSubtext: "Handpicked products, delivered with care.",
+        },
+      },
+    }),
+    prisma.template.upsert({
+      where: { key: "bold" },
+      update: {},
+      create: {
+        key: "bold",
+        name: "Bold",
+        description: "Dark, high-contrast, statement typography for streetwear & electronics.",
+        previewImageUrl: "/templates/bold.svg",
+        defaultTheme: {
+          primaryColor: "#f97316",
+          secondaryColor: "#000000",
+          logoUrl: "",
+          heroHeadline: "Own the moment.",
+          heroSubtext: "Drop-tested. Limited runs. No restocks.",
+        },
+      },
+    }),
+    prisma.template.upsert({
+      where: { key: "fashion" },
+      update: {},
+      create: {
+        key: "fashion",
+        name: "Fashion",
+        description: "Editorial lookbook feel — full-bleed imagery and generous whitespace for apparel.",
+        previewImageUrl: "/templates/fashion.svg",
+        defaultTheme: {
+          primaryColor: "#111827",
+          secondaryColor: "#f7f5f2",
+          logoUrl: "",
+          heroHeadline: "The new season.",
+          heroSubtext: "Considered pieces, made to last.",
+        },
+      },
+    }),
+    prisma.template.upsert({
+      where: { key: "food" },
+      update: {},
+      create: {
+        key: "food",
+        name: "Food & Restaurant",
+        description: "Warm, appetizing, menu-style grid — built for cafés, bakeries, and restaurants.",
+        previewImageUrl: "/templates/food.svg",
+        defaultTheme: {
+          primaryColor: "#ea580c",
+          secondaryColor: "#7c2d12",
+          logoUrl: "",
+          heroHeadline: "Made fresh, delivered fast.",
+          heroSubtext: "Locally sourced ingredients, every single day.",
+        },
+      },
+    }),
+    prisma.template.upsert({
+      where: { key: "electronics" },
+      update: {},
+      create: {
+        key: "electronics",
+        name: "Electronics",
+        description: "Dark, spec-forward, tech-store aesthetic with attribute badges and a configurator feel.",
+        previewImageUrl: "/templates/electronics.svg",
+        defaultTheme: {
+          primaryColor: "#22d3ee",
+          secondaryColor: "#0b0e14",
+          logoUrl: "",
+          heroHeadline: "Engineered for performance.",
+          heroSubtext: "Next-gen hardware, benchmarked and ready to ship.",
+        },
+      },
+    }),
+  ]);
+
+  const [starterPlan, growthPlan, proPlan] = await Promise.all([
+    prisma.plan.upsert({
+      where: { key: "starter" },
+      update: {
+        name: "Starter",
+        priceInPaise: 49900,
+        yearlyPriceInPaise: 479000,
+        features: [
+          "Up to 50 products",
+          "1 owner seat",
+          "Free *.shopit.app subdomain",
+          "30-day analytics",
+          "Razorpay & PhonePe checkout",
+        ],
+        entitlements: {
+          maxProducts: 50,
+          maxStaff: 1,
+          customDomain: false,
+          analyticsHistoryDays: 30,
+          whatsappNotifications: false,
+          removePoweredBy: false,
+        },
+      },
+      create: {
+        key: "starter",
+        name: "Starter",
+        priceInPaise: 49900,
+        yearlyPriceInPaise: 479000,
+        billingInterval: "MONTHLY",
+        features: [
+          "Up to 50 products",
+          "1 owner seat",
+          "Free *.shopit.app subdomain",
+          "30-day analytics",
+          "Razorpay & PhonePe checkout",
+        ],
+        entitlements: {
+          maxProducts: 50,
+          maxStaff: 1,
+          customDomain: false,
+          analyticsHistoryDays: 30,
+          whatsappNotifications: false,
+          removePoweredBy: false,
+        },
+      },
+    }),
+    prisma.plan.upsert({
+      where: { key: "growth" },
+      update: {
+        name: "Growth",
+        priceInPaise: 99900,
+        yearlyPriceInPaise: 959000,
+        features: [
+          "Up to 500 products",
+          "Up to 5 team members",
+          "Custom domain + SSL",
+          "WhatsApp order alerts",
+          "365-day analytics",
+        ],
+        entitlements: {
+          maxProducts: 500,
+          maxStaff: 5,
+          customDomain: true,
+          analyticsHistoryDays: 365,
+          whatsappNotifications: true,
+          removePoweredBy: false,
+        },
+      },
+      create: {
+        key: "growth",
+        name: "Growth",
+        priceInPaise: 99900,
+        yearlyPriceInPaise: 959000,
+        billingInterval: "MONTHLY",
+        features: [
+          "Up to 500 products",
+          "Up to 5 team members",
+          "Custom domain + SSL",
+          "WhatsApp order alerts",
+          "365-day analytics",
+        ],
+        entitlements: {
+          maxProducts: 500,
+          maxStaff: 5,
+          customDomain: true,
+          analyticsHistoryDays: 365,
+          whatsappNotifications: true,
+          removePoweredBy: false,
+        },
+      },
+    }),
+    prisma.plan.upsert({
+      where: { key: "pro" },
+      update: {
+        name: "Pro",
+        priceInPaise: 199900,
+        yearlyPriceInPaise: 1919000,
+        features: [
+          "Unlimited products",
+          "Up to 25 team members",
+          "Custom domain + SSL",
+          "Remove Powered by Shopit",
+          "Priority support & 3-year analytics",
+        ],
+        entitlements: {
+          maxProducts: 100000,
+          maxStaff: 25,
+          customDomain: true,
+          analyticsHistoryDays: 1095,
+          whatsappNotifications: true,
+          removePoweredBy: true,
+        },
+      },
+      create: {
+        key: "pro",
+        name: "Pro",
+        priceInPaise: 199900,
+        yearlyPriceInPaise: 1919000,
+        billingInterval: "MONTHLY",
+        features: [
+          "Unlimited products",
+          "Up to 25 team members",
+          "Custom domain + SSL",
+          "Remove Powered by Shopit",
+          "Priority support & 3-year analytics",
+        ],
+        entitlements: {
+          maxProducts: 100000,
+          maxStaff: 25,
+          customDomain: true,
+          analyticsHistoryDays: 1095,
+          whatsappNotifications: true,
+          removePoweredBy: true,
+        },
+      },
+    }),
+  ]);
+
+  await prisma.planCoupon.upsert({
+    where: { code: "LAUNCH20" },
+    update: {},
+    create: { code: "LAUNCH20", discountPercent: 20, maxRedemptions: 1000, isActive: true },
+  });
+
+  const demoPasswordHash = await bcrypt.hash("password123", 10);
+  const demoUser = await prisma.user.upsert({
+    where: { email: "demo@shopit.app" },
+    update: { emailVerified: new Date() },
+    create: {
+      name: "Demo Merchant",
+      email: "demo@shopit.app",
+      emailVerified: new Date(),
+      passwordHash: demoPasswordHash,
+    },
+  });
+
+  const demoStore = await prisma.store.upsert({
+    where: { subdomain: "demo" },
+    update: { customFields: { founded_year: 2021 }, productCardStyle: "IMAGE_FOCUSED" },
+    create: {
+      ownerId: demoUser.id,
+      name: "Demo Coffee Co.",
+      subdomain: "demo",
+      templateId: templates[0].id,
+      status: "ACTIVE",
+      productCardStyle: "IMAGE_FOCUSED",
+      theme: {
+        primaryColor: "#16a34a",
+        secondaryColor: "#111827",
+        logoUrl: "",
+        heroHeadline: "Small-batch coffee, roasted weekly.",
+        heroSubtext: "Ethically sourced beans, delivered fresh across India.",
+      },
+      customFields: { founded_year: 2021 },
+    },
+  });
+
+  await prisma.storeProfile.upsert({
+    where: { storeId: demoStore.id },
+    update: { onboardingStep: 8 },
+    create: {
+      storeId: demoStore.id,
+      businessLegalName: "Demo Coffee Roasters Pvt. Ltd.",
+      businessCategory: "Food & Beverage",
+      supportEmail: "hello@demo.shopit.app",
+      supportPhone: "+919876543210",
+      onboardingStep: 8,
+      onboardingCompletedAt: new Date(),
+    },
+  });
+
+  await prisma.storeMember.upsert({
+    where: { storeId_userId: { storeId: demoStore.id, userId: demoUser.id } },
+    update: { role: "OWNER", isActive: true },
+    create: { storeId: demoStore.id, userId: demoUser.id, role: "OWNER", isActive: true },
+  });
+
+  await prisma.discount.upsert({
+    where: { storeId_code: { storeId: demoStore.id, code: "WELCOME10" } },
+    update: {},
+    create: { storeId: demoStore.id, code: "WELCOME10", type: "PERCENT", value: 10 },
+  });
+
+  await prisma.customFieldDefinition.upsert({
+    where: { storeId_scope_key: { storeId: demoStore.id, scope: "PRODUCT", key: "size" } },
+    update: {},
+    create: {
+      storeId: demoStore.id,
+      scope: "PRODUCT",
+      key: "size",
+      label: "Size",
+      fieldType: "SELECT",
+      options: ["250g", "500g", "1kg"],
+      sortOrder: 0,
+    },
+  });
+  await prisma.customFieldDefinition.upsert({
+    where: { storeId_scope_key: { storeId: demoStore.id, scope: "PRODUCT", key: "roast_level" } },
+    update: {},
+    create: {
+      storeId: demoStore.id,
+      scope: "PRODUCT",
+      key: "roast_level",
+      label: "Roast level",
+      fieldType: "SELECT",
+      options: ["Light", "Medium", "Dark"],
+      sortOrder: 1,
+    },
+  });
+  await prisma.customFieldDefinition.upsert({
+    where: { storeId_scope_key: { storeId: demoStore.id, scope: "STORE", key: "founded_year" } },
+    update: {},
+    create: {
+      storeId: demoStore.id,
+      scope: "STORE",
+      key: "founded_year",
+      label: "Founded year",
+      fieldType: "NUMBER",
+      sortOrder: 0,
+    },
+  });
+
+  await prisma.subscription.upsert({
+    where: { storeId: demoStore.id },
+    update: { planId: growthPlan.id },
+    create: {
+      storeId: demoStore.id,
+      planId: growthPlan.id,
+      status: "ACTIVE",
+      provider: "MOCK",
+      billingCycle: "MONTHLY",
+      phonepeMandateId: "mock-mandate",
+      currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    },
+  });
+
+  const lightRoastsCategory = await prisma.category.upsert({
+    where: { storeId_slug: { storeId: demoStore.id, slug: "light-roasts" } },
+    update: {},
+    create: { storeId: demoStore.id, name: "Light Roasts", slug: "light-roasts" },
+  });
+  const blendsCategory = await prisma.category.upsert({
+    where: { storeId_slug: { storeId: demoStore.id, slug: "blends" } },
+    update: {},
+    create: { storeId: demoStore.id, name: "Blends", slug: "blends" },
+  });
+
+  const demoProducts = [
+    {
+      name: "Ethiopia Yirgacheffe",
+      slug: "ethiopia-yirgacheffe",
+      description:
+        "**Bright, floral, and citrusy.** A washed-process light roast from the Yirgacheffe region.\n\nNotes of *jasmine*, *bergamot*, and *lemon zest*. Grown at 1,900–2,200m and hand-picked from smallholder farms.",
+      priceInPaise: 54900,
+      inventory: 25,
+      images: [],
+      customFields: { size: "250g", roast_level: "Light" },
+      categoryId: lightRoastsCategory.id,
+      variants: [] as { optionName: string; optionValue: string; priceAdjustmentInPaise: number; inventory: number }[],
+    },
+    {
+      name: "Colombia Supremo",
+      slug: "colombia-supremo",
+      description: "Balanced and nutty with notes of caramel and dark chocolate. Medium roast.",
+      priceInPaise: 49900,
+      inventory: 40,
+      images: ["https://picsum.photos/seed/colombia-supremo-1/800/800", "https://picsum.photos/seed/colombia-supremo-2/800/800"],
+      customFields: { size: "500g", roast_level: "Medium" },
+      categoryId: null,
+      variants: [],
+    },
+    {
+      name: "Cold Brew Bundle (Pack of 3)",
+      slug: "cold-brew-bundle-pack-of-3",
+      description: "Our three best-selling beans, pre-ground for cold brew, in a gift-ready box.",
+      priceInPaise: 129900,
+      inventory: 15,
+      images: [],
+      customFields: { size: "1kg", roast_level: "Dark" },
+      categoryId: blendsCategory.id,
+      variants: [
+        { optionName: "Size", optionValue: "3-pack", priceAdjustmentInPaise: 0, inventory: 15 },
+        { optionName: "Size", optionValue: "6-pack", priceAdjustmentInPaise: 99900, inventory: 8 },
+      ],
+    },
+  ];
+
+  for (const product of demoProducts) {
+    const { variants, ...productData } = product;
+    const savedProduct = await prisma.product.upsert({
+      where: { storeId_slug: { storeId: demoStore.id, slug: product.slug } },
+      update: {
+        customFields: productData.customFields,
+        images: productData.images,
+        description: productData.description,
+        categoryId: productData.categoryId,
+      },
+      create: { ...productData, storeId: demoStore.id },
+    });
+
+    if (variants.length > 0) {
+      await prisma.productVariant.deleteMany({ where: { productId: savedProduct.id } });
+      await prisma.productVariant.createMany({
+        data: variants.map((variant, index) => ({ ...variant, productId: savedProduct.id, sortOrder: index })),
+      });
+    }
+
+    if (product.slug === "ethiopia-yirgacheffe") {
+      const existingReviews = await prisma.review.count({ where: { productId: savedProduct.id } });
+      if (existingReviews === 0) {
+        await prisma.review.createMany({
+          data: [
+            { productId: savedProduct.id, authorName: "Priya S.", rating: 5, comment: "Incredibly floral and smooth — my new morning ritual." },
+            { productId: savedProduct.id, authorName: "Arjun K.", rating: 4, comment: "Great beans, arrived fresh. Slightly pricey but worth it." },
+            { productId: savedProduct.id, authorName: "Meera R.", rating: 5, comment: "Best light roast I've had delivered in India." },
+          ],
+        });
+      }
+    }
+  }
+
+  console.log("Seed complete.");
+  console.log(`  Demo login: demo@shopit.app / password123`);
+  console.log(`  Demo store: http://demo.localhost:3000 (or http://localhost:3000?store=demo)`);
+  console.log(`  Plans: ${starterPlan.name}, ${growthPlan.name}, ${proPlan.name}`);
+}
+
+main()
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

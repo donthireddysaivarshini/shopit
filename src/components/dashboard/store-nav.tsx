@@ -1,0 +1,185 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import clsx from "clsx";
+import {
+  BarChart3,
+  CreditCard,
+  FileText,
+  FolderTree,
+  History,
+  Home,
+  Layers,
+  Menu,
+  Package,
+  Palette,
+  Percent,
+  Rocket,
+  Settings,
+  ShoppingBag,
+  SlidersHorizontal,
+  Users,
+  Warehouse,
+} from "lucide-react";
+import { Drawer } from "@/components/ui/drawer";
+import { StatusBadge } from "@/components/dashboard/status-badge";
+import { StoreSwitcher, type StoreSwitcherOption } from "@/components/dashboard/store-switcher";
+import { getRoleLabel, hasStorePermission, type StorePermission, type StoreRoleType } from "@/lib/rbac";
+
+type NavItem = {
+  label: string;
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  permission: StorePermission;
+  exact?: boolean;
+};
+
+export function StoreNav({
+  storeId,
+  storeName,
+  storeStatus,
+  role,
+  storeOptions,
+}: {
+  storeId: string;
+  storeName: string;
+  storeStatus: string;
+  role: StoreRoleType;
+  storeOptions: StoreSwitcherOption[];
+}) {
+  const pathname = usePathname();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const base = `/dashboard/stores/${storeId}`;
+  const allNavItems: NavItem[] = [
+    { label: "Home", href: base, icon: Home, permission: "DASHBOARD_VIEW", exact: true },
+    { label: "Setup wizard", href: `${base}/onboarding`, icon: Rocket, permission: "THEME_WRITE" },
+    { label: "Orders", href: `${base}/orders`, icon: ShoppingBag, permission: "ORDERS_READ" },
+    { label: "Products", href: `${base}/products`, icon: Package, permission: "CATALOG_READ" },
+    { label: "Inventory", href: `${base}/inventory`, icon: Warehouse, permission: "CATALOG_READ" },
+    { label: "Categories", href: `${base}/categories`, icon: FolderTree, permission: "CATALOG_READ" },
+    { label: "Collections", href: `${base}/collections`, icon: Layers, permission: "CATALOG_READ" },
+    { label: "Discounts", href: `${base}/discounts`, icon: Percent, permission: "DISCOUNTS_WRITE" },
+    { label: "Customize", href: `${base}/customize`, icon: Palette, permission: "THEME_WRITE" },
+    { label: "Pages & Nav", href: `${base}/pages`, icon: FileText, permission: "THEME_WRITE" },
+    { label: "Custom fields", href: `${base}/custom-fields`, icon: SlidersHorizontal, permission: "CATALOG_READ" },
+    { label: "Analytics", href: `${base}/analytics`, icon: BarChart3, permission: "ANALYTICS_VIEW" },
+    { label: "Billing", href: `${base}/billing`, icon: CreditCard, permission: "BILLING_MANAGE" },
+    { label: "Staff", href: `${base}/staff`, icon: Users, permission: "STAFF_MANAGE" },
+    { label: "Activity", href: `${base}/activity`, icon: History, permission: "ACTIVITY_VIEW" },
+    { label: "Settings", href: `${base}/settings`, icon: Settings, permission: "DOMAINS_READ" },
+  ];
+
+  const navItems = allNavItems.filter((item) => hasStorePermission(role, item.permission));
+
+  const isActive = (item: NavItem) =>
+    item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
+
+  const bottomItems = navItems.slice(0, 3);
+
+  return (
+    <>
+      {/* Desktop Sidebar */}
+      <aside className="hidden w-56 shrink-0 md:block">
+        <div className="sticky top-24 rounded-2xl border border-neutral-200 bg-white p-3 shadow-lift">
+          <StoreSwitcher currentStoreId={storeId} options={storeOptions} />
+          <div className="mb-3 border-b border-neutral-100 px-2 pb-3">
+            <p className="truncate text-sm font-bold text-neutral-900">{storeName}</p>
+            <div className="mt-1.5 flex items-center gap-2">
+              <StatusBadge status={storeStatus} />
+              <span className="text-[11px] font-medium text-neutral-400">{getRoleLabel(role)}</span>
+            </div>
+          </div>
+          <nav className="space-y-1" aria-label="Store navigation">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = isActive(item);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  prefetch={false}
+                  className={clsx(
+                    "flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors",
+                    active
+                      ? "bg-brand-50 text-brand-700"
+                      : "text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900"
+                  )}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+      </aside>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile store navigation"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-neutral-200 bg-white/95 backdrop-blur md:hidden"
+      >
+        <div className="grid grid-cols-4">
+          {bottomItems.map((item) => {
+            const Icon = item.icon;
+            const active = isActive(item);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={clsx(
+                  "flex flex-col items-center justify-center gap-1 py-2 text-[11px] font-semibold",
+                  active ? "text-brand-700" : "text-neutral-500"
+                )}
+              >
+                <Icon className="h-4 w-4" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="More store sections"
+            className="flex flex-col items-center justify-center gap-1 py-2 text-[11px] font-semibold text-neutral-500"
+          >
+            <Menu className="h-4 w-4" />
+            <span>More</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Mobile Hamburger / More Drawer */}
+      <Drawer open={mobileMenuOpen} onClose={() => setMobileMenuOpen(false)} title={storeName} side="left">
+        <StoreSwitcher currentStoreId={storeId} options={storeOptions} />
+        <div className="mb-4 flex items-center gap-2">
+          <StatusBadge status={storeStatus} />
+          <span className="text-xs font-medium text-neutral-500">{getRoleLabel(role)}</span>
+        </div>
+        <nav className="space-y-1" aria-label="Full store navigation">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = isActive(item);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className={clsx(
+                  "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium",
+                  active ? "bg-brand-50 text-brand-700" : "text-neutral-700 hover:bg-neutral-50"
+                )}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </Drawer>
+    </>
+  );
+}

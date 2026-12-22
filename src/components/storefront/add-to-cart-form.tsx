@@ -1,0 +1,61 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { addToCartAction } from "@/lib/actions/cart-actions";
+import { Button } from "@/components/ui/button";
+
+export function AddToCartForm({
+  storeId,
+  subdomainParam,
+  productId,
+  variantId,
+  maxQuantity,
+}: {
+  storeId: string;
+  subdomainParam: string;
+  productId: string;
+  variantId?: string;
+  maxQuantity: number;
+}) {
+  const [quantity, setQuantity] = useState(1);
+  const [added, setAdded] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+
+  if (maxQuantity <= 0) {
+    return <p className="text-sm font-medium text-red-600">Out of stock</p>;
+  }
+
+  return (
+    <div className="flex items-center gap-3">
+      <select
+        value={quantity}
+        onChange={(event) => setQuantity(Number(event.target.value))}
+        className="rounded-xl border border-neutral-300 px-2 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+      >
+        {Array.from({ length: Math.min(maxQuantity, 10) }, (_, i) => i + 1).map((n) => (
+          <option key={n} value={n}>
+            Qty {n}
+          </option>
+        ))}
+      </select>
+      <Button
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          const formData = new FormData();
+          formData.set("quantity", String(quantity));
+          if (variantId) formData.set("variantId", variantId);
+          startTransition(async () => {
+            await addToCartAction(storeId, subdomainParam, productId, formData);
+            setAdded(true);
+            router.refresh();
+          });
+        }}
+      >
+        {pending ? "Adding..." : added ? "Added ✓" : "Add to cart"}
+      </Button>
+    </div>
+  );
+}

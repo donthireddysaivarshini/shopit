@@ -1,0 +1,31 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/db";
+import { getStoreByParam } from "@/lib/store-resolution";
+import { getWishlist } from "@/lib/wishlist";
+import { ProductGrid } from "@/components/storefront/discovery/product-grid";
+
+export default async function WishlistPage({ params }: { params: Promise<{ subdomain: string }> }) {
+  const { subdomain } = await params;
+  const store = await getStoreByParam(subdomain);
+  if (!store) notFound();
+
+  const ids = await getWishlist(store.id);
+  const products = ids.length > 0 ? await prisma.product.findMany({ where: { id: { in: ids }, storeId: store.id } }) : [];
+
+  return (
+    <div>
+      <h1 className="mb-6 text-2xl font-semibold">Your wishlist</h1>
+      {products.length === 0 ? (
+        <div className="space-y-4">
+          <p className="text-sm opacity-70">Nothing saved yet.</p>
+          <Link href={`/storefront/${subdomain}`} className="text-sm font-medium underline">
+            Continue shopping
+          </Link>
+        </div>
+      ) : (
+        <ProductGrid store={store} subdomainParam={subdomain} products={products} />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,127 @@
+import { notFound, permanentRedirect } from "next/navigation";
+import type { Metadata } from "next";
+import { prisma } from "@/lib/db";
+import { getStoreByParam } from "@/lib/store-resolution";
+import { getTemplateComponents } from "@/lib/template-registry";
+import { getRelatedProducts } from "@/lib/related-products";
+import { getWishlist } from "@/lib/wishlist";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ subdomain: string; slug: string }>;
+}): Promise<Metadata> {
+  const { subdomain, slug } = await params;
+  const store = await getStoreByParam(subdomain);
+  if (!store) return {};
+  const product = await prisma.product.findUnique({
+    where: { storeId_slug: { storeId: store.id, slug } },
+    select: { name: true, seoTitle: true, seoDescription: true, description: true },
+  });
+  if (!product) return {};
+  return {
+    title: product.seoTitle || `${product.name} | ${store.name}`,
+    description: product.seoDescription || product.description.slice(0, 155),
+  };
+}
+
+export default async function StorefrontProductPage({
+  params,
+}: {
+  params: Promise<{ subdomain: string; slug: string }>;
+}) {
+  const { subdomain, slug } = await params;
+  const store = await getStoreByParam(subdomain);
+  if (!store) notFound();
+
+  const product = await prisma.product.findUnique({
+    where: { storeId_slug: { storeId: store.id, slug } },
+    include: {
+      variants: { orderBy: { sortOrder: "asc" } },
+      reviews: { where: { isApproved: true }, orderBy: { createdAt: "desc" } },
+      faqs: { orderBy: { sortOrder: "asc" } },
+      sizeChart: true,
+    },
+  });
+
+  if (!product) {
+    const redirectRow = await prisma.slugRedirect.findUnique({
+      where: {
+        storeId_entityType_oldSlug: { storeId: store.id, entityType: "PRODUCT", oldSlug: slug },
+      },
+    });
+    if (redirectRow) {
+      permanentRedirect(`/storefront/${subdomain}/products/${redirectRow.newSlug}`);
+    }
+    notFound();
+  }
+
+  if (!product.isActive || product.deletedAt !== null) notFound();
+
+  const [productFieldDefinitions, relatedProducts, wishlist] = await Promise.all([
+    prisma.customFieldDefinition.findMany({ where: { storeId: store.id, scope: "PRODUCT" }, orderBy: { sortOrder: "asc" } }),
+    getRelatedProducts(store.id, product.id),
+    getWishlist(store.id),
+  ]);
+
+  const { ProductDetail } = getTemplateComponents(store.template.key);
+  const chartHeaders = Array.isArray(product.sizeChart?.headers) ? (product.sizeChart.headers as string[]) : [];
+  const chartRows = Array.isArray(product.sizeChart?.rows) ? (product.sizeChart.rows as string[][]) : [];
+
+  return (
+    <div className="space-y-12">
+      <ProductDetail
+        store={store}
+        subdomainParam={subdomain}
+        product={product}
+        productFieldDefinitions={productFieldDefinitions}
+        relatedProducts={relatedProducts}
+        isWishlisted={wishlist.includes(product.id)}
+      />
+
+      {product.sizeChart && chartHeaders.length > 0 && (
+        <section className="mx-auto max-w-4xl rounded-2xl border border-neutral-200 bg-white p-6">
+          <h2 className="mb-4 text-lg font-bold text-neutral-900">Size guide — {product.sizeChart.name}</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-neutral-200 text-xs uppercase text-neutral-500">
+                <tr>
+                  {chartHeaders.map((h) => (
+                    <th key={h} className="px-3 py-2">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100">
+                {chartRows.map((row, idx) => (
+                  <tr key={idx}>
+                    {row.map((cell, cIdx) => (
+                      <td key={cIdx} className="px-3 py-2">
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {product.faqs.length > 0 && (
+        <section className="mx-auto max-w-4xl space-y-3">
+          <h2 className="text-lg font-bold text-neutral-900">Frequently asked questions</h2>
+          <div className="space-y-2">
+            {product.faqs.map((faq) => (
+              <details key={faq.id} className="rounded-xl border border-neutral-200 bg-white p-4">
+                <summary className="cursor-pointer font-semibold text-neutral-900">{faq.question}</summary>
+                <p className="mt-2 text-sm text-neutral-600">{faq.answer}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,79 @@
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/db";
+import { getStoreByParam } from "@/lib/store-resolution";
+import { getTemplateComponents } from "@/lib/template-registry";
+import { buildProductWhere, sortOrderFor, filterByCustomFields } from "@/lib/product-discovery";
+import { computeRatingStats } from "@/lib/reviews";
+
+export default async function StorefrontHomePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ subdomain: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
+  const { subdomain } = await params;
+  const sp = await searchParams;
+  const store = await getStoreByParam(subdomain);
+  if (!store) notFound();
+
+  const [categories, customFieldDefs, sections, collections] = await Promise.all([
+    prisma.category.findMany({ where: { storeId: store.id }, orderBy: { name: "asc" } }),
+    prisma.customFieldDefinition.findMany({ where: { storeId: store.id, scope: "PRODUCT" }, orderBy: { sortOrder: "asc" } }),
+    prisma.themeSection.findMany({ where: { storeId: store.id, isEnabled: true }, orderBy: { sortOrder: "asc" } }),
+    prisma.collection.findMany({ where: { storeId: store.id, isActive: true }, orderBy: { createdAt: "desc" } }),
+  ]);
+
+  const rawProducts = await prisma.product.findMany({
+    where: buildProductWhere(store.id, sp),
+    orderBy: sortOrderFor(sp.sort),
+    include: { reviews: { where: { isApproved: true }, select: { rating: true } } },
+  });
+
+  const selectFieldKeys = customFieldDefs.filter((def) => def.fieldType === "SELECT").map((def) => def.key);
+  const products = filterByCustomFields(rawProducts, selectFieldKeys, sp);
+
+  const ratings = Object.fromEntries(products.map((product) => [product.id, computeRatingStats(product.reviews)]));
+
+  const { Home } = getTemplateComponents(store.template.key);
+  const showTrustBadges = sections.some((s) => s.type === "TRUST_BADGES");
+  const showCollectionsStrip = collections.length > 0 && sections.some((s) => s.type === "COLLECTIONS");
+
+  return (
+    <div className="space-y-8">
+      <Home
+        store={store}
+        subdomainParam={subdomain}
+        products={products}
+        categories={categories}
+        customFieldDefs={customFieldDefs}
+        searchParams={sp}
+        ratings={ratings}
+      />
+
+      {showCollectionsStrip && (
+        <section className="mx-auto max-w-4xl rounded-2xl border border-neutral-200/70 bg-neutral-50/70 p-6">
+          <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-neutral-500">Shop collections</h2>
+          <div className="flex flex-wrap gap-2">
+            {collections.map((c) => (
+              <span
+                key={c.id}
+                className="rounded-full border border-neutral-200 bg-white px-4 py-1.5 text-xs font-semibold text-neutral-800"
+              >
+                {c.name}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {showTrustBadges && (
+        <section className="mx-auto grid max-w-4xl grid-cols-1 gap-3 rounded-2xl border border-neutral-200/70 bg-white p-5 text-center text-xs font-semibold text-neutral-700 sm:grid-cols-3">
+          <div>100% Authentic Products</div>
+          <div>Fast Pan-India Shipping</div>
+          <div>Secure UPI &amp; Card Payments</div>
+        </section>
+      )}
+    </div>
+  );
+}
