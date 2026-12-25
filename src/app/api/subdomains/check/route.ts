@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { isReservedSubdomain, slugify } from "@/lib/store-resolution";
+import { getStoreRootDomain } from "@/lib/hosts";
 
 export async function GET(request: NextRequest) {
   const raw = request.nextUrl.searchParams.get("q") ?? "";
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       available: false,
       normalized,
-      reason: `${normalized}.shopit.app is already taken.`,
+      reason: `${normalized}.${getStoreRootDomain()} is already taken.`,
     });
   }
 

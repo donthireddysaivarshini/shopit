@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-
-const ROOT_DOMAIN = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || "shopit.app").split(":")[0].toLowerCase();
+import { getPlatformRootDomain, getStoreRootDomain, normalizeHost } from "@/lib/hosts";
 
 /**
  * Caddy On-Demand TLS `ask` endpoint: GET /api/internal/domain-allowed?domain=shop.brand.com
@@ -14,17 +13,20 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ allowed: false }, { status: 403 });
   }
 
-  const domain = (request.nextUrl.searchParams.get("domain") ?? "").trim().toLowerCase().split(":")[0];
+  const domain = normalizeHost(request.nextUrl.searchParams.get("domain"));
   if (!domain) {
     return NextResponse.json({ allowed: false }, { status: 400 });
   }
 
-  if (domain === ROOT_DOMAIN || domain === `www.${ROOT_DOMAIN}`) {
+  const rootDomain = getPlatformRootDomain();
+  const storeRootDomain = getStoreRootDomain();
+
+  if (domain === rootDomain || domain === `www.${rootDomain}`) {
     return NextResponse.json({ allowed: true });
   }
 
-  if (domain.endsWith(`.${ROOT_DOMAIN}`)) {
-    const subdomain = domain.slice(0, -(ROOT_DOMAIN.length + 1));
+  if (domain.endsWith(`.${storeRootDomain}`)) {
+    const subdomain = domain.slice(0, -(storeRootDomain.length + 1));
     const store = await prisma.store.findUnique({
       where: { subdomain },
       select: { id: true, status: true },
