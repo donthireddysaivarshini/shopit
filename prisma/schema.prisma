@@ -145,8 +145,10 @@ model Store {
   announcementEnabled     Boolean                 @default(false)
   announcementText        String?
   announcementLink        String?
-  currency                String                  @default("INR")
-  productCardStyle        ProductCardStyle        @default(MINIMAL)
+  currency                       String                  @default("INR")
+  freeShippingThresholdInPaise   Int                     @default(99900)
+  flatShippingInPaise            Int                     @default(0)
+  productCardStyle               ProductCardStyle        @default(MINIMAL)
   customFields            Json                    @default("{}")
   profile                 StoreProfile?
   policies                PolicyPage[]
@@ -166,7 +168,28 @@ model Store {
   csvImportJobs           CsvImportJob[]
   stockReservations       StockReservation[]
   products                Product[]
+  customers               Customer[]
+  customerAddresses       CustomerAddress[]
+  carts                   Cart[]
+  wishlistItems           WishlistItem[]
   orders                  Order[]
+  orderEvents             OrderEvent[]
+  shippingRules           ShippingRule[]
+  shipments               Shipment[]
+  returnRequests          ReturnRequest[]
+  taxSettings             TaxSettings?
+  invoiceSequences        InvoiceSequence[]
+  invoices                Invoice[]
+  creditNotes             CreditNote[]
+  abandonedCarts          AbandonedCart[]
+  newsletterSubscribers   NewsletterSubscriber[]
+  notificationSettings    NotificationSetting[]
+  notificationTemplates   NotificationTemplate[]
+  notificationLogs        NotificationLog[]
+  analyticsEvents         AnalyticsEvent[]
+  integrations            MerchantIntegration[]
+  payments                Payment[]
+  refunds                 Refund[]
   discounts               Discount[]
   subscription            Subscription?
   billingInvoices         BillingInvoice[]
@@ -298,6 +321,8 @@ model StoreProfile {
   supportEmail          String?
   supportPhone          String?
   whatsappNumber        String?
+  ga4MeasurementId      String?
+  metaPixelId           String?
   registeredAddress     Json?
   onboardingStep        Int       @default(1)
   onboardingCompletedAt DateTime?
@@ -327,17 +352,115 @@ enum DiscountType {
 }
 
 model Discount {
-  id        String       @id @default(cuid())
-  storeId   String
-  store     Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  code      String
-  type      DiscountType
-  value     Int // 1-100 for PERCENT, paise for FIXED
-  isActive  Boolean      @default(true)
-  expiresAt DateTime?
-  createdAt DateTime     @default(now())
+  id                    String       @id @default(cuid())
+  storeId               String
+  store                 Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  code                  String
+  type                  DiscountType
+  value                 Int // 1-100 for PERCENT, paise for FIXED
+  isAutomatic           Boolean      @default(false)
+  minOrderInPaise       Int          @default(0)
+  maxDiscountInPaise    Int?
+  usageLimitTotal       Int?
+  usageLimitPerCustomer Int?
+  firstOrderOnly        Boolean      @default(false)
+  startsAt              DateTime?
+  usageCount            Int          @default(0)
+  isActive              Boolean      @default(true)
+  expiresAt             DateTime?
+  createdAt             DateTime     @default(now())
 
   @@unique([storeId, code])
+}
+
+model AbandonedCart {
+  id              String    @id @default(cuid())
+  storeId         String
+  store           Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  customerPhone   String?
+  customerEmail   String?
+  items           Json
+  subtotalInPaise Int       @default(0)
+  recoveryToken   String    @unique
+  recoveredAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([storeId, createdAt(sort: Desc)])
+}
+
+model NewsletterSubscriber {
+  id             String    @id @default(cuid())
+  storeId        String
+  store          Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  email          String
+  unsubscribedAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@unique([storeId, email])
+}
+
+// ---------- Notification Engine (Phase 16 / M14) ----------
+
+model NotificationSetting {
+  id              String   @id @default(cuid())
+  storeId         String
+  store           Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  eventType       String // "ORDER_CONFIRMED" | "ORDER_SHIPPED" | "ORDER_DELIVERED" | "ABANDONED_CART"
+  emailEnabled    Boolean  @default(true)
+  smsEnabled      Boolean  @default(false)
+  whatsappEnabled Boolean  @default(false)
+  updatedAt       DateTime @updatedAt
+
+  @@unique([storeId, eventType])
+}
+
+model NotificationTemplate {
+  id            String   @id @default(cuid())
+  storeId       String
+  store         Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  eventType     String
+  channel       String // "EMAIL" | "SMS" | "WHATSAPP"
+  subject       String?
+  body          String
+  dltTemplateId String?
+  updatedAt     DateTime @updatedAt
+
+  @@unique([storeId, eventType, channel])
+}
+
+model NotificationLog {
+  id           String    @id @default(cuid())
+  storeId      String
+  store        Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orderId      String?
+  eventType    String
+  channel      String
+  recipient    String
+  status       String    @default("SENT") // "QUEUED" | "SENT" | "FAILED" | "SKIPPED_UNSUBSCRIBED"
+  provider     String    @default("MOCK")
+  errorMessage String?
+  attempts     Int       @default(1)
+  createdAt    DateTime  @default(now())
+  sentAt       DateTime?
+
+  @@index([storeId, createdAt(sort: Desc)])
+}
+
+// ---------- Analytics Funnel Events (Phase 17 / M15) ----------
+
+model AnalyticsEvent {
+  id            String   @id @default(cuid())
+  storeId       String
+  store         Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  eventType     String // "PAGE_VIEW" | "PRODUCT_VIEW" | "ADD_TO_CART" | "CHECKOUT_START" | "PURCHASE"
+  productId     String?
+  sessionId     String?
+  city          String?
+  amountInPaise Int?
+  createdAt     DateTime @default(now())
+
+  @@index([storeId, eventType, createdAt(sort: Desc)])
 }
 
 // ---------- Custom fields (typed, merchant-defined, on Products & Stores) ----------
@@ -413,6 +536,8 @@ model Product {
   collections               ProductCollection[]
   faqs                      ProductFaq[]
   stockReservations         StockReservation[]
+  cartItems                 CartItem[]
+  wishlistItems             WishlistItem[]
   orderItems                OrderItem[]
   reviews                   Review[]
   createdAt                 DateTime            @default(now())
@@ -550,6 +675,7 @@ model ProductVariant {
   isActive               Boolean            @default(true)
   sortOrder              Int                @default(0)
   stockReservations      StockReservation[]
+  cartItems              CartItem[]
   createdAt              DateTime           @default(now())
 
   @@unique([productId, title])
@@ -741,37 +867,168 @@ model BillingInvoice {
   @@index([storeId, issuedAt(sort: Desc)])
 }
 
+// ---------- Shoppers, Persistent Cart & Wishlist (Phase 10 / M08) ----------
+
+model Customer {
+  id              String            @id @default(cuid())
+  storeId         String
+  store           Store             @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  phone           String
+  email           String?
+  name            String?
+  phoneVerifiedAt DateTime?
+  addresses       CustomerAddress[]
+  cart            Cart?
+  wishlistItems   WishlistItem[]
+  orders          Order[]
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@unique([storeId, phone])
+  @@index([storeId, email])
+}
+
+model CustomerAddress {
+  id            String   @id @default(cuid())
+  customerId    String
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  storeId       String
+  store         Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  label         String   @default("Home")
+  recipientName String
+  phone         String
+  addressLine   String
+  city          String
+  state         String?
+  pincode       String
+  isDefault     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([customerId])
+  @@index([storeId, customerId])
+}
+
+model Cart {
+  id         String     @id @default(cuid())
+  storeId    String
+  store      Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  customerId String     @unique
+  customer   Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  items      CartItem[]
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@unique([storeId, customerId])
+}
+
+model CartItem {
+  id        String          @id @default(cuid())
+  cartId    String
+  cart      Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  lineKey   String
+  productId String
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  quantity  Int
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@unique([cartId, lineKey])
+  @@index([cartId])
+  @@index([productId])
+}
+
+model WishlistItem {
+  id         String   @id @default(cuid())
+  storeId    String
+  store      Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([storeId, customerId, productId])
+  @@index([customerId])
+  @@index([productId])
+}
+
 // ---------- Orders (storefront, end-shopper) ----------
 
 enum OrderStatus {
   PENDING_PAYMENT
   PAID
+  CONFIRMED
+  READY_TO_SHIP
+  SHIPPED
   FULFILLED
+  DELIVERED
+  RETURN_REQUESTED
+  RETURNED
+  REFUNDED
   CANCELLED
   FAILED
 }
 
 model Order {
-  id               String      @id @default(cuid())
+  id               String       @id @default(cuid())
   storeId          String
-  store            Store       @relation(fields: [storeId], references: [id])
-  orderNumber      String      @unique
-  status           OrderStatus @default(PENDING_PAYMENT)
+  store            Store        @relation(fields: [storeId], references: [id])
+  customerId       String?
+  customer         Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  orderNumber      String       @unique
+  status           OrderStatus  @default(PENDING_PAYMENT)
+  paymentMethod    String       @default("PHONEPE")
+  paymentStatus    String       @default("PENDING") // "PENDING" | "PAID" | "FAILED" | "REFUNDED"
+  source           String       @default("STOREFRONT") // "STOREFRONT" | "MANUAL" | "WHATSAPP"
   customerName     String
   customerEmail    String
   customerPhone    String
   shippingAddress  Json
   subtotalInPaise  Int
   discountCode     String?
-  discountInPaise  Int         @default(0)
+  discountInPaise  Int          @default(0)
+  shippingInPaise  Int          @default(0)
+  codFeeInPaise    Int          @default(0)
   totalInPaise     Int
-  items           OrderItem[]
-  payments        Payment[]
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  trackingNumber   String?
+  courierName      String?
+  notes            String?
+  items            OrderItem[]
+  payments         Payment[]
+  refunds          Refund[]
+  events           OrderEvent[]
+  shipments        Shipment[]
+  returnRequests   ReturnRequest[]
+  invoice          Invoice?
+  creditNotes      CreditNote[]
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
 
   @@index([storeId, status, createdAt(sort: Desc)])
   @@index([storeId, customerPhone])
+  @@index([storeId, customerId])
+  @@index([storeId, trackingNumber])
+}
+
+model OrderEvent {
+  id          String   @id @default(cuid())
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  storeId     String
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  type        String // "CREATED" | "PAYMENT_CONFIRMED" | "STATUS_CHANGED" | "TRACKING_UPDATED" | "CANCELLED" | "REFUNDED" | "INVENTORY_RESTOCKED" | "NOTE_ADDED"
+  fromStatus  String?
+  toStatus    String?
+  message     String
+  actorUserId String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([orderId, createdAt(sort: Desc)])
+  @@index([storeId, type, createdAt(sort: Desc)])
 }
 
 model OrderItem {
@@ -783,8 +1040,221 @@ model OrderItem {
   variantId            String?
   variantLabelSnapshot String?
   productNameSnapshot  String
-  priceInPaiseSnapshot Int
-  quantity             Int
+  priceInPaiseSnapshot   Int
+  quantity               Int
+  hsnCodeSnapshot        String?
+  gstRatePercentSnapshot Int      @default(18)
+  returnItems            ReturnItem[]
+}
+
+// ---------- GST Invoicing Engine (Phase 14 / M12) ----------
+
+model TaxSettings {
+  id                    String   @id @default(cuid())
+  storeId               String   @unique
+  store                 Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  gstin                 String?
+  legalName             String?
+  stateCode             String?
+  stateName             String?
+  isCompositionScheme   Boolean  @default(false)
+  pricesIncludeTax      Boolean  @default(true)
+  invoicePrefix         String   @default("INV")
+  creditNotePrefix      String   @default("CN")
+  autoGenerateOnConfirm Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model InvoiceSequence {
+  id            String @id @default(cuid())
+  storeId       String
+  store         Store  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  financialYear String
+  docType       String // "INVOICE" | "CREDIT_NOTE"
+  lastNumber    Int    @default(0)
+
+  @@unique([storeId, financialYear, docType])
+}
+
+model Invoice {
+  id              String        @id @default(cuid())
+  storeId         String
+  store           Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orderId         String        @unique
+  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  invoiceNumber   String        @unique
+  financialYear   String
+  type            String        @default("TAX_INVOICE") // "TAX_INVOICE" | "BILL_OF_SUPPLY"
+  sellerGstin     String?
+  sellerStateCode String?
+  buyerStateCode  String?
+  isIntraState    Boolean       @default(true)
+  subtotalInPaise Int
+  taxableInPaise  Int
+  cgstInPaise     Int           @default(0)
+  sgstInPaise     Int           @default(0)
+  igstInPaise     Int           @default(0)
+  totalTaxInPaise Int           @default(0)
+  totalInPaise    Int
+  issuedAt        DateTime      @default(now())
+  lines           InvoiceLine[]
+  creditNotes     CreditNote[]
+
+  @@index([storeId, issuedAt(sort: Desc)])
+}
+
+model InvoiceLine {
+  id             String  @id @default(cuid())
+  invoiceId      String
+  invoice        Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description    String
+  hsnCode        String?
+  quantity       Int
+  gstRatePercent Int     @default(18)
+  taxableInPaise Int
+  cgstInPaise    Int     @default(0)
+  sgstInPaise    Int     @default(0)
+  igstInPaise    Int     @default(0)
+  totalInPaise   Int
+
+  @@index([invoiceId])
+}
+
+model CreditNote {
+  id               String   @id @default(cuid())
+  storeId          String
+  store            Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  invoiceId        String
+  invoice          Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  orderId          String
+  order            Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  creditNoteNumber String   @unique
+  financialYear    String
+  reason           String
+  taxableInPaise   Int
+  cgstInPaise      Int      @default(0)
+  sgstInPaise      Int      @default(0)
+  igstInPaise      Int      @default(0)
+  totalInPaise     Int
+  issuedAt         DateTime @default(now())
+
+  @@index([storeId, issuedAt(sort: Desc)])
+  @@index([orderId])
+}
+
+// ---------- Shipping, Shipments, Returns & COD Remittance (Phase 13 / M11) ----------
+
+model ShippingRule {
+  id              String   @id @default(cuid())
+  storeId         String
+  store           Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  name            String
+  minOrderInPaise Int      @default(0)
+  maxOrderInPaise Int?
+  chargeInPaise   Int      @default(0)
+  codAllowed      Boolean  @default(true)
+  isActive        Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([storeId, isActive, sortOrder])
+}
+
+model Shipment {
+  id               String          @id @default(cuid())
+  storeId          String
+  store            Store           @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orderId          String
+  order            Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider         String // "DELHIVERY" | "SHIPROCKET" | "SELF_SHIP" | "MOCK"
+  awbNumber        String
+  courierName      String
+  status           String          @default("MANIFESTED") // "MANIFESTED" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "RTO" | "CANCELLED"
+  labelUrl         String?
+  pickupDate       DateTime?
+  codAmountInPaise Int             @default(0)
+  codRemitted      Boolean         @default(false)
+  codRemittedAt    DateTime?
+  codUtr           String?
+  rawResponse      Json?
+  events           ShipmentEvent[]
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([storeId, status, createdAt(sort: Desc)])
+  @@index([storeId, codAmountInPaise, codRemitted])
+  @@index([orderId])
+  @@index([awbNumber])
+}
+
+model ShipmentEvent {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  status     String
+  location   String?
+  message    String
+  occurredAt DateTime @default(now())
+
+  @@index([shipmentId, occurredAt(sort: Desc)])
+}
+
+model ReturnRequest {
+  id                  String       @id @default(cuid())
+  storeId             String
+  store               Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orderId             String
+  order               Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customerPhone       String
+  reason              String
+  status              String       @default("REQUESTED") // "REQUESTED" | "APPROVED" | "PICKUP_SCHEDULED" | "RECEIVED" | "REFUNDED" | "REJECTED"
+  refundAmountInPaise Int          @default(0)
+  reverseAwb          String?
+  notes               String?
+  items               ReturnItem[]
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  @@index([storeId, status, createdAt(sort: Desc)])
+  @@index([orderId])
+}
+
+model ReturnItem {
+  id              String        @id @default(cuid())
+  returnRequestId String
+  returnRequest   ReturnRequest @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
+  orderItemId     String
+  orderItem       OrderItem     @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  quantity        Int
+
+  @@index([returnRequestId])
+}
+
+// ---------- Merchant Integrations (BYO API Keys, AES-256-GCM encrypted) ----------
+
+model MerchantIntegration {
+  id                  String    @id @default(cuid())
+  storeId             String
+  store               Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  provider            String // "RAZORPAY" | "PHONEPE" | "CASHFREE" | "COD" | "MOCK"
+  category            String    @default("PAYMENT") // "PAYMENT" | "SHIPPING" | "MESSAGING"
+  isEnabled           Boolean   @default(false)
+  isTestMode          Boolean   @default(true)
+  credentialsEnc      String    @default("")
+  credentialMask      String    @default("")
+  webhookSecretEnc    String?
+  settings            Json      @default("{}")
+  lastTestedAt        DateTime?
+  lastTestStatus      String? // "OK" | "ERROR"
+  lastTestError       String?
+  consecutiveFailures Int       @default(0)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([storeId, provider])
+  @@index([storeId, category, isEnabled])
 }
 
 // ---------- Payments (both merchant subscription + storefront orders) ----------
@@ -803,19 +1273,109 @@ enum PaymentStatus {
 }
 
 model Payment {
-  id                     String         @id @default(cuid())
-  purpose                PaymentPurpose
-  status                 PaymentStatus  @default(INITIATED)
-  amountInPaise          Int
-  merchantTransactionId  String         @unique
-  phonepeTransactionId   String?
-  subscriptionId         String?
-  subscription           Subscription?  @relation(fields: [subscriptionId], references: [id])
-  orderId                String?
-  order                  Order?         @relation(fields: [orderId], references: [id])
-  rawResponse             Json?
-  createdAt               DateTime      @default(now())
-  updatedAt                DateTime     @updatedAt
+  id                    String         @id @default(cuid())
+  storeId               String?
+  store                 Store?         @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  purpose               PaymentPurpose
+  provider              String? // "PHONEPE" | "RAZORPAY" | "CASHFREE" | "COD" | "MOCK"
+  status                PaymentStatus  @default(INITIATED)
+  amountInPaise         Int
+  merchantTransactionId String         @unique
+  phonepeTransactionId  String?
+  providerOrderId       String?
+  providerPaymentId     String?
+  verifiedAt            DateTime?
+  subscriptionId        String?
+  subscription          Subscription?  @relation(fields: [subscriptionId], references: [id])
+  orderId               String?
+  order                 Order?         @relation(fields: [orderId], references: [id])
+  refunds               Refund[]
+  rawResponse           Json?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
 
   @@index([status, createdAt])
+  @@index([storeId, status, createdAt])
+  @@index([provider, providerOrderId])
+}
+
+model Refund {
+  id               String   @id @default(cuid())
+  storeId          String
+  store            Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orderId          String
+  order            Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  paymentId        String
+  payment          Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  amountInPaise    Int
+  reason           String?
+  status           String   @default("PENDING") // "PENDING" | "PROCESSED" | "FAILED"
+  provider         String
+  providerRefundId String?
+  idempotencyKey   String   @unique
+  rawResponse      Json?
+  createdByUserId  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([storeId, orderId])
+  @@index([paymentId])
+}
+
+// ---------- Shopit Super-Admin Panel (Phase 18 / M16) ----------
+
+model AdminUser {
+  id            String          @id @default(cuid())
+  email         String          @unique
+  name          String
+  passwordHash  String
+  role          String          @default("SUPER_ADMIN") // "SUPER_ADMIN" | "SUPPORT"
+  totpSecretEnc String?
+  isActive      Boolean         @default(true)
+  auditLogs     AdminAuditLog[]
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+}
+
+model AdminAuditLog {
+  id          String    @id @default(cuid())
+  adminUserId String
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  action      String
+  targetType  String
+  targetId    String?
+  metadata    Json?
+  createdAt   DateTime  @default(now())
+
+  @@index([createdAt(sort: Desc)])
+  @@index([adminUserId])
+}
+
+model ImpersonationSession {
+  id          String   @id @default(cuid())
+  adminUserId String
+  storeId     String
+  reason      String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([storeId, expiresAt])
+}
+
+model PlatformAnnouncement {
+  id        String   @id @default(cuid())
+  title     String
+  body      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model MerchantSupportNote {
+  id          String   @id @default(cuid())
+  storeId     String
+  adminUserId String
+  note        String
+  createdAt   DateTime @default(now())
+
+  @@index([storeId, createdAt(sort: Desc)])
 }
