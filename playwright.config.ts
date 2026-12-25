@@ -1,4 +1,15 @@
+import { existsSync } from "node:fs";
+import dotenv from "dotenv";
 import { defineConfig, devices } from "@playwright/test";
+import { assertIsolatedTestDatabase } from "./tests/lib/db-guard";
+
+if (existsSync(".env.test")) {
+  dotenv.config({ path: ".env.test", override: true });
+} else {
+  dotenv.config();
+}
+
+assertIsolatedTestDatabase(process.env.DATABASE_URL);
 
 const PORT = 3000;
 const baseURL = `http://localhost:${PORT}`;
