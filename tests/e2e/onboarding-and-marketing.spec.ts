@@ -5,13 +5,13 @@ test.describe("Phase 4 Marketing Site, Pricing, Legal Pages & Onboarding Wizard"
     page,
   }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: /Launch your online store/i })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("heading", { name: /Your Own Online Store/i })).toBeVisible({ timeout: 15000 });
     await expect(page.locator('#templates img[src="/templates/minimal.svg"]')).toBeVisible();
 
     await page.goto("/pricing");
-    await expect(page.getByRole("heading", { name: /Simple, transparent pricing/i })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("heading", { name: /Simple, clear pricing/i })).toBeVisible({ timeout: 15000 });
     await page.getByRole("switch", { name: "Toggle annual billing" }).click();
-    await expect(page.getByText(/billed yearly/i).first()).toBeVisible();
+    await expect(page.getByText(/once a year/i).first()).toBeVisible();
 
     await page.goto("/terms");
     await expect(page.getByRole("heading", { name: "Terms of Service" })).toBeVisible();
