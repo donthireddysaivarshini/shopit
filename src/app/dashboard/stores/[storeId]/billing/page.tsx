@@ -1,7 +1,7 @@
 import { checkPagePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
 import { getStoreEntitlements } from "@/lib/entitlements";
-import { syncExpiredSubscriptionState } from "@/lib/actions/billing-actions";
+import { syncExpiredSubscriptionState } from "@/lib/billing/sync";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { BillingConsole } from "@/components/dashboard/billing-console";
 
