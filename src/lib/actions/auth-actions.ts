@@ -291,7 +291,7 @@ export async function requestPasswordResetAction(
       data: { userId: user.id, tokenHash, expiresAt },
     });
 
-    if (process.env.NODE_ENV !== "production") {
+    if (process.env.DEV_EXPOSE_TOKENS === "true") {
       const origin = await getOrigin();
       devResetUrl = `${origin}/reset-password?token=${rawToken}`;
       console.info(`[PASSWORD_RESET:DEV] email=${email} url=${devResetUrl}`);

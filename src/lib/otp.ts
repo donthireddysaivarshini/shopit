@@ -14,7 +14,7 @@ export interface OtpProvider {
 
 class MockOtpProvider implements OtpProvider {
   async send(target: string, code: string, purpose: OtpPurpose): Promise<OtpDeliveryResult> {
-    if (process.env.NODE_ENV !== "production") {
+    if (process.env.DEV_EXPOSE_TOKENS === "true") {
       console.info(`[OTP:MOCK] purpose=${purpose} target=${target} code=${code}`);
     }
     return { delivered: true, channel: "mock" };
@@ -110,7 +110,7 @@ export async function issueOtpChallenge(input: {
   return {
     ok: true,
     challengeId: challenge.id,
-    devCode: process.env.NODE_ENV === "production" ? undefined : code,
+    devCode: process.env.DEV_EXPOSE_TOKENS === "true" ? code : undefined,
   };
 }
 
