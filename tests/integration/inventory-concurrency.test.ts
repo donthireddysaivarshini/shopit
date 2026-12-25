@@ -75,12 +75,12 @@ describe("Phase 7 Concurrency, StockReservation Lifecycle & Restock (IT-02)", ()
     await prisma.merchantIntegration.create({
       data: {
         storeId,
-        provider: "PHONEPE",
+        provider: "MOCK",
         category: "PAYMENT",
         isEnabled: true,
         isTestMode: true,
         credentialsEnc: "",
-        credentialMask: "PhonePe Test",
+        credentialMask: "Mock Gateway",
       },
     });
 
@@ -128,7 +128,7 @@ describe("Phase 7 Concurrency, StockReservation Lifecycle & Restock (IT-02)", ()
       fd.set("addressLine", "1 MG Road");
       fd.set("city", "Bengaluru");
       fd.set("pincode", "560001");
-      fd.set("paymentMethod", "PHONEPE");
+      fd.set("paymentMethod", "MOCK");
       return fd;
     };
 
