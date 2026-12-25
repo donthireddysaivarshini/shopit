@@ -11,6 +11,7 @@ import { slugify } from "@/lib/store-resolution";
 import { rupeesToPaise } from "@/lib/money";
 import { extractAndValidateCustomFields } from "@/lib/custom-fields";
 import { isSafeMediaUrl } from "@/lib/validation";
+import { planVariantDiff } from "@/lib/catalog/variant-diff";
 
 export type FormState = { error: string | null };
 
@@ -232,10 +233,6 @@ export async function createProductAction(storeId: string, _prevState: FormState
     const ownedChart = await prisma.sizeChart.findFirst({ where: { id: sizeChartId, storeId }, select: { id: true } });
     if (!ownedChart) return { error: "Selected size chart does not belong to this store." };
   }
-  if (sizeChartId) {
-    const ownedChart = await prisma.sizeChart.findFirst({ where: { id: sizeChartId, storeId }, select: { id: true } });
-    if (!ownedChart) return { error: "Selected size chart does not belong to this store." };
-  }
 
   const slug = slugify(String(formData.get("slug") ?? name));
   const existing = await prisma.product.findUnique({ where: { storeId_slug: { storeId, slug } } });
@@ -444,16 +441,37 @@ export async function updateProductAction(
         customFields,
         categoryId,
         sizeChartId,
-        variants: {
-          deleteMany: {},
-          create: variants,
-        },
         faqs: {
           deleteMany: {},
           create: faqs.map((f, idx) => ({ question: f.question, answer: f.answer, sortOrder: idx })),
         },
       },
     });
+
+    // Preserve variant IDs in place across edits (Phase 3 ADR-014..017).
+    const existingVariants = await tx.productVariant.findMany({
+      where: { productId },
+      select: { id: true, title: true, sku: true, isActive: true },
+    });
+    const variantPlan = planVariantDiff(existingVariants, variants);
+
+    for (const upd of variantPlan.toUpdate) {
+      await tx.productVariant.update({
+        where: { id: upd.id, productId },
+        data: upd.data,
+      });
+    }
+    if (variantPlan.toDeactivateIds.length > 0) {
+      await tx.productVariant.updateMany({
+        where: { id: { in: variantPlan.toDeactivateIds }, productId },
+        data: { isActive: false },
+      });
+    }
+    if (variantPlan.toCreate.length > 0) {
+      await tx.productVariant.createMany({
+        data: variantPlan.toCreate.map((v) => ({ ...v, productId })),
+      });
+    }
 
     await tx.productOption.deleteMany({ where: { productId } });
     for (let i = 0; i < options.length; i++) {
