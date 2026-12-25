@@ -72,6 +72,17 @@ describe("Phase 7 Concurrency, StockReservation Lifecycle & Restock (IT-02)", ()
 
     await prisma.storeMember.create({ data: { storeId, userId, role: "OWNER", isActive: true } });
     await prisma.subscription.create({ data: { storeId, planId: growth.id, status: "ACTIVE", provider: "MOCK" } });
+    await prisma.merchantIntegration.create({
+      data: {
+        storeId,
+        provider: "PHONEPE",
+        category: "PAYMENT",
+        isEnabled: true,
+        isTestMode: true,
+        credentialsEnc: "",
+        credentialMask: "PhonePe Test",
+      },
+    });
 
     const prod = await prisma.product.create({
       data: {
@@ -95,6 +106,7 @@ describe("Phase 7 Concurrency, StockReservation Lifecycle & Restock (IT-02)", ()
       await prisma.orderItem.deleteMany({ where: { order: { storeId } } });
       await prisma.order.deleteMany({ where: { storeId } });
       await prisma.product.deleteMany({ where: { storeId } });
+      await prisma.merchantIntegration.deleteMany({ where: { storeId } });
       await prisma.activityLog.deleteMany({ where: { storeId } });
       await prisma.subscription.deleteMany({ where: { storeId } });
       await prisma.storeMember.deleteMany({ where: { storeId } });
@@ -116,6 +128,7 @@ describe("Phase 7 Concurrency, StockReservation Lifecycle & Restock (IT-02)", ()
       fd.set("addressLine", "1 MG Road");
       fd.set("city", "Bengaluru");
       fd.set("pincode", "560001");
+      fd.set("paymentMethod", "PHONEPE");
       return fd;
     };
 
