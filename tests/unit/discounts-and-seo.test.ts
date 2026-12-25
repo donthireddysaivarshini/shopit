@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluateDiscountRule } from "@/lib/discounts/evaluator";
-import { buildProductFeedXml, buildSitemapXml, escapeXml } from "@/lib/seo";
+import { buildProductFeedXml, buildSitemapXml, escapeXml, safeJsonLd } from "@/lib/seo";
 
 describe("Phase 15 Discounts v2 & SEO Feeds (Unit)", () => {
   it("evaluates minOrder, maxDiscount cap, usageLimit, and firstOrderOnly rules", () => {
@@ -50,5 +50,12 @@ describe("Phase 15 Discounts v2 & SEO Feeds (Unit)", () => {
     });
     expect(feed).toContain("<g:price>499.00 INR</g:price>");
     expect(feed).toContain("Arabica &lt;Reserve&gt;");
+  });
+
+  it("escapes <, >, and & inside JSON-LD to prevent script breakout (Part A S0)", () => {
+    const out = safeJsonLd({ name: `Saree </script><script>alert("xss")</script> & Silk` });
+    expect(out).not.toContain("</script>");
+    expect(out).toContain("\\u003c/script\\u003e");
+    expect(JSON.parse(out)).toEqual({ name: `Saree </script><script>alert("xss")</script> & Silk` });
   });
 });
