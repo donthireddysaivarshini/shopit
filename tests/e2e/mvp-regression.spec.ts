@@ -26,7 +26,7 @@ test.describe("Phase 1 MVP Regression (Demo Storefront & Checkout)", () => {
     await page.getByLabel("City").fill("Bengaluru");
     await page.getByLabel("Pincode").fill("560038");
     await page.getByLabel(/Discount code/i).fill("WELCOME10");
-    await page.getByRole("button", { name: /Pay with PhonePe/i }).click();
+    await page.getByRole("button", { name: /Pay with /i }).click();
 
     await expect(page).toHaveURL(/\/dev\/phonepe-mock/, { timeout: 25000 });
     await page.getByRole("button", { name: /Simulate failure/i }).click();

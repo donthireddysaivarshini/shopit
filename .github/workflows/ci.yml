@@ -45,7 +45,7 @@ jobs:
       NEXT_PUBLIC_ROOT_DOMAIN: localhost:3000
       INTEGRATION_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
       DEV_EXPOSE_TOKENS: "true"
-      SEED_DEMO_PASSWORD: ci-demo-password-only
+      SEED_DEMO_PASSWORD: password123
 
     steps:
       - uses: actions/checkout@v4
