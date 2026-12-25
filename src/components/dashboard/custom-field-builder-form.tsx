@@ -66,7 +66,7 @@ export function CustomFieldBuilderForm({ storeId, scope }: { storeId: string; sc
         Required
       </label>
 
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
       <Button type="submit" disabled={pending}>
         {pending ? "Adding..." : "Add field"}
       </Button>

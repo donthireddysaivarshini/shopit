@@ -45,10 +45,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           <div
             key={item.id}
             className={clsx(
-              "pointer-events-auto flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-medium shadow-pop animate-fade-up",
-              item.variant === "success" && "bg-emerald-900 text-white",
-              item.variant === "error" && "bg-red-700 text-white",
-              item.variant === "info" && "bg-neutral-900 text-white"
+              "pointer-events-auto flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm font-normal shadow-pop animate-fade-up",
+              item.variant === "success" && "border-black bg-black text-white",
+              item.variant === "error" && "border-black bg-white text-black",
+              item.variant === "info" && "border-neutral-800 bg-neutral-900 text-white"
             )}
           >
             <span>{item.message}</span>

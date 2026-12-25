@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import {
+  googleLoginAction,
   loginAction,
   loginWithOtpAction,
   sendMobileLoginOtpAction,
@@ -15,7 +16,13 @@ import { Input, Label } from "@/components/ui/input";
 const initialState: FormState = { error: null };
 const initialOtpState: OtpSendState = { error: null, sentTo: null, devCode: null };
 
-export function LoginForm({ resetSuccess = false }: { resetSuccess?: boolean }) {
+export function LoginForm({
+  resetSuccess = false,
+  googleEnabled = false,
+}: {
+  resetSuccess?: boolean;
+  googleEnabled?: boolean;
+}) {
   const [mode, setMode] = useState<"password" | "otp">("password");
   const [state, formAction, pending] = useActionState(loginAction, initialState);
   const [otpSendState, otpSendAction, sendingOtp] = useActionState(sendMobileLoginOtpAction, initialOtpState);
@@ -25,7 +32,7 @@ export function LoginForm({ resetSuccess = false }: { resetSuccess?: boolean }) 
   return (
     <div className="space-y-4">
       {resetSuccess && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+        <div className="rounded-lg border border-black bg-neutral-50 px-3 py-2 text-xs font-medium text-black">
           Password updated. Sign in with your new password.
         </div>
       )}
@@ -60,13 +67,13 @@ export function LoginForm({ resetSuccess = false }: { resetSuccess?: boolean }) 
           <div>
             <div className="flex items-center justify-between">
               <Label htmlFor="password">Password</Label>
-              <Link href="/forgot-password" className="text-xs font-medium text-brand-700 hover:underline">
+              <Link href="/forgot-password" className="text-xs font-medium text-neutral-600 underline underline-offset-4 hover:text-black">
                 Forgot password?
               </Link>
             </div>
             <Input id="password" name="password" type="password" required autoComplete="current-password" />
           </div>
-          {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+          {state.error && <p className="rounded-lg border border-black bg-neutral-50 px-3 py-2 text-xs font-medium text-black">{state.error}</p>}
           <Button type="submit" disabled={pending} className="w-full">
             {pending ? "Signing in..." : "Sign in"}
           </Button>
@@ -86,7 +93,7 @@ export function LoginForm({ resetSuccess = false }: { resetSuccess?: boolean }) 
                 onChange={(e) => setPhoneInput(e.target.value)}
               />
             </div>
-            {otpSendState.error && <p className="text-sm text-red-600">{otpSendState.error}</p>}
+            {otpSendState.error && <p className="rounded-lg border border-black bg-neutral-50 px-3 py-2 text-xs font-medium text-black">{otpSendState.error}</p>}
             <Button type="submit" variant="secondary" disabled={sendingOtp} className="w-full">
               {sendingOtp ? "Sending OTP..." : otpSendState.sentTo ? "Resend OTP" : "Send 6-digit OTP"}
             </Button>
@@ -99,7 +106,7 @@ export function LoginForm({ resetSuccess = false }: { resetSuccess?: boolean }) 
                 OTP sent to <span className="font-mono font-semibold">{otpSendState.sentTo}</span>.
               </p>
               {otpSendState.devCode && (
-                <p className="rounded bg-amber-100 px-2 py-1 font-mono text-xs text-amber-900">
+                <p className="rounded border border-neutral-300 bg-white px-2.5 py-1.5 font-mono text-xs text-black">
                   Dev OTP: {otpSendState.devCode}
                 </p>
               )}
@@ -107,7 +114,7 @@ export function LoginForm({ resetSuccess = false }: { resetSuccess?: boolean }) 
                 <Label htmlFor="otp-code">6-digit code</Label>
                 <Input id="otp-code" name="code" required maxLength={6} placeholder="123456" />
               </div>
-              {otpLoginState.error && <p className="text-sm text-red-600">{otpLoginState.error}</p>}
+              {otpLoginState.error && <p className="rounded-lg border border-black bg-neutral-50 px-3 py-2 text-xs font-medium text-black">{otpLoginState.error}</p>}
               <Button type="submit" disabled={loggingInOtp} className="w-full">
                 {loggingInOtp ? "Verifying..." : "Verify & sign in"}
               </Button>
@@ -116,9 +123,24 @@ export function LoginForm({ resetSuccess = false }: { resetSuccess?: boolean }) 
         </div>
       )}
 
+      {googleEnabled && (
+        <div className="space-y-3 pt-1">
+          <div className="relative flex items-center justify-center">
+            <span className="h-px w-full bg-neutral-200" />
+            <span className="bg-white px-3 text-xs text-neutral-400">or</span>
+            <span className="h-px w-full bg-neutral-200" />
+          </div>
+          <form action={googleLoginAction}>
+            <Button type="submit" variant="secondary" className="w-full">
+              Continue with Google
+            </Button>
+          </form>
+        </div>
+      )}
+
       <p className="text-center text-sm text-neutral-500">
         No account?{" "}
-        <Link href="/signup" className="font-medium text-emerald-600 hover:underline">
+        <Link href="/signup" className="font-medium text-neutral-900 hover:underline">
           Sign up
         </Link>
       </p>

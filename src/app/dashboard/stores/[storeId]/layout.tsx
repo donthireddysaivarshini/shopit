@@ -1,5 +1,6 @@
 import { checkPagePermission, getUserStoreMemberships } from "@/lib/dal";
 import { StoreNav } from "@/components/dashboard/store-nav";
+import { CommandPalette } from "@/components/dashboard/command-palette";
 import type { StoreRoleType } from "@/lib/rbac";
 
 export default async function StoreDashboardLayout({
@@ -30,6 +31,7 @@ export default async function StoreDashboardLayout({
         role={ctx.role}
         storeOptions={storeOptions}
       />
+      <CommandPalette storeId={ctx.store.id} role={ctx.role} />
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   );

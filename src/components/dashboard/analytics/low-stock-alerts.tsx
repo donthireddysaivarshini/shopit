@@ -13,7 +13,7 @@ export function LowStockAlerts({ storeId, products }: { storeId: string; product
           <Link href={`/dashboard/stores/${storeId}/products/${product.id}`} className="font-medium text-neutral-900 hover:underline">
             {product.name}
           </Link>
-          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-200">
+          <span className="rounded-full bg-neutral-50 px-2 py-0.5 text-xs font-semibold text-neutral-900 ring-1 ring-inset ring-neutral-300">
             {product.inventory} left
           </span>
         </li>

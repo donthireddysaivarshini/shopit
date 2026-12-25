@@ -57,8 +57,8 @@ export function ProductsCsvPanel({ storeId }: { storeId: string }) {
             rows={5}
             className="w-full rounded-xl border border-neutral-300 p-3 font-mono text-xs text-neutral-800"
           />
-          {state.error && <p className="text-xs text-red-600">{state.error}</p>}
-          {state.success && <p className="text-xs text-emerald-700">{state.success}</p>}
+          {state.error && <p className="text-xs text-neutral-900">{state.error}</p>}
+          {state.success && <p className="text-xs text-neutral-900">{state.success}</p>}
           <Button type="submit" disabled={pending}>
             {pending ? "Importing..." : "Run CSV import"}
           </Button>

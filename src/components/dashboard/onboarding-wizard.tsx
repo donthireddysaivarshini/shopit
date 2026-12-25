@@ -47,6 +47,8 @@ export function OnboardingWizard({
   subdomain,
   storeStatus,
   productCardStyle,
+  currentTemplateId,
+  templates = [],
   theme,
   subscriptionStatus,
   subscriptionPlanName,
@@ -67,6 +69,8 @@ export function OnboardingWizard({
   subdomain: string;
   storeStatus: string;
   productCardStyle: string;
+  currentTemplateId?: string;
+  templates?: { id: string; key: string; name: string; description: string }[];
   theme: StoreTheme;
   subscriptionStatus: string | null;
   subscriptionPlanName: string | null;
@@ -97,6 +101,14 @@ export function OnboardingWizard({
 }) {
   const [step, setStep] = useState(initialStep);
   const [logoUrl, setLogoUrl] = useState(theme.logoUrl ?? "");
+  const [primaryColor, setPrimaryColor] = useState(theme.primaryColor || "#0a0a0a");
+  const [secondaryColor, setSecondaryColor] = useState(theme.secondaryColor || "#52525b");
+  const [heroHeadline, setHeroHeadline] = useState(theme.heroHeadline || storeName);
+  const [heroSubtext, setHeroSubtext] = useState(theme.heroSubtext || "Curated products delivered across India.");
+  const [cardStyle, setCardStyle] = useState(productCardStyle);
+  const [templateId, setTemplateId] = useState(currentTemplateId ?? templates[0]?.id ?? "");
+  const selectedTemplateKey = templates.find((t) => t.id === templateId)?.key ?? "minimal";
+  const isDarkPreview = selectedTemplateKey === "bold" || selectedTemplateKey === "electronics";
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [sampleMsg, setSampleMsg] = useState<string | null>(null);
@@ -210,8 +222,8 @@ export function OnboardingWizard({
                 className={clsx(
                   "rounded-full px-2.5 py-0.5 text-xs font-semibold",
                   emailVerified || phoneVerified
-                    ? "bg-emerald-100 text-emerald-800"
-                    : "bg-amber-100 text-amber-800"
+                    ? "bg-neutral-100 text-neutral-900"
+                    : "bg-neutral-100 text-neutral-900"
                 )}
               >
                 {emailVerified || phoneVerified ? "Verified" : "Verification required to go live"}
@@ -223,20 +235,20 @@ export function OnboardingWizard({
                 <form action={otpSendAction} className="space-y-2 rounded-xl border border-neutral-200 p-4">
                   <input type="hidden" name="channel" value="email" />
                   <p className="text-xs font-semibold text-neutral-700">Verify email ({ownerEmail})</p>
-                  {otpSendState.error && <p className="text-xs text-red-600">{otpSendState.error}</p>}
+                  {otpSendState.error && <p className="text-xs text-neutral-900">{otpSendState.error}</p>}
                   <Button type="submit" variant="secondary" disabled={sendingOtp}>
                     {sendingOtp ? "Sending..." : "Send email OTP"}
                   </Button>
                 </form>
 
                 {otpSendState.sentTo && (
-                  <form action={otpConfirmAction} className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                  <form action={otpConfirmAction} className="space-y-2 rounded-xl border border-neutral-300 bg-neutral-50 p-4">
                     <input type="hidden" name="channel" value={otpSendState.sentTo.startsWith("+") ? "phone" : "email"} />
-                    <p className="text-xs font-semibold text-emerald-900">
+                    <p className="text-xs font-semibold text-neutral-900">
                       Enter 6-digit OTP sent to {otpSendState.sentTo}
                     </p>
                     {otpSendState.devCode && (
-                      <p className="font-mono text-xs text-amber-900">Dev OTP: {otpSendState.devCode}</p>
+                      <p className="font-mono text-xs text-neutral-900">Dev OTP: {otpSendState.devCode}</p>
                     )}
                     <div className="flex gap-2">
                       <Input name="code" placeholder="123456" maxLength={6} required />
@@ -244,7 +256,7 @@ export function OnboardingWizard({
                         Verify
                       </Button>
                     </div>
-                    {otpConfirmState.error && <p className="text-xs text-red-600">{otpConfirmState.error}</p>}
+                    {otpConfirmState.error && <p className="text-xs text-neutral-900">{otpConfirmState.error}</p>}
                   </form>
                 )}
 
@@ -295,7 +307,7 @@ export function OnboardingWizard({
                   maxLength={15}
                 />
                 {profile.stateName && (
-                  <p className="mt-1 text-xs text-emerald-700">Detected state: {profile.stateName}</p>
+                  <p className="mt-1 text-xs text-neutral-900">Detected state: {profile.stateName}</p>
                 )}
               </div>
               <div>
@@ -323,8 +335,8 @@ export function OnboardingWizard({
               />
             </div>
 
-            {bizState.error && <p className="text-sm text-red-600">{bizState.error}</p>}
-            {bizState.success && <p className="text-sm text-emerald-700">{bizState.success}</p>}
+            {bizState.error && <p className="text-sm text-neutral-900">{bizState.error}</p>}
+            {bizState.success && <p className="text-sm text-neutral-900">{bizState.success}</p>}
 
             <div className="flex items-center justify-between pt-2">
               <Button type="submit" disabled={savingBiz}>
@@ -340,72 +352,186 @@ export function OnboardingWizard({
 
       {/* Step 2: Brand & Storefront */}
       {step === 2 && (
-        <form action={brandAction} className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
-          <h2 className="text-base font-bold text-neutral-900">Brand identity &amp; storefront look</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <Label htmlFor="primaryColor">Primary brand color</Label>
-              <Input id="primaryColor" name="primaryColor" type="color" defaultValue={theme.primaryColor} />
-            </div>
-            <div>
-              <Label htmlFor="secondaryColor">Secondary color</Label>
-              <Input id="secondaryColor" name="secondaryColor" type="color" defaultValue={theme.secondaryColor} />
-            </div>
-          </div>
-
-          <div>
-            <Label htmlFor="logoUrl">Brand logo URL (or upload image)</Label>
-            <div className="flex flex-wrap gap-2">
-              <Input
-                id="logoUrl"
-                name="logoUrl"
-                value={logoUrl}
-                onChange={(e) => setLogoUrl(e.target.value)}
-                placeholder="https://..."
-              />
-              <label className="inline-flex cursor-pointer items-center rounded-lg border border-neutral-200 px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50">
-                {uploadingLogo ? "Uploading..." : "Upload logo"}
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => void handleLogoUpload(e.target.files?.[0])}
+        <div className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr] lg:items-start">
+          <form action={brandAction} className="space-y-4 rounded-xl border border-neutral-200 bg-white p-6">
+            <h2 className="text-base font-medium text-neutral-950">Brand identity &amp; storefront look</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <Label htmlFor="primaryColor">Primary brand color</Label>
+                  <span className="font-mono text-[11px] uppercase text-neutral-500">{primaryColor}</span>
+                </div>
+                <Input
+                  id="primaryColor"
+                  name="primaryColor"
+                  type="color"
+                  value={primaryColor}
+                  onChange={(e) => setPrimaryColor(e.target.value)}
                 />
-              </label>
+              </div>
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <Label htmlFor="secondaryColor">Secondary color</Label>
+                  <span className="font-mono text-[11px] uppercase text-neutral-500">{secondaryColor}</span>
+                </div>
+                <Input
+                  id="secondaryColor"
+                  name="secondaryColor"
+                  type="color"
+                  value={secondaryColor}
+                  onChange={(e) => setSecondaryColor(e.target.value)}
+                />
+              </div>
             </div>
-            {uploadError && <p className="mt-1 text-xs text-red-600">{uploadError}</p>}
-          </div>
 
-          <div>
-            <Label htmlFor="heroHeadline">Hero headline</Label>
-            <Input id="heroHeadline" name="heroHeadline" defaultValue={theme.heroHeadline} required />
-          </div>
-          <div>
-            <Label htmlFor="heroSubtext">Hero subtext</Label>
-            <Input id="heroSubtext" name="heroSubtext" defaultValue={theme.heroSubtext} required />
-          </div>
-          <div>
-            <Label htmlFor="productCardStyle">Product card layout</Label>
-            <Select id="productCardStyle" name="productCardStyle" defaultValue={productCardStyle}>
-              <option value="MINIMAL">Minimal</option>
-              <option value="IMAGE_FOCUSED">Image Focused</option>
-              <option value="QUICK_ADD">Quick Add</option>
-              <option value="DETAILED">Detailed</option>
-            </Select>
-          </div>
+            <div>
+              <Label htmlFor="logoUrl">Brand logo URL (or upload image)</Label>
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  id="logoUrl"
+                  name="logoUrl"
+                  value={logoUrl}
+                  onChange={(e) => setLogoUrl(e.target.value)}
+                  placeholder="https://..."
+                />
+                <label className="inline-flex cursor-pointer items-center rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-medium text-neutral-900 hover:border-black">
+                  {uploadingLogo ? "Uploading..." : "Upload logo"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => void handleLogoUpload(e.target.files?.[0])}
+                  />
+                </label>
+              </div>
+              {uploadError && <p className="mt-1 text-xs text-neutral-900">{uploadError}</p>}
+            </div>
 
-          {brandState.error && <p className="text-sm text-red-600">{brandState.error}</p>}
-          {brandState.success && <p className="text-sm text-emerald-700">{brandState.success}</p>}
+            <div>
+              <Label htmlFor="heroHeadline">Hero headline</Label>
+              <Input
+                id="heroHeadline"
+                name="heroHeadline"
+                value={heroHeadline}
+                onChange={(e) => setHeroHeadline(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <Label htmlFor="heroSubtext">Hero subtext</Label>
+              <Input
+                id="heroSubtext"
+                name="heroSubtext"
+                value={heroSubtext}
+                onChange={(e) => setHeroSubtext(e.target.value)}
+                required
+              />
+            </div>
+            {templates.length > 0 && (
+              <div>
+                <Label htmlFor="templateId">Storefront template</Label>
+                <Select
+                  id="templateId"
+                  name="templateId"
+                  value={templateId}
+                  onChange={(e) => setTemplateId(e.target.value)}
+                >
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} — {t.description}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
 
-          <div className="flex items-center justify-between pt-2">
-            <Button type="submit" disabled={savingBrand}>
-              {savingBrand ? "Saving..." : "Save brand"}
-            </Button>
-            <Button type="button" variant="secondary" onClick={() => setStep(3)}>
-              Next: Products →
-            </Button>
+            <div>
+              <Label htmlFor="productCardStyle">Product card layout</Label>
+              <Select
+                id="productCardStyle"
+                name="productCardStyle"
+                value={cardStyle}
+                onChange={(e) => setCardStyle(e.target.value)}
+              >
+                <option value="MINIMAL">Minimal</option>
+                <option value="IMAGE_FOCUSED">Image Focused</option>
+                <option value="QUICK_ADD">Quick Add</option>
+                <option value="DETAILED">Detailed</option>
+              </Select>
+            </div>
+
+            {brandState.error && <p className="text-sm text-neutral-900">{brandState.error}</p>}
+            {brandState.success && <p className="text-sm text-neutral-900">{brandState.success}</p>}
+
+            <div className="flex items-center justify-between pt-2">
+              <Button type="submit" disabled={savingBrand}>
+                {savingBrand ? "Saving..." : "Save brand"}
+              </Button>
+              <Button type="button" variant="secondary" onClick={() => setStep(3)}>
+                Next: Products →
+              </Button>
+            </div>
+          </form>
+
+          {/* Live Side-by-Side Storefront Preview */}
+          <div className={clsx("sticky top-24 overflow-hidden rounded-xl border", isDarkPreview ? "border-neutral-800 bg-neutral-950 text-white" : "border-neutral-200 bg-white text-neutral-950")}>
+            <div className={clsx("flex items-center justify-between border-b px-4 py-2.5 text-[11px] font-medium uppercase tracking-wider", isDarkPreview ? "border-neutral-800 bg-neutral-900 text-neutral-400" : "border-neutral-200 bg-neutral-50 text-neutral-500")}>
+              <span>Live Preview ({selectedTemplateKey})</span>
+              <span className="font-mono lowercase opacity-75">{subdomain}.shopit.app</span>
+            </div>
+            <div className="p-4">
+              <div className={clsx("flex items-center justify-between border-b pb-3", isDarkPreview ? "border-neutral-800" : "border-neutral-100")}>
+                <div className="flex items-center gap-2">
+                  {logoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={logoUrl} alt={`${storeName} logo`} className="h-7 w-7 rounded object-cover" />
+                  ) : (
+                    <span
+                      className="flex h-7 w-7 items-center justify-center rounded text-xs font-semibold text-white"
+                      style={{ backgroundColor: primaryColor }}
+                    >
+                      {storeName.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="text-sm font-medium">{storeName}</span>
+                </div>
+                <span className="text-[11px] opacity-60">Cart (0)</span>
+              </div>
+
+              <div
+                className="mt-3 rounded-lg p-5 text-white"
+                style={{ backgroundColor: primaryColor }}
+              >
+                <p className="text-base font-medium leading-snug">{heroHeadline || storeName}</p>
+                <p className="mt-1 text-xs opacity-90">{heroSubtext || "Your store tagline appears here."}</p>
+                <span
+                  className="mt-3 inline-block rounded px-3 py-1 text-[11px] font-medium text-white"
+                  style={{ backgroundColor: secondaryColor }}
+                >
+                  Shop now
+                </span>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2.5">
+                {["Featured Item", "Best Seller"].map((title, idx) => (
+                  <div key={title} className="rounded-lg border border-neutral-200 p-2.5">
+                    <div className="h-16 rounded bg-neutral-100" />
+                    <p className="mt-2 text-xs font-medium text-neutral-900">{title}</p>
+                    <p className="font-mono text-[11px] text-neutral-500">₹{idx === 0 ? "899" : "1,499"}</p>
+                    {cardStyle === "QUICK_ADD" && (
+                      <span
+                        className="mt-2 block rounded py-1 text-center text-[10px] font-medium text-white"
+                        style={{ backgroundColor: primaryColor }}
+                      >
+                        Add to cart
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
-        </form>
+        </div>
       )}
 
       {/* Step 3: Products & Sample Catalog */}
@@ -454,7 +580,7 @@ export function OnboardingWizard({
             </Link>
           </div>
 
-          {sampleMsg && <p className="text-sm text-emerald-700">{sampleMsg}</p>}
+          {sampleMsg && <p className="text-sm text-neutral-900">{sampleMsg}</p>}
 
           <div className="flex justify-end pt-2">
             <Button type="button" variant="secondary" onClick={() => setStep(4)}>
@@ -494,8 +620,8 @@ export function OnboardingWizard({
             </span>
           </label>
 
-          {payState.error && <p className="text-sm text-red-600">{payState.error}</p>}
-          {payState.success && <p className="text-sm text-emerald-700">{payState.success}</p>}
+          {payState.error && <p className="text-sm text-neutral-900">{payState.error}</p>}
+          {payState.success && <p className="text-sm text-neutral-900">{payState.success}</p>}
 
           <div className="flex items-center justify-between pt-2">
             <Button type="submit" disabled={savingPay}>
@@ -533,23 +659,28 @@ export function OnboardingWizard({
           </div>
 
           {policies.length > 0 && (
-            <div className="rounded-xl bg-neutral-50 p-3 text-xs text-neutral-600">
-              Published policies ({policies.length}):{" "}
-              {policies.map((p) => (
-                <Link
-                  key={p.slug}
-                  href={`/storefront/${subdomain}/policies/${p.slug}`}
-                  target="_blank"
-                  className="mr-3 font-medium text-brand-700 underline"
-                >
-                  {p.title}
-                </Link>
-              ))}
+            <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
+              <p className="mb-2.5 text-xs font-medium uppercase tracking-wider text-neutral-500">
+                Published store policies ({policies.length})
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {policies.map((p) => (
+                  <Link
+                    key={p.slug}
+                    href={`/storefront/${subdomain}/policies/${p.slug}`}
+                    target="_blank"
+                    className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-900 transition-colors hover:border-black"
+                  >
+                    <span>{p.title}</span>
+                    <span className="text-neutral-400">↗</span>
+                  </Link>
+                ))}
+              </div>
             </div>
           )}
 
-          {polState.error && <p className="text-sm text-red-600">{polState.error}</p>}
-          {polState.success && <p className="text-sm text-emerald-700">{polState.success}</p>}
+          {polState.error && <p className="text-sm text-neutral-900">{polState.error}</p>}
+          {polState.success && <p className="text-sm text-neutral-900">{polState.success}</p>}
 
           <div className="flex items-center justify-between pt-2">
             <Button type="submit" disabled={savingPol}>
@@ -608,8 +739,8 @@ export function OnboardingWizard({
             </div>
           </div>
 
-          {shipState.error && <p className="text-sm text-red-600">{shipState.error}</p>}
-          {shipState.success && <p className="text-sm text-emerald-700">{shipState.success}</p>}
+          {shipState.error && <p className="text-sm text-neutral-900">{shipState.error}</p>}
+          {shipState.success && <p className="text-sm text-neutral-900">{shipState.success}</p>}
 
           <div className="flex items-center justify-between pt-2">
             <Button type="submit" disabled={savingShip}>
@@ -665,7 +796,7 @@ export function OnboardingWizard({
                   <span>{c.passed ? "✅" : c.requiredForLaunch ? "⛔" : "⬜"}</span>
                   <span className={c.passed ? "text-neutral-700" : "font-medium text-neutral-900"}>{c.label}</span>
                   {c.requiredForLaunch && !c.passed && (
-                    <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-red-700">
+                    <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-neutral-900">
                       Required
                     </span>
                   )}
@@ -683,9 +814,9 @@ export function OnboardingWizard({
             ))}
           </ul>
 
-          {pubState.error && <p className="text-sm text-red-600">{pubState.error}</p>}
+          {pubState.error && <p className="text-sm text-neutral-900">{pubState.error}</p>}
           {pubState.success && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">
+            <div className="rounded-xl border border-neutral-300 bg-neutral-50 p-4 text-sm font-semibold text-neutral-900">
               {pubState.success}
             </div>
           )}
@@ -701,9 +832,9 @@ export function OnboardingWizard({
               <p className="text-sm text-neutral-500">Ask the store owner to publish once ready.</p>
             )
           ) : (
-            <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-              <p className="font-bold text-emerald-900">Your store is LIVE!</p>
-              <p className="text-sm text-emerald-800">
+            <div className="space-y-3 rounded-xl border border-neutral-300 bg-neutral-50/70 p-4">
+              <p className="font-bold text-neutral-900">Your store is LIVE!</p>
+              <p className="text-sm text-neutral-900">
                 Storefront URL:{" "}
                 <a href={liveUrl} target="_blank" rel="noreferrer" className="font-mono font-semibold underline">
                   {liveUrl}
@@ -714,14 +845,14 @@ export function OnboardingWizard({
                   href={whatsappShareHref}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                  className="inline-flex items-center rounded-lg bg-black px-4 py-2 text-xs font-bold text-white hover:bg-black"
                 >
                   Share on WhatsApp
                 </a>
                 <Link
                   href={`/storefront/${subdomain}`}
                   target="_blank"
-                  className="inline-flex items-center rounded-lg border border-emerald-300 bg-white px-4 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-50"
+                  className="inline-flex items-center rounded-lg border border-neutral-300 bg-white px-4 py-2 text-xs font-bold text-neutral-900 hover:bg-neutral-50"
                 >
                   Open live store
                 </Link>

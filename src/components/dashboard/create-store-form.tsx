@@ -79,7 +79,7 @@ export function CreateStoreForm({ templates }: { templates: TemplateOption[] }) 
           <span className="whitespace-nowrap text-sm text-neutral-500">.shopit.app</span>
         </div>
         {availability.checked && (
-          <p className={clsx("mt-1.5 text-xs", availability.available ? "text-emerald-700" : "text-red-600")}>
+          <p className={clsx("mt-1.5 text-xs", availability.available ? "text-neutral-900" : "text-neutral-900")}>
             {availability.available
               ? `✓ ${availability.normalized}.shopit.app is available`
               : availability.reason}
@@ -99,7 +99,7 @@ export function CreateStoreForm({ templates }: { templates: TemplateOption[] }) 
               className={clsx(
                 "rounded-lg border p-4 text-left transition-colors",
                 selectedTemplateId === template.id
-                  ? "border-emerald-600 ring-1 ring-emerald-600"
+                  ? "border-black ring-1 ring-black"
                   : "border-neutral-200 hover:border-neutral-300"
               )}
             >
@@ -110,7 +110,7 @@ export function CreateStoreForm({ templates }: { templates: TemplateOption[] }) 
         </div>
       </div>
 
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
       <Button type="submit" disabled={pending}>
         {pending ? "Creating..." : "Create store"}
       </Button>

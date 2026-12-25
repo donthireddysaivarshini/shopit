@@ -13,8 +13,8 @@ export function AccessDenied({
   requiredPermissionLabel: string;
 }) {
   return (
-    <div className="mx-auto max-w-lg rounded-2xl border border-red-200 bg-white p-8 text-center shadow-lift">
-      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">
+    <div className="mx-auto max-w-lg rounded-2xl border border-neutral-300 bg-white p-8 text-center shadow-lift">
+      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-neutral-50 text-neutral-900">
         <ShieldAlert className="h-6 w-6" />
       </div>
       <h1 className="text-xl font-bold text-neutral-900">Access denied (403)</h1>

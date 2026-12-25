@@ -14,8 +14,8 @@ export function ResetPasswordForm({ token }: { token: string }) {
   if (!token) {
     return (
       <div className="space-y-4 text-center">
-        <p className="text-sm text-red-600">Reset token is missing from the link.</p>
-        <Link href="/forgot-password" className="text-sm font-medium text-brand-700 underline">
+        <p className="text-sm font-medium text-black">Reset token is missing from the link.</p>
+        <Link href="/forgot-password" className="text-sm font-medium text-black underline">
           Request a new reset link
         </Link>
       </div>
@@ -40,7 +40,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
           autoComplete="new-password"
         />
       </div>
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && <p className="rounded-lg border border-black bg-neutral-50 px-3 py-2 text-xs font-medium text-black">{state.error}</p>}
       <Button type="submit" disabled={pending} className="w-full">
         {pending ? "Updating password..." : "Save new password"}
       </Button>

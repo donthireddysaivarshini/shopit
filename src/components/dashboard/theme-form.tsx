@@ -48,7 +48,7 @@ export function ThemeForm({ storeId, theme }: { storeId: string; theme: StoreThe
         <Label htmlFor="heroSubtext">Hero subtext</Label>
         <Input id="heroSubtext" name="heroSubtext" defaultValue={theme.heroSubtext} maxLength={200} required />
       </div>
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
       <Button type="submit" disabled={pending}>
         {pending ? "Saving..." : "Save changes"}
       </Button>

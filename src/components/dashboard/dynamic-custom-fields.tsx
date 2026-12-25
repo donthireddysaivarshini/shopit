@@ -24,7 +24,7 @@ export function DynamicCustomFields({
             <label key={def.id} className="flex items-center gap-2 text-sm text-neutral-700">
               <input type="checkbox" name={name} defaultChecked={Boolean(currentValue)} />
               {def.label}
-              {def.required && <span className="text-red-500">*</span>}
+              {def.required && <span className="text-neutral-900">*</span>}
             </label>
           );
         }
@@ -34,7 +34,7 @@ export function DynamicCustomFields({
             <div key={def.id}>
               <Label htmlFor={name}>
                 {def.label}
-                {def.required && <span className="text-red-500"> *</span>}
+                {def.required && <span className="text-neutral-900"> *</span>}
               </Label>
               <select
                 id={name}
@@ -59,7 +59,7 @@ export function DynamicCustomFields({
             <div key={def.id}>
               <Label htmlFor={name}>
                 {def.label}
-                {def.required && <span className="text-red-500"> *</span>}
+                {def.required && <span className="text-neutral-900"> *</span>}
               </Label>
               <div className="flex flex-wrap gap-2">
                 {def.options.map((option) => (
@@ -88,7 +88,7 @@ export function DynamicCustomFields({
           <div key={def.id}>
             <Label htmlFor={name}>
               {def.label}
-              {def.required && <span className="text-red-500"> *</span>}
+              {def.required && <span className="text-neutral-900"> *</span>}
             </Label>
             <Input
               id={name}

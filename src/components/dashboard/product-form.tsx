@@ -271,7 +271,7 @@ export function ProductForm({
             />
           </label>
         </div>
-        {uploadErr && <p className="text-xs text-red-600">{uploadErr}</p>}
+        {uploadErr && <p className="text-xs text-neutral-900">{uploadErr}</p>}
         <textarea
           id="images"
           name="images"
@@ -297,7 +297,7 @@ export function ProductForm({
                 <button
                   type="button"
                   onClick={() => removeImageAt(idx)}
-                  className="text-xs text-red-600 hover:underline"
+                  className="text-xs text-neutral-900 hover:underline"
                 >
                   Remove
                 </button>
@@ -418,7 +418,7 @@ export function ProductForm({
               <button
                 type="button"
                 onClick={() => setFaqs((prev) => prev.filter((_, i) => i !== idx))}
-                className="text-xs text-red-600 hover:underline"
+                className="text-xs text-neutral-900 hover:underline"
               >
                 Remove
               </button>
@@ -460,7 +460,7 @@ export function ProductForm({
         </label>
       )}
 
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
       <Button type="submit" disabled={pending}>
         {pending ? "Saving..." : product ? "Save changes" : "Add product"}
       </Button>

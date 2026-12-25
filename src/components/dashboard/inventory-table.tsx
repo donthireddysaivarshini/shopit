@@ -109,10 +109,10 @@ export function InventoryTable({
                 <span
                   className={
                     isOut
-                      ? "font-bold text-red-600"
+                      ? "font-bold text-neutral-900"
                       : isLow
-                        ? "font-bold text-amber-700"
-                        : "font-semibold text-emerald-700"
+                        ? "font-bold text-neutral-900"
+                        : "font-semibold text-neutral-900"
                   }
                 >
                   {row.trackInventory ? row.available : "∞"}

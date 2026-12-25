@@ -175,7 +175,7 @@ export function VariantEditor({
               <button
                 type="button"
                 onClick={() => removeAxis(i)}
-                className="col-span-2 text-xs text-red-600 hover:underline"
+                className="col-span-2 text-xs text-neutral-900 hover:underline"
               >
                 Remove
               </button>
@@ -186,7 +186,7 @@ export function VariantEditor({
               Generate matrix ({rows.length} active)
             </Button>
           </div>
-          {matrixError && <p className="text-xs text-red-600">{matrixError}</p>}
+          {matrixError && <p className="text-xs text-neutral-900">{matrixError}</p>}
         </div>
       )}
 
@@ -243,7 +243,7 @@ export function VariantEditor({
                 <button
                   type="button"
                   onClick={() => removeRow(i)}
-                  className="col-span-1 text-xs text-red-600 hover:underline"
+                  className="col-span-1 text-xs text-neutral-900 hover:underline"
                 >
                   ×
                 </button>

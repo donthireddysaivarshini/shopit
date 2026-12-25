@@ -1,17 +1,17 @@
 /**
- * Shared visual building blocks for the "bold & vibrant" design system.
- * Import these instead of re-deriving arbitrary Tailwind values per component.
+ * Shared visual building blocks for the Luxury Monochrome design system.
+ * Pure black, white, and restrained neutral greys only.
  */
 
-export const brandGradient = "bg-linear-to-br from-brand-600 via-brand-500 to-accent-500";
-export const brandGradientText = "text-gradient-brand font-extrabold";
+export const brandGradient = "bg-black text-white";
+export const brandGradientText = "font-editorial italic font-normal text-black";
 
 export const liftCard =
-  "transition-all duration-(--duration-base) ease-out hover:-translate-y-1 hover:shadow-pop";
+  "transition-colors duration-(--duration-base) ease-out hover:border-neutral-900";
 
-export const glowRing = "shadow-glow";
+export const glowRing = "ring-1 ring-black/15";
 
-export const pressable = "transition-transform duration-(--duration-fast) ease-bounce active:scale-95";
+export const pressable = "transition-transform duration-(--duration-fast) ease-out active:scale-[0.98]";
 
 export const fadeUpIn = "animate-fade-up";
 export const scaleIn = "animate-scale-in";

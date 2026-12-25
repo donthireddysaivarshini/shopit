@@ -64,15 +64,15 @@ export function StaffManager({
             </Select>
           </div>
         </div>
-        {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+        {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
         {state.inviteUrl && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+          <div className="rounded-xl border border-neutral-300 bg-neutral-50 p-4 text-sm text-neutral-900">
             <p className="font-semibold">Invite link created (expires in 7 days):</p>
             <div className="mt-2 flex items-center gap-2">
               <input
                 readOnly
                 value={state.inviteUrl}
-                className="w-full rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-xs text-neutral-900"
+                className="w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 font-mono text-xs text-neutral-900"
               />
               <Button
                 type="button"
@@ -118,7 +118,7 @@ export function StaffManager({
                       type="button"
                       disabled={busy}
                       onClick={() => startTransition(() => revokeInviteAction(storeId, invite.id))}
-                      className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50"
+                      className="text-xs font-semibold text-neutral-900 hover:underline disabled:opacity-50"
                     >
                       Revoke
                     </button>
@@ -176,7 +176,7 @@ export function StaffManager({
                           if (!confirm(`Revoke ${member.user.email}'s access immediately?`)) return;
                           startTransition(() => revokeStaffAction(storeId, member.id));
                         }}
-                        className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50"
+                        className="text-xs font-semibold text-neutral-900 hover:underline disabled:opacity-50"
                       >
                         Revoke access
                       </button>

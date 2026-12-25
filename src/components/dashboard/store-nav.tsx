@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import clsx from "clsx";
 import {
   BarChart3,
+  Bell,
   CreditCard,
   FileText,
   FolderTree,
@@ -16,11 +17,14 @@ import {
   Package,
   Palette,
   Percent,
+  Plug,
   Rocket,
+  RotateCcw,
   Settings,
   ShoppingBag,
   SlidersHorizontal,
   Users,
+  UserCheck,
   Warehouse,
 } from "lucide-react";
 import { Drawer } from "@/components/ui/drawer";
@@ -57,6 +61,8 @@ export function StoreNav({
     { label: "Home", href: base, icon: Home, permission: "DASHBOARD_VIEW", exact: true },
     { label: "Setup wizard", href: `${base}/onboarding`, icon: Rocket, permission: "THEME_WRITE" },
     { label: "Orders", href: `${base}/orders`, icon: ShoppingBag, permission: "ORDERS_READ" },
+    { label: "Customers", href: `${base}/customers`, icon: UserCheck, permission: "CUSTOMERS_READ" },
+    { label: "Returns & COD", href: `${base}/returns`, icon: RotateCcw, permission: "ORDERS_READ" },
     { label: "Products", href: `${base}/products`, icon: Package, permission: "CATALOG_READ" },
     { label: "Inventory", href: `${base}/inventory`, icon: Warehouse, permission: "CATALOG_READ" },
     { label: "Categories", href: `${base}/categories`, icon: FolderTree, permission: "CATALOG_READ" },
@@ -66,7 +72,9 @@ export function StoreNav({
     { label: "Pages & Nav", href: `${base}/pages`, icon: FileText, permission: "THEME_WRITE" },
     { label: "Custom fields", href: `${base}/custom-fields`, icon: SlidersHorizontal, permission: "CATALOG_READ" },
     { label: "Analytics", href: `${base}/analytics`, icon: BarChart3, permission: "ANALYTICS_VIEW" },
+    { label: "Notifications", href: `${base}/notifications`, icon: Bell, permission: "THEME_WRITE" },
     { label: "Billing", href: `${base}/billing`, icon: CreditCard, permission: "BILLING_MANAGE" },
+    { label: "Integrations", href: `${base}/integrations`, icon: Plug, permission: "INTEGRATIONS_READ" },
     { label: "Staff", href: `${base}/staff`, icon: Users, permission: "STAFF_MANAGE" },
     { label: "Activity", href: `${base}/activity`, icon: History, permission: "ACTIVITY_VIEW" },
     { label: "Settings", href: `${base}/settings`, icon: Settings, permission: "DOMAINS_READ" },
@@ -83,16 +91,16 @@ export function StoreNav({
     <>
       {/* Desktop Sidebar */}
       <aside className="hidden w-56 shrink-0 md:block">
-        <div className="sticky top-24 rounded-2xl border border-neutral-200 bg-white p-3 shadow-lift">
+        <div className="sticky top-24 rounded-xl border border-neutral-200 bg-white p-3">
           <StoreSwitcher currentStoreId={storeId} options={storeOptions} />
           <div className="mb-3 border-b border-neutral-100 px-2 pb-3">
-            <p className="truncate text-sm font-bold text-neutral-900">{storeName}</p>
+            <p className="truncate text-sm font-medium tracking-tight text-black">{storeName}</p>
             <div className="mt-1.5 flex items-center gap-2">
               <StatusBadge status={storeStatus} />
-              <span className="text-[11px] font-medium text-neutral-400">{getRoleLabel(role)}</span>
+              <span className="text-[11px] font-normal text-neutral-500">{getRoleLabel(role)}</span>
             </div>
           </div>
-          <nav className="space-y-1" aria-label="Store navigation">
+          <nav className="space-y-0.5" aria-label="Store navigation">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = isActive(item);
@@ -102,10 +110,10 @@ export function StoreNav({
                   href={item.href}
                   prefetch={false}
                   className={clsx(
-                    "flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors",
+                    "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors",
                     active
-                      ? "bg-brand-50 text-brand-700"
-                      : "text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900"
+                      ? "bg-black font-medium text-white"
+                      : "font-normal text-neutral-600 hover:bg-neutral-100 hover:text-black"
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" />

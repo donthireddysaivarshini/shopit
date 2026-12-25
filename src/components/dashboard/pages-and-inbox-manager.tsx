@@ -61,7 +61,7 @@ export function PagesAndInboxManager({
                   type="button"
                   disabled={busy}
                   onClick={() => startTransition(() => deletePageAction(storeId, p.id))}
-                  className="text-xs font-semibold text-red-600 hover:underline"
+                  className="text-xs font-semibold text-neutral-900 hover:underline"
                 >
                   Delete
                 </button>
@@ -93,8 +93,8 @@ export function PagesAndInboxManager({
               className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-sm"
             />
           </div>
-          {pageState.error && <p className="text-xs text-red-600">{pageState.error}</p>}
-          {pageState.success && <p className="text-xs text-emerald-700">{pageState.success}</p>}
+          {pageState.error && <p className="text-xs text-neutral-900">{pageState.error}</p>}
+          {pageState.success && <p className="text-xs text-neutral-900">{pageState.success}</p>}
           <Button type="submit" disabled={savingPage}>
             {savingPage ? "Saving..." : "Publish page"}
           </Button>
@@ -122,7 +122,7 @@ export function PagesAndInboxManager({
                   type="button"
                   disabled={busy}
                   onClick={() => startTransition(() => deleteMenuItemAction(storeId, m.id))}
-                  className="text-xs font-semibold text-red-600 hover:underline"
+                  className="text-xs font-semibold text-neutral-900 hover:underline"
                 >
                   Remove
                 </button>
@@ -140,8 +140,8 @@ export function PagesAndInboxManager({
           <Button type="submit" disabled={savingMenu} variant="secondary">
             + Add link
           </Button>
-          {menuState.error && <p className="sm:col-span-4 text-xs text-red-600">{menuState.error}</p>}
-          {menuState.success && <p className="sm:col-span-4 text-xs text-emerald-700">{menuState.success}</p>}
+          {menuState.error && <p className="sm:col-span-4 text-xs text-neutral-900">{menuState.error}</p>}
+          {menuState.success && <p className="sm:col-span-4 text-xs text-neutral-900">{menuState.success}</p>}
         </form>
       </section>
 

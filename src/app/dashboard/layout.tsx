@@ -1,9 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/dal";
 import { logoutAction } from "@/lib/actions/auth-actions";
-import { brandGradientText } from "@/lib/design-tokens";
 import { ToastProvider } from "@/components/ui/toast";
-import clsx from "clsx";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -11,17 +9,17 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <ToastProvider>
       <div className="min-h-screen bg-neutral-50">
-        <header className="sticky top-0 z-20 border-b border-neutral-200 bg-white/80 backdrop-blur">
+        <header className="sticky top-0 z-20 border-b border-neutral-200 bg-white/95 backdrop-blur">
           <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
-            <Link href="/dashboard" className={clsx("text-lg font-extrabold", brandGradientText)}>
-              Shopit
+            <Link href="/dashboard" className="text-lg font-medium tracking-tight text-black">
+              <span className="font-editorial italic text-xl">Shopit</span>
             </Link>
-            <div className="flex items-center gap-4 text-sm text-neutral-600">
-              <span className="hidden sm:inline">{user.email}</span>
+            <div className="flex items-center gap-5 text-sm text-neutral-600">
+              <span className="hidden font-mono text-xs text-neutral-500 sm:inline">{user.email}</span>
               <form action={logoutAction}>
                 <button
                   type="submit"
-                  className="font-semibold text-neutral-900 transition-colors hover:text-brand-600"
+                  className="text-xs font-medium uppercase tracking-wider text-black transition-opacity hover:opacity-65"
                 >
                   Sign out
                 </button>

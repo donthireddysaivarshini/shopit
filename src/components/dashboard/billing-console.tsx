@@ -98,18 +98,18 @@ export function BillingConsole({
               </p>
             )}
             {subscription?.status === "PAST_DUE" && subscription.graceEndsAt && (
-              <p className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+              <p className="mt-2 rounded-xl border border-neutral-300 bg-neutral-50 px-3 py-2 text-sm font-medium text-neutral-900">
                 Payment failed. Store remains live during your 7-day grace period until{" "}
                 <strong>{new Date(subscription.graceEndsAt).toLocaleDateString("en-IN")}</strong>. Please renew now.
               </p>
             )}
             {subscription?.status === "EXPIRED" && (
-              <p className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">
+              <p className="mt-2 rounded-xl border border-neutral-300 bg-neutral-50 px-3 py-2 text-sm font-semibold text-neutral-900">
                 Subscription expired — storefront checkout is paused until you select a plan below.
               </p>
             )}
             {subscription?.cancelAtPeriodEnd && subscription.currentPeriodEnd && (
-              <p className="mt-1 text-xs text-amber-700">
+              <p className="mt-1 text-xs text-neutral-900">
                 Cancellation scheduled for end of cycle ({new Date(subscription.currentPeriodEnd).toLocaleDateString("en-IN")}).
               </p>
             )}
@@ -123,7 +123,7 @@ export function BillingConsole({
                 variant="ghost"
                 disabled={canceling}
                 onClick={() => startCancel(() => cancelSubscriptionAction(storeId))}
-                className="text-red-600"
+                className="text-neutral-900"
               >
                 {canceling ? "Canceling..." : "Cancel at cycle end"}
               </Button>
@@ -182,7 +182,7 @@ export function BillingConsole({
       </div>
 
       {state.error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{state.error}</div>
+        <div className="rounded-xl border border-neutral-300 bg-neutral-50 p-4 text-sm text-neutral-900">{state.error}</div>
       )}
 
       {/* Plans Grid */}
@@ -201,7 +201,7 @@ export function BillingConsole({
               key={plan.id}
               className={clsx(
                 "flex flex-col justify-between rounded-2xl border bg-white p-6 shadow-lift",
-                isCurrent ? "border-emerald-600 ring-1 ring-emerald-600" : "border-neutral-200"
+                isCurrent ? "border-black ring-1 ring-black" : "border-neutral-200"
               )}
             >
               <div>
@@ -221,7 +221,7 @@ export function BillingConsole({
               </div>
 
               {isCurrent ? (
-                <p className="mt-6 text-center text-sm font-semibold text-emerald-700">Current active plan</p>
+                <p className="mt-6 text-center text-sm font-semibold text-neutral-900">Current active plan</p>
               ) : (
                 <form action={formAction} className="mt-6">
                   <input type="hidden" name="planId" value={plan.id} />

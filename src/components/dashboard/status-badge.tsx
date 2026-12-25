@@ -1,26 +1,33 @@
 import clsx from "clsx";
 
 const STYLES: Record<string, string> = {
-  DRAFT: "bg-neutral-100 text-neutral-600 ring-neutral-200",
-  TRIALING: "bg-brand-50 text-brand-700 ring-brand-200",
-  ACTIVE: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  SUSPENDED: "bg-red-50 text-red-700 ring-red-200",
-  EXPIRED: "bg-red-50 text-red-700 ring-red-200",
-  PENDING: "bg-amber-50 text-amber-700 ring-amber-200",
-  PAST_DUE: "bg-amber-50 text-amber-700 ring-amber-200",
-  CANCELLED: "bg-red-50 text-red-700 ring-red-200",
-  PAID: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  PENDING_PAYMENT: "bg-amber-50 text-amber-700 ring-amber-200",
-  FULFILLED: "bg-brand-50 text-brand-700 ring-brand-200",
-  FAILED: "bg-red-50 text-red-700 ring-red-200",
+  DRAFT: "bg-white text-neutral-600 ring-neutral-300",
+  TRIALING: "bg-neutral-100 text-neutral-900 ring-neutral-300",
+  ACTIVE: "bg-black text-white ring-black",
+  SUSPENDED: "bg-white text-black ring-black",
+  EXPIRED: "bg-white text-neutral-500 ring-neutral-400",
+  PENDING: "bg-neutral-100 text-neutral-700 ring-neutral-300",
+  PAST_DUE: "bg-white text-black ring-black",
+  CANCELLED: "bg-neutral-100 text-neutral-500 ring-neutral-300",
+  PAID: "bg-black text-white ring-black",
+  CONFIRMED: "bg-black text-white ring-black",
+  READY_TO_SHIP: "bg-neutral-200 text-neutral-950 ring-neutral-300",
+  SHIPPED: "bg-neutral-900 text-white ring-neutral-900",
+  DELIVERED: "bg-black text-white ring-black",
+  RETURN_REQUESTED: "bg-white text-black ring-black",
+  RETURNED: "bg-neutral-100 text-neutral-700 ring-neutral-300",
+  REFUNDED: "bg-neutral-200 text-neutral-900 ring-neutral-300",
+  PENDING_PAYMENT: "bg-neutral-100 text-neutral-700 ring-neutral-300",
+  FULFILLED: "bg-black text-white ring-black",
+  FAILED: "bg-white text-black ring-black",
 };
 
 export function StatusBadge({ status }: { status: string }) {
   return (
     <span
       className={clsx(
-        "rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset",
-        STYLES[status] ?? "bg-neutral-100 text-neutral-600 ring-neutral-200"
+        "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wider ring-1 ring-inset",
+        STYLES[status] ?? "bg-neutral-100 text-neutral-700 ring-neutral-300"
       )}
     >
       {status.replace(/_/g, " ")}

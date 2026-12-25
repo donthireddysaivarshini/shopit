@@ -43,7 +43,7 @@ export function DiscountForm({ storeId }: { storeId: string }) {
         <Label htmlFor="expiresAt">Expires (optional)</Label>
         <Input id="expiresAt" name="expiresAt" type="date" />
       </div>
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
       <Button type="submit" disabled={pending}>
         {pending ? "Creating..." : "Create discount"}
       </Button>

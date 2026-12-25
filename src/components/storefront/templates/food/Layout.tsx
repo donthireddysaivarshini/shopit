@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CartLink } from "@/components/storefront/cart-link";
 import { WishlistLink } from "@/components/storefront/wishlist-link";
+import { AccountLink } from "@/components/storefront/account-link";
 import type { TemplateLayoutProps } from "@/lib/storefront-types";
 
 export function FoodLayout({ store, subdomainParam, children }: TemplateLayoutProps) {
@@ -15,6 +16,7 @@ export function FoodLayout({ store, subdomainParam, children }: TemplateLayoutPr
             🍽️ {store.name}
           </Link>
           <div className="flex items-center gap-5 text-sm font-semibold">
+            <AccountLink storeId={store.id} subdomainParam={subdomainParam} />
             <WishlistLink storeId={store.id} subdomainParam={subdomainParam} />
             <CartLink storeId={store.id} subdomainParam={subdomainParam} />
           </div>

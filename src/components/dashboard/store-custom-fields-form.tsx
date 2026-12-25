@@ -35,7 +35,7 @@ export function StoreCustomFieldsForm({
   return (
     <form action={formAction} className="space-y-4">
       <DynamicCustomFields definitions={definitions} values={values} />
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
       <Button type="submit" disabled={pending}>
         {pending ? "Saving..." : "Save"}
       </Button>

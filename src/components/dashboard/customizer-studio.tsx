@@ -135,8 +135,8 @@ export function CustomizerStudio({
             />
           </div>
 
-          {state.error && <p className="text-sm text-red-600">{state.error}</p>}
-          {state.success && <p className="text-sm font-medium text-emerald-700">{state.success}</p>}
+          {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
+          {state.success && <p className="text-sm font-medium text-neutral-900">{state.success}</p>}
 
           <div className="flex flex-wrap gap-3 pt-1">
             <Button
@@ -197,7 +197,7 @@ export function CustomizerStudio({
                         setPreviewKey((k) => k + 1);
                       })
                     }
-                    className="font-semibold text-red-600 hover:underline"
+                    className="font-semibold text-neutral-900 hover:underline"
                   >
                     Remove
                   </button>

@@ -20,7 +20,7 @@ export function StoreNameForm({ storeId, name }: { storeId: string; name: string
       <Button type="submit" disabled={pending}>
         {pending ? "Saving..." : "Save"}
       </Button>
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
     </form>
   );
 }

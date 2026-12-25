@@ -2,7 +2,7 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #0a0a0a;
 
   /* Durations: no Tailwind theme namespace for named durations, referenced
      via the canonical duration-(--duration-fast) arbitrary-var syntax. */
@@ -14,49 +14,50 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-sans-jakarta);
+  --font-serif: var(--font-serif-editorial);
   --font-mono: var(--font-geist-mono);
 }
 
-/* Static design tokens — generate utility classes directly (bg-brand-600,
-   text-accent-500, shadow-[var(--shadow-pop)], ...). Dashboard/marketing
-   chrome only; per-store tenant color is --store-primary/--store-secondary,
-   set at runtime in theme.ts, never hardcoded here. */
+/* Monochrome luxury design tokens — pure black, white, and restrained neutral greys.
+   Per-store tenant storefront color remains --store-primary/--store-secondary in theme.ts. */
 @theme {
-  --color-brand-50: #faf5ff;
-  --color-brand-100: #f3e8ff;
-  --color-brand-200: #e9d5ff;
-  --color-brand-300: #d8b4fe;
-  --color-brand-400: #c084fc;
-  --color-brand-500: #a855f7;
-  --color-brand-600: #9333ea;
-  --color-brand-700: #7e22ce;
-  --color-brand-800: #6b21a8;
-  --color-brand-900: #581c87;
-  --color-accent-500: #ec4899;
-  --color-accent-600: #db2777;
+  --color-brand-50: #fafafa;
+  --color-brand-100: #f4f4f5;
+  --color-brand-200: #e4e4e7;
+  --color-brand-300: #d4d4d8;
+  --color-brand-400: #a1a1aa;
+  --color-brand-500: #52525b;
+  --color-brand-600: #18181b;
+  --color-brand-700: #0a0a0a;
+  --color-brand-800: #09090b;
+  --color-brand-900: #000000;
+  --color-accent-500: #27272a;
+  --color-accent-600: #000000;
 
-  /* Layered, colored shadows instead of flat gray shadow-md */
-  --shadow-lift: 0 1px 2px rgba(24, 16, 43, 0.04), 0 8px 24px -8px rgba(88, 28, 135, 0.18);
-  --shadow-pop: 0 2px 8px rgba(24, 16, 43, 0.06), 0 16px 40px -12px rgba(147, 51, 234, 0.28);
-  --shadow-glow: 0 0 0 1px rgba(168, 85, 247, 0.15), 0 8px 30px -6px rgba(168, 85, 247, 0.35);
+  /* Whisper-thin neutral elevation instead of colored shadows */
+  --shadow-lift: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-pop: 0 8px 24px -12px rgba(0, 0, 0, 0.14);
+  --shadow-glow: 0 0 0 1px rgba(0, 0, 0, 0.12);
 
-  /* Custom easing curves — override the built-in ease-out, add ease-bounce */
+  /* Refined editorial easing curves */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --ease-bounce: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: -0.01em;
+}
+
+.font-editorial {
+  font-family: var(--font-serif), Georgia, serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Motion utilities — respect prefers-reduced-motion throughout */
@@ -64,7 +65,7 @@ body {
   @keyframes fade-up {
     from {
       opacity: 0;
-      transform: translateY(12px);
+      transform: translateY(10px);
     }
     to {
       opacity: 1;
@@ -75,7 +76,7 @@ body {
   @keyframes scale-in {
     from {
       opacity: 0;
-      transform: scale(0.96);
+      transform: scale(0.98);
     }
     to {
       opacity: 1;
@@ -97,7 +98,7 @@ body {
   }
 
   .animate-scale-in {
-    animation: scale-in var(--duration-base) var(--ease-bounce) both;
+    animation: scale-in var(--duration-base) var(--ease-out) both;
   }
 
   .animate-shimmer {
@@ -114,10 +115,6 @@ body {
   }
 }
 
-/* Gradient text helper — Tailwind can't statically express this combo cleanly */
 .text-gradient-brand {
-  background-image: linear-gradient(135deg, var(--color-brand-600), var(--color-accent-500));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #000000;
 }

@@ -12,7 +12,7 @@ export function AcceptInviteButton({ token }: { token: string }) {
 
   return (
     <form action={formAction} className="space-y-3">
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
       <Button type="submit" disabled={pending} className="w-full">
         {pending ? "Joining store..." : "Accept invitation"}
       </Button>

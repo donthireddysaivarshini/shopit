@@ -2,14 +2,21 @@ import { ButtonHTMLAttributes } from "react";
 import clsx from "clsx";
 import { pressable } from "@/lib/design-tokens";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "inverted" | "inverted-outline";
 
 const variantClasses: Record<Variant, string> = {
   primary:
-    "bg-linear-to-br from-brand-600 to-accent-500 text-white shadow-lift hover:shadow-glow hover:-translate-y-0.5",
-  secondary: "bg-neutral-900 text-white hover:bg-neutral-700 hover:-translate-y-0.5",
-  ghost: "bg-transparent text-neutral-900 hover:bg-neutral-100 border border-neutral-300",
-  danger: "bg-linear-to-br from-red-600 to-rose-500 text-white hover:shadow-lift hover:-translate-y-0.5",
+    "bg-black text-white hover:bg-neutral-800 border border-black",
+  secondary:
+    "bg-neutral-100 text-neutral-950 hover:bg-neutral-200 border border-neutral-200",
+  ghost:
+    "bg-white text-neutral-950 hover:border-black border border-neutral-300",
+  danger:
+    "bg-neutral-950 text-white hover:bg-neutral-800 border border-black underline decoration-neutral-400 underline-offset-4",
+  inverted:
+    "bg-white text-black hover:bg-neutral-200 border border-white",
+  "inverted-outline":
+    "bg-transparent text-white hover:border-white border border-neutral-600",
 };
 
 export function Button({
@@ -20,7 +27,7 @@ export function Button({
   return (
     <button
       className={clsx(
-        "inline-flex items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-(--duration-fast) ease-out disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0",
+        "inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium tracking-tight transition-colors duration-(--duration-fast) ease-out disabled:opacity-40 disabled:cursor-not-allowed",
         pressable,
         variantClasses[variant],
         className

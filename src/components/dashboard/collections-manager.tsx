@@ -60,7 +60,7 @@ export function CollectionsManager({
                     type="button"
                     disabled={busy}
                     onClick={() => startTransition(() => deleteCollectionAction(storeId, c.id))}
-                    className="text-xs font-semibold text-red-600 hover:underline"
+                    className="text-xs font-semibold text-neutral-900 hover:underline"
                   >
                     Delete
                   </button>
@@ -103,8 +103,8 @@ export function CollectionsManager({
                 </label>
               </div>
             )}
-            {colState.error && <p className="text-xs text-red-600">{colState.error}</p>}
-            {colState.success && <p className="text-xs text-emerald-700">{colState.success}</p>}
+            {colState.error && <p className="text-xs text-neutral-900">{colState.error}</p>}
+            {colState.success && <p className="text-xs text-neutral-900">{colState.success}</p>}
             <Button type="submit" disabled={creatingCol}>
               {creatingCol ? "Saving..." : "Create collection"}
             </Button>
@@ -151,8 +151,8 @@ export function CollectionsManager({
                 className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-sm"
               />
             </div>
-            {chartState.error && <p className="text-xs text-red-600">{chartState.error}</p>}
-            {chartState.success && <p className="text-xs text-emerald-700">{chartState.success}</p>}
+            {chartState.error && <p className="text-xs text-neutral-900">{chartState.error}</p>}
+            {chartState.success && <p className="text-xs text-neutral-900">{chartState.success}</p>}
             <Button type="submit" disabled={creatingChart}>
               {creatingChart ? "Saving..." : "Save size chart"}
             </Button>
