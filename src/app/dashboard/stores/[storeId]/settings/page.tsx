@@ -5,6 +5,8 @@ import { prisma } from "@/lib/db";
 import { StoreNameForm } from "@/components/dashboard/store-name-form";
 import { DomainForm, type DomainRow } from "@/components/dashboard/domain-form";
 import { StoreCustomFieldsForm } from "@/components/dashboard/store-custom-fields-form";
+import { StoreShippingForm } from "@/components/dashboard/store-shipping-form";
+import { TaxSettingsForm } from "@/components/dashboard/tax-settings-form";
 
 export default async function StoreSettingsPage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
@@ -15,7 +17,7 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
   const { store, role } = ctx;
   const canEditDomains = hasStorePermission(role, "DOMAINS_WRITE");
 
-  const [storeFieldDefinitions, domains] = await Promise.all([
+  const [storeFieldDefinitions, domains, taxSettings] = await Promise.all([
     prisma.customFieldDefinition.findMany({
       where: { storeId, scope: "STORE" },
       orderBy: { sortOrder: "asc" },
@@ -24,6 +26,7 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
       where: { storeId },
       orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
     }),
+    prisma.taxSettings.findUnique({ where: { storeId } }),
   ]);
 
   const domainRows: DomainRow[] = domains.map((d) => ({
@@ -64,6 +67,31 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
             <span className="text-neutral-400">Only store owners can modify custom domains.</span>
           </p>
         )}
+      </section>
+
+      <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
+        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Shipping rates</h2>
+        <StoreShippingForm
+          storeId={storeId}
+          freeShippingThresholdInPaise={store.freeShippingThresholdInPaise}
+          flatShippingInPaise={store.flatShippingInPaise}
+        />
+      </section>
+
+      <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
+        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">GST &amp; invoicing</h2>
+        <TaxSettingsForm
+          storeId={storeId}
+          initial={{
+            gstin: taxSettings?.gstin ?? "",
+            legalName: taxSettings?.legalName ?? "",
+            stateCode: taxSettings?.stateCode ?? "29",
+            isCompositionScheme: taxSettings?.isCompositionScheme ?? false,
+            pricesIncludeTax: taxSettings?.pricesIncludeTax ?? true,
+            invoicePrefix: taxSettings?.invoicePrefix ?? "INV",
+            creditNotePrefix: taxSettings?.creditNotePrefix ?? "CN",
+          }}
+        />
       </section>
 
       <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">

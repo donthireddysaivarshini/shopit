@@ -2,7 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { getCart, saveCart, clearCart, cartLineKey, type CartItem } from "@/lib/cart";
+import {
+  getGuestCart,
+  saveGuestCart,
+  clearCart,
+  cartLineKey,
+  upsertCustomerCartItem,
+  setCustomerCartItemQuantity,
+  type CartItem,
+} from "@/lib/cart";
+import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { parseIntegerInRange } from "@/lib/validation";
 
 function upsertItem(
@@ -48,8 +57,14 @@ export async function addToCartAction(
   if (!product) return;
   if (variantId && (!Array.isArray(product.variants) || product.variants.length === 0)) return;
 
-  const items = await getCart(storeId);
-  await saveCart(storeId, upsertItem(items, productId, variantId, quantity));
+  const shopper = await getAuthenticatedShopper(storeId);
+  if (shopper) {
+    await upsertCustomerCartItem(storeId, shopper.id, productId, variantId, quantity);
+  } else {
+    const items = await getGuestCart(storeId);
+    await saveGuestCart(storeId, upsertItem(items, productId, variantId, quantity));
+  }
+
   revalidatePath(`/storefront/${subdomainParam}/cart`);
   revalidatePath(`/storefront/${subdomainParam}`);
 }
@@ -66,17 +81,23 @@ export async function setCartItemQuantityAction(
 
   if (quantity > 0) {
     const product = await prisma.product.findFirst({
-      where: { id: productId, storeId, isActive: true },
+      where: { id: productId, storeId, isActive: true, deletedAt: null },
       select: { id: true },
     });
     if (!product) return;
   }
 
-  const key = cartLineKey(productId, variantId);
-  const items = await getCart(storeId);
-  const filtered = items.filter((item) => cartLineKey(item.productId, item.variantId) !== key);
-  const next = quantity > 0 ? [...filtered, { productId, variantId, quantity }] : filtered;
-  await saveCart(storeId, next);
+  const shopper = await getAuthenticatedShopper(storeId);
+  if (shopper) {
+    await setCustomerCartItemQuantity(storeId, shopper.id, productId, variantId, quantity);
+  } else {
+    const key = cartLineKey(productId, variantId);
+    const items = await getGuestCart(storeId);
+    const filtered = items.filter((item) => cartLineKey(item.productId, item.variantId) !== key);
+    const next = quantity > 0 ? [...filtered, { productId, variantId, quantity }] : filtered;
+    await saveGuestCart(storeId, next);
+  }
+
   revalidatePath(`/storefront/${subdomainParam}/cart`);
 }
 
@@ -88,12 +109,18 @@ export async function removeFromCartAction(
   _formData: FormData
 ): Promise<void> {
   void _formData;
-  const key = cartLineKey(productId, variantId);
-  const items = await getCart(storeId);
-  await saveCart(
-    storeId,
-    items.filter((item) => cartLineKey(item.productId, item.variantId) !== key)
-  );
+  const shopper = await getAuthenticatedShopper(storeId);
+  if (shopper) {
+    await setCustomerCartItemQuantity(storeId, shopper.id, productId, variantId, 0);
+  } else {
+    const key = cartLineKey(productId, variantId);
+    const items = await getGuestCart(storeId);
+    await saveGuestCart(
+      storeId,
+      items.filter((item) => cartLineKey(item.productId, item.variantId) !== key)
+    );
+  }
+
   revalidatePath(`/storefront/${subdomainParam}/cart`);
 }
 

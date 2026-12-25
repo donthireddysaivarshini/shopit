@@ -68,7 +68,7 @@ export function DomainForm({
                 CNAME&nbsp; {dom.hostname}&nbsp; → shops.shopit.app
               </p>
               {dom.hints.map((hint, idx) => (
-                <p key={idx} className="text-amber-800">
+                <p key={idx} className="text-neutral-900">
                   • {hint}
                 </p>
               ))}
@@ -99,7 +99,7 @@ export function DomainForm({
               variant="ghost"
               disabled={busy}
               onClick={() => startTransition(() => removeDomainByIdAction(storeId, dom.id))}
-              className="text-red-600"
+              className="text-neutral-900"
             >
               Remove
             </Button>
@@ -115,7 +115,7 @@ export function DomainForm({
             {pending ? "Linking..." : "Link domain"}
           </Button>
         </div>
-        {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+        {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
       </form>
     </div>
   );

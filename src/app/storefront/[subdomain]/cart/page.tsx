@@ -6,7 +6,7 @@ import { getCart } from "@/lib/cart";
 import { formatPaise } from "@/lib/money";
 import { ProductImage } from "@/components/storefront/product-image";
 import { CartQuantityForm } from "@/components/storefront/cart-quantity-form";
-import { Button } from "@/components/ui/button";
+import { CartSummaryPanel } from "@/components/storefront/cart-coupon-preview";
 
 export default async function CartPage({ params }: { params: Promise<{ subdomain: string }> }) {
   const { subdomain } = await params;
@@ -79,12 +79,13 @@ export default async function CartPage({ params }: { params: Promise<{ subdomain
               );
             })}
           </div>
-          <div className="flex items-center justify-between border-t border-neutral-200/20 pt-4">
-            <p className="text-lg font-semibold">Subtotal: {formatPaise(subtotal)}</p>
-            <Link href={`/storefront/${subdomain}/checkout`}>
-              <Button>Checkout</Button>
-            </Link>
-          </div>
+          <CartSummaryPanel
+            storeId={store.id}
+            subdomainParam={subdomain}
+            subtotalInPaise={subtotal}
+            freeShippingThresholdInPaise={store.freeShippingThresholdInPaise}
+            flatShippingInPaise={store.flatShippingInPaise}
+          />
         </div>
       )}
     </div>

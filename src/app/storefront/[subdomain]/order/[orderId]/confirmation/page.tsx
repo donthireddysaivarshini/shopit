@@ -5,11 +5,19 @@ import { getStoreByParam } from "@/lib/store-resolution";
 import { formatPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { ClearCartOnPaid } from "@/components/storefront/clear-cart-on-paid";
+import { OrderStatusPoller } from "@/components/storefront/order-status-poller";
 
 const STATUS_COPY: Record<string, { icon: string; title: string; detail: string }> = {
   PENDING_PAYMENT: { icon: "…", title: "Payment processing", detail: "We're confirming your payment — refresh in a moment." },
   PAID: { icon: "✓", title: "Order confirmed!", detail: "Payment received. We'll get it ready soon." },
+  CONFIRMED: { icon: "✓", title: "Order confirmed!", detail: "Your order is confirmed and being prepared." },
+  READY_TO_SHIP: { icon: "📦", title: "Ready to ship", detail: "Your order is packed and awaiting pickup." },
+  SHIPPED: { icon: "🚚", title: "Order shipped!", detail: "Your order is on its way." },
   FULFILLED: { icon: "📦", title: "Order shipped!", detail: "Your order is on its way." },
+  DELIVERED: { icon: "✓", title: "Order delivered!", detail: "Your order has been delivered." },
+  RETURN_REQUESTED: { icon: "↩", title: "Return requested", detail: "Your return request is being reviewed." },
+  RETURNED: { icon: "↩", title: "Order returned", detail: "Your return has been received." },
+  REFUNDED: { icon: "✓", title: "Order refunded", detail: "Your refund has been initiated." },
   CANCELLED: { icon: "✕", title: "Order cancelled", detail: "This order was cancelled." },
   FAILED: { icon: "✕", title: "Payment failed", detail: "Something went wrong — please try checking out again." },
 };
@@ -25,16 +33,38 @@ export default async function OrderConfirmationPage({
 
   const order = await prisma.order.findFirst({
     where: { id: orderId, storeId: store.id },
-    include: { items: true },
+    include: { items: true, payments: { orderBy: { createdAt: "desc" }, take: 1 } },
   });
   if (!order) notFound();
 
-  const copy = STATUS_COPY[order.status] ?? STATUS_COPY.PENDING_PAYMENT;
-  const isGood = order.status === "PAID" || order.status === "FULFILLED";
+  const latestPayment = order.payments[0] ?? null;
+  const isCod = latestPayment?.provider === "COD";
+  const copy =
+    isCod && order.status === "PENDING_PAYMENT"
+      ? {
+          icon: "✓",
+          title: "Order placed (Cash on Delivery)",
+          detail: "Pay cash when your order is delivered.",
+        }
+      : STATUS_COPY[order.status] ?? STATUS_COPY.PENDING_PAYMENT;
+  const isGood =
+    order.status === "PAID" ||
+    order.status === "CONFIRMED" ||
+    order.status === "READY_TO_SHIP" ||
+    order.status === "SHIPPED" ||
+    order.status === "FULFILLED" ||
+    order.status === "DELIVERED" ||
+    (isCod && order.status === "PENDING_PAYMENT");
 
   return (
     <div className="mx-auto max-w-lg text-center">
       <ClearCartOnPaid storeId={store.id} subdomainParam={subdomain} isPaid={isGood} />
+      <OrderStatusPoller
+        subdomainParam={subdomain}
+        orderId={order.id}
+        initialStatus={order.status}
+        isCod={isCod}
+      />
       <div
         className="mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl"
         style={{ background: isGood ? "var(--store-primary)" : "#9ca3af", color: "white" }}
@@ -74,9 +104,21 @@ export default async function OrderConfirmationPage({
         </div>
       </div>
 
-      <Link href={`/storefront/${subdomain}`} className="mt-8 inline-block text-sm font-medium underline">
-        Continue shopping
-      </Link>
+      <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+        {isGood && (
+          <a
+            href={`/api/storefront/${subdomain}/orders/${order.id}/invoice`}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-xl border border-current/20 px-4 py-2 text-sm font-medium hover:border-current/40"
+          >
+            Download GST Invoice (PDF)
+          </a>
+        )}
+        <Link href={`/storefront/${subdomain}`} className="text-sm font-medium underline">
+          Continue shopping
+        </Link>
+      </div>
     </div>
   );
 }

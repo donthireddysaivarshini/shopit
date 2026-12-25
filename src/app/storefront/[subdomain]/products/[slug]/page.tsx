@@ -70,6 +70,27 @@ export default async function StorefrontProductPage({
 
   return (
     <div className="space-y-12">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "Product",
+            name: product.name,
+            description: product.description.slice(0, 300),
+            image: product.images[0],
+            offers: {
+              "@type": "Offer",
+              priceCurrency: "INR",
+              price: (product.priceInPaise / 100).toFixed(2),
+              availability:
+                !product.trackInventory || product.inventory > 0
+                  ? "https://schema.org/InStock"
+                  : "https://schema.org/OutOfStock",
+            },
+          }),
+        }}
+      />
       <ProductDetail
         store={store}
         subdomainParam={subdomain}

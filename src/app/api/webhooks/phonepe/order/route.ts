@@ -73,18 +73,46 @@ export async function POST(request: Request) {
     if (state === "COMPLETED") {
       const orderUpdate = await tx.order.updateMany({
         where: { id: payment.orderId!, status: "PENDING_PAYMENT" },
-        data: { status: "PAID" },
+        data: { status: "PAID", paymentStatus: "PAID" },
       });
 
       if (orderUpdate.count > 0) {
         await convertReservationsAndDeductStockTx(tx, payment.orderId!);
+        const ord = await tx.order.findUnique({ where: { id: payment.orderId! }, select: { storeId: true } });
+        if (ord) {
+          await tx.orderEvent.create({
+            data: {
+              orderId: payment.orderId!,
+              storeId: ord.storeId,
+              type: "PAYMENT_CONFIRMED",
+              fromStatus: "PENDING_PAYMENT",
+              toStatus: "PAID",
+              message: "Payment confirmed via PhonePe.",
+            },
+          });
+        }
       }
     } else if (state === "FAILED") {
-      await tx.order.updateMany({
+      const failUpdate = await tx.order.updateMany({
         where: { id: payment.orderId!, status: "PENDING_PAYMENT" },
-        data: { status: "FAILED" },
+        data: { status: "FAILED", paymentStatus: "FAILED" },
       });
       await releaseOrderReservationsTx(tx, payment.orderId!);
+      if (failUpdate.count > 0) {
+        const ord = await tx.order.findUnique({ where: { id: payment.orderId! }, select: { storeId: true } });
+        if (ord) {
+          await tx.orderEvent.create({
+            data: {
+              orderId: payment.orderId!,
+              storeId: ord.storeId,
+              type: "STATUS_CHANGED",
+              fromStatus: "PENDING_PAYMENT",
+              toStatus: "FAILED",
+              message: "Payment failed via PhonePe.",
+            },
+          });
+        }
+      }
     }
 
     return { deduplicated: false as const };

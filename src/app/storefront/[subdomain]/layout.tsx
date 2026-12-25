@@ -50,7 +50,7 @@ export default async function StorefrontLayout({
     return (
       <div className="flex min-h-screen items-center justify-center bg-neutral-50 px-6 text-center">
         <div className="max-w-md rounded-2xl border border-neutral-200 bg-white p-8 shadow-lift">
-          <span className="inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
+          <span className="inline-block rounded-full bg-neutral-100 px-3 py-1 text-xs font-bold text-neutral-900">
             503 Maintenance
           </span>
           <h1 className="mt-4 text-xl font-extrabold text-neutral-900">{store.name} will be right back</h1>
@@ -122,13 +122,13 @@ export default async function StorefrontLayout({
       )}
 
       {isOwnerDraftPreview && (
-        <div className="bg-amber-500 px-4 py-2 text-center text-xs font-semibold text-neutral-950">
+        <div className="bg-black px-4 py-2 text-center text-xs font-semibold text-neutral-950">
           Draft preview — Only you can see this store. Checkout is disabled until your store goes live.
         </div>
       )}
 
       {store.maintenanceMode && isStoreMember && (
-        <div className="bg-neutral-900 px-4 py-1.5 text-center text-xs font-semibold text-amber-300">
+        <div className="bg-neutral-900 px-4 py-1.5 text-center text-xs font-semibold text-neutral-200">
           Maintenance mode is ON — shoppers currently see a 503 maintenance notice.
         </div>
       )}
@@ -160,6 +160,9 @@ export default async function StorefrontLayout({
                 {item.label}
               </Link>
             ))}
+            <Link href={`/storefront/${subdomain}/track`} className="hover:text-neutral-900 hover:underline">
+              Track order
+            </Link>
             <Link href={`/storefront/${subdomain}/contact`} className="hover:text-neutral-900 hover:underline">
               Contact us
             </Link>
@@ -182,7 +185,7 @@ export default async function StorefrontLayout({
           target="_blank"
           rel="noreferrer"
           aria-label="Chat on WhatsApp"
-          className="fixed right-5 bottom-5 z-40 inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg transition-transform hover:scale-105 hover:bg-emerald-700"
+          className="fixed right-5 bottom-5 z-40 inline-flex items-center gap-2 rounded-full bg-black px-4 py-2.5 text-xs font-bold text-white shadow-lg transition-transform hover:scale-105 hover:bg-black"
         >
           WhatsApp Support
         </a>

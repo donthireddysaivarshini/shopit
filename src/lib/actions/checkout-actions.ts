@@ -8,12 +8,20 @@ import { OutOfStockError, reserveOrDeductStockTx } from "@/lib/inventory";
 import { createOneTimePayment } from "@/lib/phonepe/client";
 import { getOrigin, getWebhookOrigin } from "@/lib/request-origin";
 import { checkoutInputSchema } from "@/lib/validation";
+import { getAuthenticatedShopper } from "@/lib/shopper-auth";
+import { normalizeIndianPhone } from "@/lib/gstin";
+import { computeCheckoutTotals, evaluateCodEligibility } from "@/lib/payments/cod";
+import { buildPaymentAdapter, getDecryptedPaymentIntegration } from "@/lib/payments/integrations";
+import { evaluateDiscountRule } from "@/lib/discounts/evaluator";
+import type { PaymentProviderKey } from "@/lib/payments/types";
 
 export type CheckoutState = { error: string | null };
 
 function generateOrderNumber(): string {
   return `SO-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
 }
+
+const ALLOWED_METHODS = new Set<PaymentProviderKey>(["PHONEPE", "RAZORPAY", "CASHFREE", "COD", "MOCK"]);
 
 export async function checkoutAction(
   storeId: string,
@@ -23,7 +31,12 @@ export async function checkoutAction(
 ): Promise<CheckoutState> {
   const store = await prisma.store.findUnique({
     where: { id: storeId },
-    select: { id: true, status: true },
+    select: {
+      id: true,
+      status: true,
+      freeShippingThresholdInPaise: true,
+      flatShippingInPaise: true,
+    },
   });
   if (!store || store.status !== "ACTIVE") {
     return { error: "This store is not currently accepting orders." };
@@ -40,6 +53,12 @@ export async function checkoutAction(
   });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Please check your checkout details." };
+  }
+
+  const rawMethod = String(formData.get("paymentMethod") ?? "PHONEPE").toUpperCase() as PaymentProviderKey;
+  const paymentMethod: PaymentProviderKey = ALLOWED_METHODS.has(rawMethod) ? rawMethod : "PHONEPE";
+  if (paymentMethod === "MOCK" && process.env.NODE_ENV === "production") {
+    return { error: "Invalid payment method." };
   }
 
   const { customerName, customerEmail, customerPhone, addressLine, city, pincode, discountCode: discountCodeInput } =
@@ -81,28 +100,79 @@ export async function checkoutAction(
 
   let discountCode: string | null = null;
   let discountInPaise = 0;
+  let appliedDiscountId: string | null = null;
   if (discountCodeInput) {
     const discount = await prisma.discount.findUnique({
       where: { storeId_code: { storeId, code: discountCodeInput } },
     });
-    if (!discount || !discount.isActive || (discount.expiresAt && discount.expiresAt < new Date())) {
+    if (!discount) {
       return { error: "That discount code isn't valid or has expired." };
     }
-    discountInPaise =
-      discount.type === "PERCENT"
-        ? Math.round((subtotalInPaise * discount.value) / 100)
-        : Math.min(discount.value, subtotalInPaise);
-    discountCode = discount.code;
+    const priorOrders = await prisma.order.count({
+      where: { storeId, customerPhone, status: { notIn: ["CANCELLED", "FAILED"] } },
+    });
+    const evalRes = evaluateDiscountRule({
+      discount,
+      subtotalInPaise,
+      customerOrderCount: priorOrders,
+    });
+    if (!evalRes.valid) {
+      return { error: evalRes.error };
+    }
+    discountInPaise = evalRes.discountInPaise;
+    discountCode = evalRes.code;
+    appliedDiscountId = discount.id;
+  } else {
+    const autoDiscounts = await prisma.discount.findMany({
+      where: { storeId, isAutomatic: true, isActive: true },
+    });
+    for (const d of autoDiscounts) {
+      const res = evaluateDiscountRule({ discount: d, subtotalInPaise });
+      if (res.valid && res.discountInPaise > discountInPaise) {
+        discountInPaise = res.discountInPaise;
+        discountCode = res.code;
+        appliedDiscountId = d.id;
+      }
+    }
   }
 
-  const totalInPaise = Math.max(0, subtotalInPaise - discountInPaise);
-  const isZeroTotal = totalInPaise === 0;
+  // Validate COD rules if selected
+  let codFeeInPaise = 0;
+  if (paymentMethod === "COD") {
+    const codInteg = await prisma.merchantIntegration.findUnique({
+      where: { storeId_provider: { storeId, provider: "COD" } },
+    });
+    if (!codInteg || !codInteg.isEnabled) {
+      return { error: "Cash on Delivery is not enabled for this store." };
+    }
+    const eligibility = evaluateCodEligibility(subtotalInPaise, codInteg.settings);
+    if (!eligibility.eligible) {
+      return { error: eligibility.reason };
+    }
+    codFeeInPaise = eligibility.feeInPaise;
+  }
+
+  const totals = computeCheckoutTotals({
+    subtotalInPaise,
+    discountInPaise,
+    freeShippingThresholdInPaise: store.freeShippingThresholdInPaise,
+    flatShippingInPaise: store.flatShippingInPaise,
+    paymentMethod,
+    codFeeInPaise,
+  });
+
+  const isCod = paymentMethod === "COD";
+  const isZeroTotal = totals.totalInPaise === 0;
+  const shouldDeductNow = isZeroTotal || isCod;
+
+  const authenticatedShopper = await getAuthenticatedShopper(storeId);
+  const normalizedPhone = normalizeIndianPhone(customerPhone) ?? customerPhone.trim();
 
   let orderId: string;
   try {
     orderId = await prisma.$transaction(async (tx) => {
-      // Acquire Product/Variant FOR UPDATE locks BEFORE creating OrderItem/StockReservation
-      // to prevent Postgres FOR KEY SHARE -> FOR UPDATE lock-upgrade deadlocks under concurrent checkout.
+      // Lock parent Product/Variant rows BEFORE inserting OrderItem/StockReservation
+      // to prevent Postgres 40P01 lock-upgrade deadlocks under concurrent checkout.
       const preGeneratedOrderId = `ord_${randomBytes(10).toString("hex")}`;
 
       await reserveOrDeductStockTx(tx, {
@@ -113,15 +183,34 @@ export async function checkoutAction(
           variantId: l.variant?.id ?? null,
           quantity: l.quantity,
         })),
-        immediateDeduct: isZeroTotal,
+        immediateDeduct: shouldDeductNow,
       });
+
+      let customerId: string | null = authenticatedShopper?.id ?? null;
+      if (!customerId && normalizedPhone) {
+        const customer = await tx.customer.upsert({
+          where: { storeId_phone: { storeId, phone: normalizedPhone } },
+          create: {
+            storeId,
+            phone: normalizedPhone,
+            name: customerName,
+            email: customerEmail,
+          },
+          update: {},
+        });
+        customerId = customer.id;
+      }
 
       const order = await tx.order.create({
         data: {
           id: preGeneratedOrderId,
           storeId,
+          customerId,
           orderNumber: generateOrderNumber(),
           status: isZeroTotal ? "PAID" : "PENDING_PAYMENT",
+          paymentMethod,
+          paymentStatus: isZeroTotal ? "PAID" : "PENDING",
+          source: "STOREFRONT",
           customerName,
           customerEmail,
           customerPhone,
@@ -129,7 +218,9 @@ export async function checkoutAction(
           subtotalInPaise,
           discountCode,
           discountInPaise,
-          totalInPaise,
+          shippingInPaise: totals.shippingInPaise,
+          codFeeInPaise: totals.codFeeInPaise,
+          totalInPaise: totals.totalInPaise,
           items: {
             create: lines.map((line) => ({
               productId: line.product.id,
@@ -146,21 +237,47 @@ export async function checkoutAction(
         },
       });
 
-      await tx.payment.create({
+      await tx.orderEvent.create({
         data: {
-          purpose: "STOREFRONT_ORDER",
-          status: isZeroTotal ? "SUCCESS" : "INITIATED",
-          amountInPaise: order.totalInPaise,
-          merchantTransactionId: `ord_${order.id}`,
           orderId: order.id,
-          rawResponse: isZeroTotal ? { zeroAmountOrder: true } : undefined,
+          storeId,
+          type: "CREATED",
+          toStatus: order.status,
+          message: isCod
+            ? "Order placed via Cash on Delivery."
+            : isZeroTotal
+              ? "Zero-total order confirmed."
+              : `Order initiated via ${paymentMethod}.`,
         },
       });
 
+      await tx.payment.create({
+        data: {
+          storeId,
+          purpose: "STOREFRONT_ORDER",
+          provider: paymentMethod,
+          status: isZeroTotal ? "SUCCESS" : isCod ? "PENDING" : "INITIATED",
+          amountInPaise: order.totalInPaise,
+          merchantTransactionId: `ord_${order.id}`,
+          orderId: order.id,
+          verifiedAt: isZeroTotal ? new Date() : null,
+          rawResponse: isZeroTotal
+            ? { zeroAmountOrder: true }
+            : isCod
+              ? { cod: true, codFeeInPaise: totals.codFeeInPaise, shippingInPaise: totals.shippingInPaise }
+              : { shippingInPaise: totals.shippingInPaise },
+        },
+      });
+
+      if (appliedDiscountId) {
+        await tx.discount.update({
+          where: { id: appliedDiscountId },
+          data: { usageCount: { increment: 1 } },
+        });
+      }
+
       return order.id;
-    },
-    { maxWait: 15_000, timeout: 30_000 }
-    );
+    }, { maxWait: 15_000, timeout: 30_000 });
   } catch (err) {
     if (err instanceof OutOfStockError || (err instanceof Error && err.message === "OUT_OF_STOCK")) {
       return { error: "Some items in your cart are out of stock or reserved by another shopper." };
@@ -171,14 +288,37 @@ export async function checkoutAction(
   const origin = await getOrigin();
   const confirmationUrl = `${origin}/storefront/${subdomainParam}/order/${orderId}/confirmation`;
 
-  if (isZeroTotal) {
+  if (isZeroTotal || isCod) {
     await clearCart(storeId);
     redirect(confirmationUrl);
   }
 
+  // Check if merchant configured BYO gateway credentials for this provider
+  const byoInteg = await getDecryptedPaymentIntegration(storeId, paymentMethod);
+  if (byoInteg && byoInteg.row.isEnabled && paymentMethod !== "MOCK") {
+    const adapter = buildPaymentAdapter(paymentMethod, byoInteg.credentials, byoInteg.row.isTestMode);
+    const created = await adapter.createOrder({
+      storeId,
+      orderId,
+      merchantTransactionId: `ord_${orderId}`,
+      amountInPaise: totals.totalInPaise,
+      customerName,
+      customerEmail,
+      customerPhone,
+      redirectUrl: confirmationUrl,
+      callbackUrl: `${getWebhookOrigin()}/api/webhooks/payments/${paymentMethod.toLowerCase()}/${storeId}`,
+    });
+    await prisma.payment.update({
+      where: { merchantTransactionId: `ord_${orderId}` },
+      data: { providerOrderId: created.providerOrderId },
+    });
+    redirect(created.redirectUrl);
+  }
+
+  // Legacy platform PhonePe MVP fallback (keeps all existing PhonePe MVP tests passing)
   const result = await createOneTimePayment({
     merchantTransactionId: `ord_${orderId}`,
-    amountInPaise: totalInPaise,
+    amountInPaise: totals.totalInPaise,
     redirectUrl: confirmationUrl,
     callbackUrl: `${getWebhookOrigin()}/api/webhooks/phonepe/order`,
     mobileNumber: customerPhone,

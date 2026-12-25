@@ -23,7 +23,7 @@ export default async function RazorpayMockPage({
 
   return (
     <div className="mx-auto my-16 max-w-md rounded-2xl border border-neutral-200 bg-white p-8 shadow-lift">
-      <span className="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">
+      <span className="inline-block rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-bold text-neutral-900">
         Dev / Test Mode
       </span>
       <h1 className="mt-3 text-2xl font-extrabold text-neutral-900">Razorpay Subscriptions Mock</h1>
@@ -50,7 +50,7 @@ export default async function RazorpayMockPage({
         <Button type="submit" name="event" value="invoice.payment_failed" variant="secondary" className="w-full">
           Simulate payment failure (Past Due + 7d grace)
         </Button>
-        <Button type="submit" name="event" value="subscription.halted" variant="ghost" className="w-full text-red-600">
+        <Button type="submit" name="event" value="subscription.halted" variant="ghost" className="w-full text-neutral-900">
           Simulate subscription halted (Expired)
         </Button>
       </form>

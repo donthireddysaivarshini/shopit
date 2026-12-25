@@ -24,7 +24,7 @@ export function AddToCartForm({
   const router = useRouter();
 
   if (maxQuantity <= 0) {
-    return <p className="text-sm font-medium text-red-600">Out of stock</p>;
+    return <p className="text-sm font-medium text-neutral-900">Out of stock</p>;
   }
 
   return (

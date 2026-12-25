@@ -39,8 +39,8 @@ export function StoreContactForm({ subdomainParam }: { subdomainParam: string })
           className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
         />
       </div>
-      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
-      {state.success && <p className="text-sm font-medium text-emerald-700">{state.success}</p>}
+      {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
+      {state.success && <p className="text-sm font-medium text-neutral-900">{state.success}</p>}
       <Button type="submit" disabled={pending}>
         {pending ? "Sending..." : "Send message"}
       </Button>
