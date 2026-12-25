@@ -21,26 +21,36 @@ export default async function IntegrationsPage({ params }: { params: Promise<{ s
   const byProvider = new Map(rows.map((r) => [r.provider, r]));
   const webhookOrigin = getWebhookOrigin();
 
+  const phase9Enabled = process.env.PHASE_9_PAYMENTS_ENABLED === "true";
+
   const defs: Array<{
     provider: IntegrationCardData["provider"];
     title: string;
     description: string;
   }> = [
-    {
-      provider: "RAZORPAY",
-      title: "Razorpay",
-      description: "Accept UPI, cards, net banking & wallets directly into your Razorpay account (0% Shopit fee).",
-    },
+    ...(phase9Enabled
+      ? [
+          {
+            provider: "RAZORPAY" as const,
+            title: "Razorpay",
+            description: "Accept UPI, cards, net banking & wallets directly into your Razorpay account (0% Shopit fee).",
+          },
+        ]
+      : []),
     {
       provider: "PHONEPE",
       title: "PhonePe v2 OAuth",
       description: "Standard Checkout v2 using OAuth 2.0 client credentials and authenticated webhooks.",
     },
-    {
-      provider: "CASHFREE",
-      title: "Cashfree PG v3",
-      description: "Accept UPI, cards & net banking with your Cashfree merchant account.",
-    },
+    ...(phase9Enabled
+      ? [
+          {
+            provider: "CASHFREE" as const,
+            title: "Cashfree PG v3",
+            description: "Accept UPI, cards & net banking with your Cashfree merchant account.",
+          },
+        ]
+      : []),
     {
       provider: "COD",
       title: "Cash on Delivery (COD)",
