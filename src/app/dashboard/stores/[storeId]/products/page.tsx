@@ -97,7 +97,7 @@ export default async function ProductsPage({
                   <td className="px-4 py-3 font-medium text-neutral-900">
                     {product.name}
                     {product.isSample && (
-                      <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                      <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-bold text-neutral-900">
                         SAMPLE
                       </span>
                     )}
@@ -107,7 +107,7 @@ export default async function ProductsPage({
                   <td className="px-4 py-3">
                     {product.trackInventory ? product.inventory : "Untracked"}
                     {product.trackInventory && product.inventory <= product.lowStockThreshold && (
-                      <span className="ml-1.5 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
+                      <span className="ml-1.5 rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-bold text-neutral-900">
                         Low
                       </span>
                     )}
@@ -119,7 +119,7 @@ export default async function ProductsPage({
                       <div className="flex justify-end gap-3">
                         <Link
                           href={`/dashboard/stores/${storeId}/products/${product.id}`}
-                          className="text-sm text-emerald-700 hover:underline"
+                          className="text-sm text-neutral-900 hover:underline"
                         >
                           Edit
                         </Link>

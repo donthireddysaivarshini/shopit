@@ -31,6 +31,10 @@ function hashResetToken(raw: string): string {
   return createHash("sha256").update(raw).digest("hex");
 }
 
+export async function googleLoginAction(): Promise<void> {
+  await signIn("google", { redirectTo: "/dashboard" });
+}
+
 export async function loginAction(
   _prevState: FormState,
   formData: FormData
@@ -345,5 +349,6 @@ export async function resetPasswordAction(
 }
 
 export async function logoutAction() {
-  await signOut({ redirectTo: "/" });
+  await signOut({ redirect: false });
+  redirect("/");
 }

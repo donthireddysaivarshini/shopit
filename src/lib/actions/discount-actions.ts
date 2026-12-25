@@ -22,6 +22,11 @@ export async function createDiscountAction(storeId: string, _prevState: FormStat
   const type = String(formData.get("type") ?? "PERCENT") as "PERCENT" | "FIXED";
   const rawValue = Number(formData.get("value") ?? 0);
   const expiresAtRaw = String(formData.get("expiresAt") ?? "");
+  const minOrderRupees = Number(formData.get("minOrderRupees") ?? 0);
+  const maxDiscountRupees = Number(formData.get("maxDiscountRupees") ?? 0);
+  const usageLimitTotalRaw = Number(formData.get("usageLimitTotal") ?? 0);
+  const firstOrderOnly = formData.get("firstOrderOnly") === "on";
+  const isAutomatic = formData.get("isAutomatic") === "on";
 
   if (!code) return { error: "Discount code is required." };
 
@@ -41,6 +46,11 @@ export async function createDiscountAction(storeId: string, _prevState: FormStat
       code,
       type,
       value: type === "FIXED" ? rupeesToPaise(rawValue) : Math.round(rawValue),
+      isAutomatic,
+      minOrderInPaise: minOrderRupees > 0 ? rupeesToPaise(minOrderRupees) : 0,
+      maxDiscountInPaise: maxDiscountRupees > 0 ? rupeesToPaise(maxDiscountRupees) : null,
+      usageLimitTotal: usageLimitTotalRaw > 0 ? Math.round(usageLimitTotalRaw) : null,
+      firstOrderOnly,
       expiresAt: expiresAtRaw ? new Date(expiresAtRaw) : null,
     },
   });

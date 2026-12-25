@@ -205,3 +205,44 @@ export async function updateStoreCustomFieldsAction(
   revalidatePath(`/dashboard/stores/${storeId}/settings`);
   return { error: null };
 }
+
+export async function updateStoreShippingSettingsAction(
+  storeId: string,
+  _prevState: FormState,
+  formData: FormData
+): Promise<FormState> {
+  let actorId: string;
+  try {
+    const ctx = await requireStorePermission(storeId, "THEME_WRITE");
+    actorId = ctx.user.id;
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message };
+    throw err;
+  }
+
+  const thresholdRupees = Number(formData.get("freeShippingThresholdRupees") ?? 0);
+  const flatRupees = Number(formData.get("flatShippingRupees") ?? 0);
+  if (!Number.isFinite(thresholdRupees) || thresholdRupees < 0 || !Number.isFinite(flatRupees) || flatRupees < 0) {
+    return { error: "Shipping amounts must be 0 or greater." };
+  }
+
+  const freeShippingThresholdInPaise = Math.round(thresholdRupees * 100);
+  const flatShippingInPaise = Math.round(flatRupees * 100);
+
+  await prisma.store.update({
+    where: { id: storeId },
+    data: { freeShippingThresholdInPaise, flatShippingInPaise },
+  });
+
+  await logActivity({
+    storeId,
+    actorUserId: actorId,
+    action: "STORE_SHIPPING_UPDATED",
+    entityType: "Store",
+    entityId: storeId,
+    metadata: { freeShippingThresholdInPaise, flatShippingInPaise },
+  });
+
+  revalidatePath(`/dashboard/stores/${storeId}/settings`);
+  return { error: null };
+}

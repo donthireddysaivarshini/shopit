@@ -56,9 +56,9 @@ export default async function StoreOverviewPage({ params }: { params: Promise<{ 
       </div>
 
       {store.status !== "ACTIVE" && (
-        <div className={clsx("mb-8 rounded-2xl border border-amber-200 bg-amber-50 p-5", fadeUpIn)}>
-          <p className="text-sm font-semibold text-amber-900">Get your store live</p>
-          <ul className="mt-3 space-y-2 text-sm text-amber-800">
+        <div className={clsx("mb-8 rounded-2xl border border-neutral-300 bg-neutral-50 p-5", fadeUpIn)}>
+          <p className="text-sm font-semibold text-neutral-900">Get your store live</p>
+          <ul className="mt-3 space-y-2 text-sm text-neutral-900">
             <li>{hasProducts ? "✅" : "⬜️"} Add at least one product</li>
             <li>{isSubscribed ? "✅" : "⬜️"} Subscribe to a Shopit plan</li>
           </ul>
@@ -66,15 +66,15 @@ export default async function StoreOverviewPage({ params }: { params: Promise<{ 
             {hasStorePermission(role, "THEME_WRITE") && (
               <Link
                 href={`/dashboard/stores/${storeId}/onboarding`}
-                className="text-sm font-bold text-amber-950 underline"
+                className="text-sm font-bold text-neutral-900 underline"
               >
                 Open 8-step setup wizard →
               </Link>
             )}
-            <Link href={`/dashboard/stores/${storeId}/products/new`} className="text-sm font-semibold text-amber-900 underline">
+            <Link href={`/dashboard/stores/${storeId}/products/new`} className="text-sm font-semibold text-neutral-900 underline">
               Add a product
             </Link>
-            <Link href={`/dashboard/stores/${storeId}/billing`} className="text-sm font-semibold text-amber-900 underline">
+            <Link href={`/dashboard/stores/${storeId}/billing`} className="text-sm font-semibold text-neutral-900 underline">
               Choose a plan
             </Link>
           </div>

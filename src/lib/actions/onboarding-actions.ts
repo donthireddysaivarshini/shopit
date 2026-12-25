@@ -147,6 +147,10 @@ export async function saveOnboardingBrandAction(
 
   const rawCardStyle = String(formData.get("productCardStyle") ?? "MINIMAL") as ProductCardStyle;
   const productCardStyle = CARD_STYLES.includes(rawCardStyle) ? rawCardStyle : "MINIMAL";
+  const rawTemplateId = String(formData.get("templateId") ?? "").trim();
+  const validTemplate = rawTemplateId
+    ? await prisma.template.findUnique({ where: { id: rawTemplateId }, select: { id: true } })
+    : null;
 
   const existingProfile = await prisma.storeProfile.findUnique({
     where: { storeId },
@@ -156,7 +160,11 @@ export async function saveOnboardingBrandAction(
   await prisma.$transaction(async (tx) => {
     await tx.store.update({
       where: { id: storeId },
-      data: { theme: parsed.data, productCardStyle },
+      data: {
+        theme: parsed.data,
+        productCardStyle,
+        ...(validTemplate ? { templateId: validTemplate.id } : {}),
+      },
     });
     await tx.storeProfile.upsert({
       where: { storeId },

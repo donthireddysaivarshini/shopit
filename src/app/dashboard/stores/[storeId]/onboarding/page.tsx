@@ -20,7 +20,7 @@ export default async function OnboardingPage({
     return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="run store setup wizard" />;
   }
 
-  const [profile, owner, activeProductCount, sampleProductCount, policies] = await Promise.all([
+  const [profile, owner, activeProductCount, sampleProductCount, policies, templates] = await Promise.all([
     prisma.storeProfile.findUnique({ where: { storeId } }),
     prisma.user.findUnique({
       where: { id: ctx.store.ownerId },
@@ -32,6 +32,10 @@ export default async function OnboardingPage({
       where: { storeId, isPublished: true },
       orderBy: { slug: "asc" },
       select: { slug: true, title: true },
+    }),
+    prisma.template.findMany({
+      orderBy: { createdAt: "asc" },
+      select: { id: true, key: true, name: true, description: true },
     }),
   ]);
 
@@ -58,6 +62,8 @@ export default async function OnboardingPage({
       subdomain={ctx.store.subdomain}
       storeStatus={ctx.store.status}
       productCardStyle={ctx.store.productCardStyle}
+      currentTemplateId={ctx.store.templateId}
+      templates={templates}
       theme={parseStoreTheme(ctx.store.theme)}
       subscriptionStatus={ctx.store.subscription?.status ?? null}
       subscriptionPlanName={ctx.store.subscription?.plan?.name ?? null}

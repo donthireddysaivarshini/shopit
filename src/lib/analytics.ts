@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
+import { escapeCsvCell } from "@/lib/orders";
 
-const PAID_STATUSES = ["PAID", "FULFILLED"] as const;
+const PAID_STATUSES = ["PAID", "CONFIRMED", "READY_TO_SHIP", "SHIPPED", "FULFILLED", "DELIVERED"] as const;
 
 export async function getRevenueSeries(storeId: string, days = 30): Promise<{ date: string; revenueInPaise: number }[]> {
   const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
@@ -56,4 +57,100 @@ export async function getLowStockProducts(storeId: string, threshold = 5) {
     }
     return product.inventory <= threshold;
   });
+}
+
+export async function getStoreKpiSummary(storeId: string, days = 30) {
+  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const [agg, byPayment, funnel] = await Promise.all([
+    prisma.order.aggregate({
+      where: { storeId, status: { in: [...PAID_STATUSES] }, createdAt: { gte: cutoff } },
+      _sum: { totalInPaise: true },
+      _count: { _all: true },
+    }),
+    prisma.order.groupBy({
+      by: ["paymentMethod"],
+      where: { storeId, status: { notIn: ["CANCELLED", "FAILED"] }, createdAt: { gte: cutoff } },
+      _count: { _all: true },
+      _sum: { totalInPaise: true },
+    }),
+    prisma.analyticsEvent.groupBy({
+      by: ["eventType"],
+      where: { storeId, createdAt: { gte: cutoff } },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const totalRevenueInPaise = agg._sum.totalInPaise ?? 0;
+  const paidOrderCount = agg._count._all;
+  const aovInPaise = paidOrderCount > 0 ? Math.round(totalRevenueInPaise / paidOrderCount) : 0;
+
+  return {
+    totalRevenueInPaise,
+    paidOrderCount,
+    aovInPaise,
+    paymentSplit: byPayment.map((p) => ({
+      method: p.paymentMethod,
+      count: p._count._all,
+      totalInPaise: p._sum.totalInPaise ?? 0,
+    })),
+    funnelCounts: Object.fromEntries(funnel.map((f) => [f.eventType, f._count._all])),
+  };
+}
+
+export async function getStoreCustomersCrm(storeId: string, q?: string) {
+  const customers = await prisma.customer.findMany({
+    where: {
+      storeId,
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: "insensitive" } },
+              { phone: { contains: q, mode: "insensitive" } },
+              { email: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    },
+    include: {
+      orders: {
+        where: { status: { notIn: ["CANCELLED", "FAILED"] } },
+        select: { totalInPaise: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+      },
+    },
+    orderBy: { updatedAt: "desc" },
+    take: 200,
+  });
+
+  return customers.map((c) => ({
+    id: c.id,
+    name: c.name || "Guest Shopper",
+    phone: c.phone,
+    email: c.email || "",
+    orderCount: c.orders.length,
+    totalSpendInPaise: c.orders.reduce((sum, o) => sum + o.totalInPaise, 0),
+    lastOrderAt: c.orders[0]?.createdAt ?? null,
+  }));
+}
+
+export function serializeCustomersCsv(
+  rows: Array<{ name: string; phone: string; email: string; orderCount: number; totalSpendInPaise: number; lastOrderAt: Date | null }>
+): string {
+  const headers = ["Name", "Phone", "Email", "Orders", "Total Spend (INR)", "Last Order Date"];
+  const lines = [headers.map(escapeCsvCell).join(",")];
+  for (const r of rows) {
+    lines.push(
+      [
+        r.name,
+        r.phone,
+        r.email,
+        String(r.orderCount),
+        (r.totalSpendInPaise / 100).toFixed(2),
+        r.lastOrderAt ? r.lastOrderAt.toISOString().slice(0, 10) : "",
+      ]
+        .map(escapeCsvCell)
+        .join(",")
+    );
+  }
+  return lines.join("\n");
 }

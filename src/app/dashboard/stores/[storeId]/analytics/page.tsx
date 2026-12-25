@@ -1,6 +1,6 @@
 import { checkPagePermission } from "@/lib/dal";
 import { AccessDenied } from "@/components/dashboard/access-denied";
-import { getRevenueSeries, getTopProducts, getLowStockProducts } from "@/lib/analytics";
+import { getRevenueSeries, getTopProducts, getLowStockProducts, getStoreKpiSummary } from "@/lib/analytics";
 import { RevenueChart } from "@/components/dashboard/analytics/revenue-chart";
 import { TopProductsTable } from "@/components/dashboard/analytics/top-products-table";
 import { LowStockAlerts } from "@/components/dashboard/analytics/low-stock-alerts";
@@ -13,19 +13,35 @@ export default async function AnalyticsPage({ params }: { params: Promise<{ stor
     return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="view analytics" />;
   }
 
-  const [series, topProducts, lowStock] = await Promise.all([
+  const [series, topProducts, lowStock, kpis] = await Promise.all([
     getRevenueSeries(storeId, 30),
     getTopProducts(storeId, 5),
     getLowStockProducts(storeId, 5),
+    getStoreKpiSummary(storeId, 30),
   ]);
 
-  const totalRevenue = series.reduce((sum, point) => sum + point.revenueInPaise, 0);
+  const totalRevenue = kpis.totalRevenueInPaise;
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-extrabold text-neutral-900">Analytics</h1>
         <p className="mt-1 text-sm text-neutral-500">Last 30 days</p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-lift">
+          <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Paid revenue</p>
+          <p className="mt-1 text-2xl font-extrabold text-neutral-900">{formatPaise(kpis.totalRevenueInPaise)}</p>
+        </div>
+        <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-lift">
+          <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Paid orders</p>
+          <p className="mt-1 text-2xl font-extrabold text-neutral-900">{kpis.paidOrderCount}</p>
+        </div>
+        <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-lift">
+          <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Avg. order value</p>
+          <p className="mt-1 text-2xl font-extrabold text-neutral-900">{formatPaise(kpis.aovInPaise)}</p>
+        </div>
       </div>
 
       <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">

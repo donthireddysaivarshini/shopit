@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -12,7 +13,14 @@ export class ForbiddenError extends Error {
   }
 }
 
+const SESSION_VERSION_TTL_MS = 30_000;
+const localSessionVersionCache = new Map<string, { version: number; expiresAt: number }>();
+
 export async function bumpUserSessionVersionCache(userId: string, nextVersion: number): Promise<void> {
+  localSessionVersionCache.set(userId, {
+    version: nextVersion,
+    expiresAt: Date.now() + SESSION_VERSION_TTL_MS,
+  });
   const redis = getRedisProducer();
   if (!redis) return;
   try {
@@ -32,7 +40,12 @@ async function getEffectiveSessionVersion(userId: string): Promise<number | null
         if (Number.isInteger(parsed)) return parsed;
       }
     } catch {
-      // Fallback to DB
+      // Fallback to local/DB
+    }
+  } else {
+    const local = localSessionVersionCache.get(userId);
+    if (local && local.expiresAt > Date.now()) {
+      return local.version;
     }
   }
 
@@ -46,8 +59,8 @@ async function getEffectiveSessionVersion(userId: string): Promise<number | null
   return dbUser.sessionVersion;
 }
 
-/** Data Access Layer: authoritative auth & sessionVersion check, run close to the data. */
-export async function requireUser() {
+/** Data Access Layer: authoritative auth & sessionVersion check, deduped per request via React cache(). */
+export const requireUser = cache(async () => {
   const session = await auth();
   if (!session?.user?.id) {
     redirect("/login");
@@ -60,7 +73,7 @@ export async function requireUser() {
   }
 
   return session.user;
-}
+});
 
 export async function getUserStoreMemberships() {
   const user = await requireUser();
