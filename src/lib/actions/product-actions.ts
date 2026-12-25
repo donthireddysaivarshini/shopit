@@ -227,6 +227,11 @@ export async function createProductAction(storeId: string, _prevState: FormState
     const ownedCategory = await prisma.category.findFirst({ where: { id: categoryId, storeId }, select: { id: true } });
     if (!ownedCategory) return { error: "Selected category does not belong to this store." };
   }
+
+  if (sizeChartId) {
+    const ownedChart = await prisma.sizeChart.findFirst({ where: { id: sizeChartId, storeId }, select: { id: true } });
+    if (!ownedChart) return { error: "Selected size chart does not belong to this store." };
+  }
   if (sizeChartId) {
     const ownedChart = await prisma.sizeChart.findFirst({ where: { id: sizeChartId, storeId }, select: { id: true } });
     if (!ownedChart) return { error: "Selected size chart does not belong to this store." };
@@ -383,6 +388,11 @@ export async function updateProductAction(
   if (categoryId) {
     const ownedCategory = await prisma.category.findFirst({ where: { id: categoryId, storeId }, select: { id: true } });
     if (!ownedCategory) return { error: "Selected category does not belong to this store." };
+  }
+
+  if (sizeChartId) {
+    const ownedChart = await prisma.sizeChart.findFirst({ where: { id: sizeChartId, storeId }, select: { id: true } });
+    if (!ownedChart) return { error: "Selected size chart does not belong to this store." };
   }
 
   const definitions = await getProductFieldDefinitions(storeId);
