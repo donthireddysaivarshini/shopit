@@ -89,6 +89,18 @@ describe("Phase 11 Unified Payment Webhook, Idempotency & Refund Guard (Integrat
       },
     });
     paymentId = payment.id;
+
+    await prisma.merchantIntegration.create({
+      data: {
+        storeId,
+        provider: "MOCK",
+        category: "PAYMENT",
+        isEnabled: true,
+        isTestMode: true,
+        credentialsEnc: "",
+        credentialMask: "Mock Gateway",
+      },
+    });
   });
 
   afterAll(async () => {
@@ -97,6 +109,7 @@ describe("Phase 11 Unified Payment Webhook, Idempotency & Refund Guard (Integrat
       await prisma.webhookEventLog.deleteMany({ where: { storeId } });
       await prisma.refund.deleteMany({ where: { storeId } });
       await prisma.payment.deleteMany({ where: { storeId } });
+      await prisma.merchantIntegration.deleteMany({ where: { storeId } });
       await prisma.order.deleteMany({ where: { storeId } });
       await prisma.product.deleteMany({ where: { storeId } });
       await prisma.store.deleteMany({ where: { id: storeId } });

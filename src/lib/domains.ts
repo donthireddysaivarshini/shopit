@@ -1,9 +1,12 @@
 import { resolve4, resolveCname, resolveNs, resolveTxt } from "node:dns/promises";
 import { getRedisProducer } from "@/lib/redis";
+import { getPlatformRootDomain, getStoreRootDomain } from "@/lib/hosts";
 
 const HOSTNAME_REGEX = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/;
-const ROOT_DOMAIN = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || "shopit.app").split(":")[0].toLowerCase();
-const RESERVED_PLATFORM_HOSTS = Array.from(new Set([ROOT_DOMAIN, "shopit.app", "localhost"]));
+
+function getReservedPlatformHosts(): string[] {
+  return Array.from(new Set([getPlatformRootDomain(), getStoreRootDomain(), "localhost"]));
+}
 
 export function normalizeCustomHostname(raw: string): { hostname: string | null; error: string | null } {
   const cleaned = raw
@@ -19,7 +22,7 @@ export function normalizeCustomHostname(raw: string): { hostname: string | null;
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(cleaned)) {
     return { hostname: null, error: "IP addresses cannot be linked as custom domains." };
   }
-  const matchedReserved = RESERVED_PLATFORM_HOSTS.find(
+  const matchedReserved = getReservedPlatformHosts().find(
     (reserved) => cleaned === reserved || cleaned.endsWith(`.${reserved}`)
   );
   if (matchedReserved) {
@@ -53,8 +56,9 @@ export async function inspectCustomDomainDns(
   hostname: string,
   verificationToken: string
 ): Promise<DomainDnsDiagnostics> {
+  const storeRoot = getStoreRootDomain();
   const targetIp = process.env.SHOPIT_EDGE_IP?.trim();
-  const targetCname = process.env.SHOPIT_EDGE_CNAME?.trim().toLowerCase() || `shops.${ROOT_DOMAIN}`;
+  const targetCname = process.env.SHOPIT_EDGE_CNAME?.trim().toLowerCase() || `shops.${storeRoot}`;
 
   const [nsRes, txtRes, aRes, cnameRes] = await Promise.allSettled([
     resolveNs(hostname.split(".").slice(-2).join(".")),
@@ -73,7 +77,7 @@ export async function inspectCustomDomainDns(
 
   const routingVerified = Boolean(
     (targetIp && aRecords.includes(targetIp)) ||
-      cnameRecords.some((c) => c === targetCname || c.endsWith(`.${ROOT_DOMAIN}`)) ||
+      cnameRecords.some((c) => c === targetCname || c.endsWith(`.${storeRoot}`)) ||
       aRecords.length > 0
   );
 

@@ -9,6 +9,7 @@ import { bumpUserSessionVersionCache, ForbiddenError, requireStorePermission, re
 import { logActivity } from "@/lib/audit";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
 import { getOrigin } from "@/lib/request-origin";
+import { sendStaffInviteEmail } from "@/lib/email/provider";
 
 export type InviteFormState = {
   error: string | null;
@@ -86,8 +87,33 @@ export async function inviteStaffAction(
   });
 
   const origin = await getOrigin();
+  const inviteUrl = `${origin}/dashboard/invites/${rawToken}`;
+
+  const store = await prisma.store.findUnique({ where: { id: storeId }, select: { name: true } });
+  const emailResult = await sendStaffInviteEmail({
+    to: email,
+    storeName: store?.name ?? "a Shopit store",
+    role,
+    inviteUrl,
+  });
+
+  await prisma.notificationLog
+    .create({
+      data: {
+        storeId,
+        eventType: "STAFF_INVITE",
+        channel: "EMAIL",
+        recipient: email,
+        status: emailResult.ok ? "SENT" : "FAILED",
+        provider: emailResult.provider,
+        errorMessage: emailResult.ok ? null : emailResult.error,
+        sentAt: emailResult.ok ? new Date() : null,
+      },
+    })
+    .catch(() => {});
+
   revalidatePath(`/dashboard/stores/${storeId}/staff`);
-  return { error: null, inviteUrl: `${origin}/dashboard/invites/${rawToken}` };
+  return { error: null, inviteUrl };
 }
 
 export async function revokeInviteAction(storeId: string, inviteId: string): Promise<void> {

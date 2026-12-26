@@ -40,9 +40,12 @@ export async function GET() {
     checks.worker = "error";
   }
 
+  const isProd = process.env.NODE_ENV === "production";
   const healthy =
     checks.postgres === "ok" &&
-    (checks.redis === "ok" || (process.env.NODE_ENV !== "production" && checks.redis === "unconfigured"));
+    (isProd
+      ? checks.redis === "ok" && checks.worker === "ok"
+      : checks.redis === "ok" || checks.redis === "unconfigured");
 
   return NextResponse.json(
     {

@@ -11,6 +11,7 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "subscriptions:execute": "tsx scripts/run-subscription-executions.ts",
+    "admin:create": "tsx scripts/create-admin.ts",
     "worker": "tsx src/workers/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

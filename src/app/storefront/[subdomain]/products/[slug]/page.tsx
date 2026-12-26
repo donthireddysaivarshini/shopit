@@ -5,6 +5,7 @@ import { getStoreByParam } from "@/lib/store-resolution";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { getRelatedProducts } from "@/lib/related-products";
 import { getWishlist } from "@/lib/wishlist";
+import { safeJsonLd } from "@/lib/seo";
 
 export async function generateMetadata({
   params,
@@ -73,7 +74,7 @@ export default async function StorefrontProductPage({
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
+          __html: safeJsonLd({
             "@context": "https://schema.org",
             "@type": "Product",
             name: product.name,

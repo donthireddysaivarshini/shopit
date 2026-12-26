@@ -127,8 +127,8 @@ export type CheckoutPaymentOption = {
 
 /**
  * Returns the enabled checkout payment options for a store.
- * Falls back to PhonePe (legacy platform MVP mode) if no MerchantIntegration is enabled
- * so existing stores and E2E tests continue working seamlessly.
+ * Returns [] if no MerchantIntegration is enabled (no platform PhonePe fallback).
+ * Razorpay and Cashfree are hidden until Phase 9 (PHASE_9_PAYMENTS_ENABLED="true").
  */
 export async function getStoreCheckoutPaymentOptions(
   storeId: string,
@@ -140,19 +140,15 @@ export async function getStoreCheckoutPaymentOptions(
   });
 
   if (integrations.length === 0) {
-    return [
-      {
-        provider: "PHONEPE",
-        label: "Pay with PhonePe",
-        description: "UPI, cards, wallets & net banking",
-      },
-    ];
+    return [];
   }
 
+  const phase9Enabled = process.env.PHASE_9_PAYMENTS_ENABLED === "true";
   const options: CheckoutPaymentOption[] = [];
   for (const integ of integrations) {
     const provider = integ.provider as PaymentProviderKey;
     if (provider === "MOCK" && process.env.NODE_ENV === "production") continue;
+    if ((provider === "RAZORPAY" || provider === "CASHFREE") && !phase9Enabled) continue;
 
     if (provider === "COD") {
       const eligibility = evaluateCodEligibility(subtotalInPaise, integ.settings);
@@ -194,14 +190,6 @@ export async function getStoreCheckoutPaymentOptions(
         description: "Simulated instant payment for local testing",
       });
     }
-  }
-
-  if (options.length === 0) {
-    options.push({
-      provider: "PHONEPE",
-      label: "Pay with PhonePe",
-      description: "UPI, cards, wallets & net banking",
-    });
   }
 
   // Keep online gateway ahead of COD unless only COD exists

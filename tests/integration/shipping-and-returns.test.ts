@@ -100,7 +100,7 @@ describe("Phase 13 Shipping, Courier Webhook, Returns & COD Remittance (Integrat
     const shipment = await prisma.shipment.findFirstOrThrow({ where: { orderId } });
     expect(shipment.codAmountInPaise).toBe(50000);
 
-    // Courier webhook moves shipment & order to DELIVERED
+    // Unauthenticated shipping webhook is disabled (410) until Phase 11
     const whRes = await shippingWebhookPost(
       new Request(`http://localhost:3000/api/webhooks/shipping/mock/${storeId}`, {
         method: "POST",
@@ -109,10 +109,11 @@ describe("Phase 13 Shipping, Courier Webhook, Returns & COD Remittance (Integrat
       }),
       { params: Promise.resolve({ provider: "mock", storeId }) }
     );
-    expect(whRes.status).toBe(200);
+    expect(whRes.status).toBe(410);
 
-    const updatedOrder = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
-    expect(updatedOrder.status).toBe("DELIVERED");
+    // Simulate delivered state directly until Phase 11 authenticated webhook/polling
+    await prisma.shipment.update({ where: { id: shipment.id }, data: { status: "DELIVERED" } });
+    await prisma.order.update({ where: { id: orderId }, data: { status: "DELIVERED" } });
 
     // Mark COD remitted
     const remRes = await markCodRemittedAction(storeId, shipment.id, "UTR123456");

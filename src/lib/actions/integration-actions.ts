@@ -315,29 +315,43 @@ export async function processOrderRefundAction(
   if (lockedPayment.provider !== "COD") {
     try {
       const integ = await getDecryptedPaymentIntegration(storeId, lockedPayment.provider as PaymentProviderKey);
-      const adapterProvider: PaymentProviderKey = integ ? (lockedPayment.provider as PaymentProviderKey) : "MOCK";
-      if (adapterProvider !== "MOCK" || process.env.NODE_ENV !== "production") {
-        const adapter = buildPaymentAdapter(
-          adapterProvider,
-          integ?.credentials ?? {},
-          integ?.row.isTestMode ?? true
-        );
-        const gwResult = await adapter.refund({
-          providerPaymentId:
-            lockedPayment.providerPaymentId ?? lockedPayment.phonepeTransactionId ?? lockedPayment.id,
-          amountInPaise: safeAmount,
-          idempotencyKey,
-          reason,
-        });
+      if (!integ) {
         await prisma.refund.update({
           where: { id: lockedPayment.refundId },
-          data: {
-            status: gwResult.status,
-            providerRefundId: gwResult.providerRefundId,
-            rawResponse: gwResult.raw as object | undefined,
-          },
+          data: { status: "FAILED" },
         });
+        return { ok: false, error: `Payment integration (${lockedPayment.provider}) is not configured; refund failed.` };
       }
+
+      const adapterProvider = lockedPayment.provider as PaymentProviderKey;
+      if (adapterProvider === "MOCK" && process.env.NODE_ENV === "production") {
+        await prisma.refund.update({
+          where: { id: lockedPayment.refundId },
+          data: { status: "FAILED" },
+        });
+        return { ok: false, error: "Mock gateway cannot process refunds in production." };
+      }
+
+      const adapter = buildPaymentAdapter(
+        adapterProvider,
+        integ.credentials,
+        integ.row.isTestMode ?? true
+      );
+      const gwResult = await adapter.refund({
+        providerPaymentId:
+          lockedPayment.providerPaymentId ?? lockedPayment.phonepeTransactionId ?? lockedPayment.id,
+        amountInPaise: safeAmount,
+        idempotencyKey,
+        reason,
+      });
+      await prisma.refund.update({
+        where: { id: lockedPayment.refundId },
+        data: {
+          status: gwResult.status,
+          providerRefundId: gwResult.providerRefundId,
+          rawResponse: gwResult.raw as object | undefined,
+        },
+      });
     } catch (err) {
       await prisma.refund.update({
         where: { id: lockedPayment.refundId },

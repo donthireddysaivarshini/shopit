@@ -207,4 +207,24 @@ describe("Multi-tenant isolation (Integration)", () => {
     const res = await submitReviewAction(storeBProductId, `a-${suffix}`, `item-${suffix}`, { error: null }, fd);
     expect(res.error).toBeTruthy();
   });
+
+  it("rejects cross-tenant sizeChartId in createProductAction (Part A T1)", async () => {
+    mockedSessionUser.id = userAId;
+    mockedSessionUser.email = `a_${suffix}@test.local`;
+
+    const chartB = await prisma.sizeChart.create({
+      data: { storeId: storeBId, name: "Store B Chart", headers: ["Size"], rows: [["M"]] },
+    });
+
+    const fd = new FormData();
+    fd.set("name", "Hijack Chart Product");
+    fd.set("description", "Desc");
+    fd.set("priceRupees", "100");
+    fd.set("inventory", "5");
+    fd.set("sizeChartId", chartB.id);
+
+    const result = await createProductAction(storeAId, { error: null }, fd);
+    expect(result.error).toMatch(/size chart/i);
+    await prisma.sizeChart.delete({ where: { id: chartB.id } });
+  });
 });

@@ -12,6 +12,7 @@ import { normalizeIndianPhone } from "@/lib/gstin";
 import { issueOtpChallenge, verifyOtpChallenge } from "@/lib/otp";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getOrigin } from "@/lib/request-origin";
+import { sendPasswordResetEmail } from "@/lib/email/provider";
 
 export type FormState = { error: string | null };
 
@@ -291,9 +292,12 @@ export async function requestPasswordResetAction(
       data: { userId: user.id, tokenHash, expiresAt },
     });
 
-    if (process.env.NODE_ENV !== "production") {
-      const origin = await getOrigin();
-      devResetUrl = `${origin}/reset-password?token=${rawToken}`;
+    const origin = await getOrigin();
+    const resetUrl = `${origin}/reset-password?token=${rawToken}`;
+    await sendPasswordResetEmail({ to: email, resetUrl }).catch(() => {});
+
+    if (process.env.DEV_EXPOSE_TOKENS === "true") {
+      devResetUrl = resetUrl;
       console.info(`[PASSWORD_RESET:DEV] email=${email} url=${devResetUrl}`);
     }
   }

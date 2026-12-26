@@ -26,7 +26,7 @@ export function CheckoutForm({
   initialCoupon = "",
   initialCustomer = null,
   savedAddresses = [],
-  paymentOptions = [{ provider: "PHONEPE", label: "Pay with PhonePe", description: "UPI, cards & net banking" }],
+  paymentOptions = [],
   subtotalInPaise = 0,
   freeShippingThresholdInPaise = 99900,
   flatShippingInPaise = 0,
@@ -53,7 +53,7 @@ export function CheckoutForm({
   const [city, setCity] = useState(defaultAddress?.city ?? "");
   const [pincode, setPincode] = useState(defaultAddress?.pincode ?? "");
   const [discountCode, setDiscountCode] = useState(initialCoupon);
-  const [paymentMethod, setPaymentMethod] = useState(firstEligible?.provider ?? "PHONEPE");
+  const [paymentMethod, setPaymentMethod] = useState(firstEligible?.provider ?? "");
 
   const boundAction = checkoutAction.bind(null, storeId, subdomainParam);
   const [state, formAction, pending] = useActionState(boundAction, initialState);
@@ -243,8 +243,14 @@ export function CheckoutForm({
         </div>
       )}
 
+      {paymentOptions.length === 0 && (
+        <p className="rounded-lg border border-neutral-300 bg-neutral-50 px-3 py-2 text-xs font-medium text-neutral-800">
+          Payments are not configured for this store yet.
+        </p>
+      )}
+
       {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
-      <Button type="submit" disabled={pending} className="w-full">
+      <Button type="submit" disabled={pending || paymentOptions.length === 0} className="w-full">
         {pending ? "Processing..." : submitLabel}
       </Button>
     </form>

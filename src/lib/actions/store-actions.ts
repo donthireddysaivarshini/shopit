@@ -8,6 +8,7 @@ import { logActivity } from "@/lib/audit";
 import { slugify, isReservedSubdomain } from "@/lib/store-resolution";
 import { themeSchema } from "@/lib/theme";
 import { extractAndValidateCustomFields } from "@/lib/custom-fields";
+import { getStoreRootDomain } from "@/lib/hosts";
 
 export type FormState = { error: string | null };
 
@@ -34,7 +35,7 @@ export async function createStoreAction(_prevState: FormState, formData: FormDat
 
   const existing = await prisma.store.findUnique({ where: { subdomain: requestedSubdomain } });
   if (existing) {
-    return { error: `${requestedSubdomain}.shopit.app is already taken.` };
+    return { error: `${requestedSubdomain}.${getStoreRootDomain()} is already taken.` };
   }
 
   const growthPlan = await prisma.plan.findUnique({ where: { key: "growth" } });

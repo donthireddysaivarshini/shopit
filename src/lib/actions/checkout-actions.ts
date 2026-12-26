@@ -55,10 +55,24 @@ export async function checkoutAction(
     return { error: parsed.error.issues[0]?.message ?? "Please check your checkout details." };
   }
 
-  const rawMethod = String(formData.get("paymentMethod") ?? "PHONEPE").toUpperCase() as PaymentProviderKey;
-  const paymentMethod: PaymentProviderKey = ALLOWED_METHODS.has(rawMethod) ? rawMethod : "PHONEPE";
+  const rawMethod = String(formData.get("paymentMethod") ?? "").toUpperCase() as PaymentProviderKey;
+  if (!ALLOWED_METHODS.has(rawMethod)) {
+    return { error: "Selected payment method is invalid." };
+  }
+  const paymentMethod: PaymentProviderKey = rawMethod;
   if (paymentMethod === "MOCK" && process.env.NODE_ENV === "production") {
     return { error: "Invalid payment method." };
+  }
+  if ((paymentMethod === "RAZORPAY" || paymentMethod === "CASHFREE") && process.env.PHASE_9_PAYMENTS_ENABLED !== "true") {
+    return { error: "Selected payment method is not available yet." };
+  }
+
+  const enabledIntegration = await prisma.merchantIntegration.findUnique({
+    where: { storeId_provider: { storeId, provider: paymentMethod } },
+    select: { isEnabled: true },
+  });
+  if (!enabledIntegration?.isEnabled) {
+    return { error: "Payments are not configured for the selected method." };
   }
 
   const { customerName, customerEmail, customerPhone, addressLine, city, pincode, discountCode: discountCodeInput } =

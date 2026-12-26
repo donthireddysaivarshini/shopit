@@ -7,6 +7,11 @@ const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Refusing to run prisma/seed.ts in production.");
+  }
+  const demoPassword = process.env.SEED_DEMO_PASSWORD?.trim() || "dev-only-change-me";
+
   const templates = await Promise.all([
     prisma.template.upsert({
       where: { key: "minimal" },
@@ -256,7 +261,7 @@ async function main() {
     create: { code: "LAUNCH20", discountPercent: 20, maxRedemptions: 1000, isActive: true },
   });
 
-  const demoPasswordHash = await bcrypt.hash("password123", 10);
+  const demoPasswordHash = await bcrypt.hash(demoPassword, 10);
   const demoUser = await prisma.user.upsert({
     where: { email: "demo@shopit.app" },
     update: { emailVerified: new Date() },
@@ -435,7 +440,12 @@ async function main() {
     if (variants.length > 0) {
       await prisma.productVariant.deleteMany({ where: { productId: savedProduct.id } });
       await prisma.productVariant.createMany({
-        data: variants.map((variant, index) => ({ ...variant, productId: savedProduct.id, sortOrder: index })),
+        data: variants.map((variant, index) => ({
+          ...variant,
+          title: `${variant.optionName}: ${variant.optionValue}`,
+          productId: savedProduct.id,
+          sortOrder: index,
+        })),
       });
     }
 
@@ -453,8 +463,38 @@ async function main() {
     }
   }
 
+  await Promise.all([
+    prisma.merchantIntegration.upsert({
+      where: { storeId_provider: { storeId: demoStore.id, provider: "MOCK" } },
+      update: { isEnabled: true },
+      create: {
+        storeId: demoStore.id,
+        provider: "MOCK",
+        category: "PAYMENT",
+        isEnabled: true,
+        isTestMode: true,
+        credentialsEnc: "",
+        credentialMask: "Mock Gateway (Dev)",
+      },
+    }),
+    prisma.merchantIntegration.upsert({
+      where: { storeId_provider: { storeId: demoStore.id, provider: "COD" } },
+      update: { isEnabled: true },
+      create: {
+        storeId: demoStore.id,
+        provider: "COD",
+        category: "PAYMENT",
+        isEnabled: true,
+        isTestMode: false,
+        credentialsEnc: "",
+        credentialMask: "Cash on Delivery",
+        settings: { feeInPaise: 0, minOrderInPaise: 0, requireOtp: false },
+      },
+    }),
+  ]);
+
   console.log("Seed complete.");
-  console.log(`  Demo login: demo@shopit.app / password123`);
+  console.log(`  Demo login: demo@shopit.app (password from SEED_DEMO_PASSWORD env or dev default)`);
   console.log(`  Demo store: http://demo.localhost:3000 (or http://localhost:3000?store=demo)`);
   console.log(`  Plans: ${starterPlan.name}, ${growthPlan.name}, ${proPlan.name}`);
 }

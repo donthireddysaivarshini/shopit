@@ -1,64 +1,66 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
+import { classifyHost, isStoreHost } from "@/lib/hosts";
 
-const ROOT_DOMAIN = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || "localhost:3000").split(":")[0];
-const RESERVED_HOSTS = new Set([ROOT_DOMAIN, "localhost", "127.0.0.1"]);
-
-// Paths that belong to the root app regardless of which host they're reached
-// on (already fully-qualified storefront links, the dashboard, auth pages,
-// and the dev-only PhonePe mock) — never rewrite these into the storefront
-// namespace, or an already-correct path gets double-prefixed / misrouted.
-const GLOBAL_PATH_PREFIXES = [
-  "/storefront/",
+// Platform-only routes that must never render on a merchant store host (ADR-002).
+const PLATFORM_ONLY_PREFIXES = [
   "/dashboard",
-  "/login",
+  "/admin",
+  "/pricing",
   "/signup",
   "/forgot-password",
   "/reset-password",
-  "/pricing",
-  "/terms",
-  "/privacy",
-  "/refund-policy",
-  "/acceptable-use",
-  "/contact",
-  "/dev/",
 ];
 
-/**
- * Resolves which store (if any) a request's Host header maps to.
- * Returns null for the root app (marketing/dashboard), a plain slug for
- * *.ROOT_DOMAIN subdomains, or a "__customdomain__<host>" sentinel for a
- * merchant's own linked domain — resolved against Store.customDomain downstream.
- */
-function resolveSubdomain(host: string, devStoreParam: string | null): string | null {
-  if (devStoreParam) return devStoreParam;
+// SEO/feed endpoints that rewrite to the storefront API namespace on store hosts.
+const STOREFRONT_API_SEO_PATHS = new Set(["/sitemap.xml", "/robots.txt", "/feed.xml"]);
 
-  const hostname = host.split(":")[0];
-  if (RESERVED_HOSTS.has(hostname)) return null;
+// Already-prefixed internal paths that must never be double-prefixed.
+const PASSTHROUGH_PREFIXES = ["/storefront/", "/dev/"];
 
-  if (hostname.endsWith(`.${ROOT_DOMAIN}`)) {
-    return hostname.slice(0, -(ROOT_DOMAIN.length + 1));
+function resolveStoreParam(host: string, devStoreParam: string | null): string | null {
+  if (devStoreParam) return devStoreParam.trim().toLowerCase();
+
+  const hostClass = classifyHost(host);
+  if (hostClass.kind === "store_subdomain") {
+    return hostClass.subdomain;
   }
-
-  return `__customdomain__${hostname}`;
+  if (hostClass.kind === "custom_domain") {
+    return `__customdomain__${hostClass.hostname}`;
+  }
+  return null;
 }
 
 export default auth((req: NextRequest & { auth?: unknown }) => {
   const url = req.nextUrl;
   const host = req.headers.get("host") || "";
+  const hostClass = classifyHost(host);
   const devStoreParam = process.env.NODE_ENV !== "production" ? url.searchParams.get("store") : null;
-  const subdomain = resolveSubdomain(host, devStoreParam);
+  const storeParam = resolveStoreParam(host, devStoreParam);
 
-  // Storefront pages link to each other with absolute "/storefront/<slug>/..."
-  // hrefs (so the dev "?store=" fallback keeps working across navigation).
-  // Those, and other root-app paths, are already correctly routed — rewriting
-  // them again would double-prefix or misroute them, so only rewrite bare
-  // storefront-relative paths (/, /products/x, /cart, ...) here.
-  const isGlobalPath = GLOBAL_PATH_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
-  if (subdomain && subdomain !== "www" && !isGlobalPath) {
-    const rewriteUrl = new URL(`/storefront/${subdomain}${url.pathname}${url.search}`, req.url);
-    return NextResponse.rewrite(rewriteUrl);
+  if (storeParam && (isStoreHost(hostClass) || Boolean(devStoreParam))) {
+    if (PLATFORM_ONLY_PREFIXES.some((prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))) {
+      return new NextResponse("Not Found", { status: 404 });
+    }
+
+    if (STOREFRONT_API_SEO_PATHS.has(url.pathname)) {
+      const apiUrl = new URL(`/api/storefront/${storeParam}${url.pathname}${url.search}`, req.url);
+      return NextResponse.rewrite(apiUrl);
+    }
+
+    const isPassthrough = PASSTHROUGH_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
+    if (!isPassthrough) {
+      const rewriteUrl = new URL(`/storefront/${storeParam}${url.pathname}${url.search}`, req.url);
+      return NextResponse.rewrite(rewriteUrl);
+    }
+
+    return NextResponse.next();
+  }
+
+  // Origin separation (ADR-002): block direct /storefront/* browsing on platform hosts in production.
+  if (process.env.NODE_ENV === "production" && url.pathname.startsWith("/storefront/")) {
+    return new NextResponse("Not Found", { status: 404 });
   }
 
   // Optimistic auth gate: JWT cookie presence only, no DB call. The real
@@ -73,5 +75,10 @@ export default auth((req: NextRequest & { auth?: unknown }) => {
 });
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)"],
+  matcher: [
+    "/sitemap.xml",
+    "/robots.txt",
+    "/feed.xml",
+    "/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)",
+  ],
 };

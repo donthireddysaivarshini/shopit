@@ -120,3 +120,17 @@ export async function getAuthenticatedShopper(storeId: string) {
   });
   return customer;
 }
+
+export function signOrderAccessToken(orderId: string, storeId: string): string {
+  return createHmac("sha256", getSigningKey())
+    .update(`order-access:${storeId}:${orderId}`)
+    .digest("base64url");
+}
+
+export function verifyOrderAccessToken(orderId: string, storeId: string, token: string | null | undefined): boolean {
+  if (!token) return false;
+  const expected = signOrderAccessToken(orderId, storeId);
+  const a = Buffer.from(token);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
