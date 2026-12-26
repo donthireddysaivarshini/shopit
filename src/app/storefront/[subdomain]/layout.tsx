@@ -122,7 +122,7 @@ export default async function StorefrontLayout({
       )}
 
       {isOwnerDraftPreview && (
-        <div className="bg-black px-4 py-2 text-center text-xs font-semibold text-neutral-950">
+        <div className="bg-black px-4 py-2 text-center text-xs font-semibold text-white">
           Draft preview — Only you can see this store. Checkout is disabled until your store goes live.
         </div>
       )}
