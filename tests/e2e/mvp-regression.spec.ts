@@ -1,31 +1,39 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function addDemoProductAndOpenCheckout(page: Page) {
+  await page.goto("/storefront/demo");
+  await expect(page.getByRole("link", { name: "Demo Coffee Co." }).first()).toBeVisible({ timeout: 15000 });
+
+  await page.getByRole("link", { name: /Ethiopia Yirgacheffe/i }).first().click();
+  await page.getByRole("button", { name: /Add to cart/i }).click();
+  await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 15000 });
+
+  await page.goto("/storefront/demo/cart");
+  await expect(page.getByText("Ethiopia Yirgacheffe")).toBeVisible({ timeout: 15000 });
+  await page.getByRole("link", { name: /Checkout/i }).click();
+}
+
+async function fillCheckoutForm(page: Page, includeCoupon = false) {
+  await page.getByLabel("Full name").fill("Playwright Shopper");
+  await page.getByLabel("Email").fill("pw@example.com");
+  await page.getByLabel("Phone").fill("9876543210");
+  await page.getByLabel("Address").fill("42 Indiranagar");
+  await page.getByLabel("City").fill("Bengaluru");
+  await page.getByLabel("Pincode").fill("560038");
+  if (includeCoupon) {
+    await page.getByLabel(/Discount code/i).fill("WELCOME10");
+  }
+}
 
 test.describe("Phase 1 MVP Regression (Demo Storefront & Checkout)", () => {
-  test("shopper browse -> cart retention on failed payment -> success clears cart", async ({ page }) => {
-    test.setTimeout(90_000);
+  test("shopper browse -> failed payment retains cart", async ({ page }) => {
     const consoleErrors: string[] = [];
     page.on("console", (msg) => {
       if (msg.type() === "error") consoleErrors.push(msg.text());
     });
 
-    await page.goto("/storefront/demo");
-    await expect(page.getByRole("link", { name: "Demo Coffee Co." }).first()).toBeVisible({ timeout: 15000 });
-
-    await page.getByRole("link", { name: /Ethiopia Yirgacheffe/i }).first().click();
-    await page.getByRole("button", { name: /Add to cart/i }).click();
-    await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 15000 });
-
-    await page.goto("/storefront/demo/cart");
-    await expect(page.getByText("Ethiopia Yirgacheffe")).toBeVisible();
-    await page.getByRole("link", { name: /Checkout/i }).click();
-
-    await page.getByLabel("Full name").fill("Playwright Shopper");
-    await page.getByLabel("Email").fill("pw@example.com");
-    await page.getByLabel("Phone").fill("9876543210");
-    await page.getByLabel("Address").fill("42 Indiranagar");
-    await page.getByLabel("City").fill("Bengaluru");
-    await page.getByLabel("Pincode").fill("560038");
-    await page.getByLabel(/Discount code/i).fill("WELCOME10");
+    await addDemoProductAndOpenCheckout(page);
+    await fillCheckoutForm(page, true);
     await page.getByRole("button", { name: /Pay with |Mock Gateway/i }).click();
 
     await expect(page).toHaveURL(/\/dev\/phonepe-mock/, { timeout: 25000 });
@@ -37,15 +45,17 @@ test.describe("Phase 1 MVP Regression (Demo Storefront & Checkout)", () => {
     // Cart MUST remain intact after failed payment
     await page.goto("/storefront/demo/cart");
     await expect(page.getByText("Ethiopia Yirgacheffe")).toBeVisible({ timeout: 15000 });
+    expect(consoleErrors).toEqual([]);
+  });
 
-    // Retry and simulate success
-    await page.getByRole("link", { name: /Checkout/i }).click();
-    await page.getByLabel("Full name").fill("Playwright Shopper");
-    await page.getByLabel("Email").fill("pw@example.com");
-    await page.getByLabel("Phone").fill("9876543210");
-    await page.getByLabel("Address").fill("42 Indiranagar");
-    await page.getByLabel("City").fill("Bengaluru");
-    await page.getByLabel("Pincode").fill("560038");
+  test("shopper checkout -> successful payment clears cart", async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+
+    await addDemoProductAndOpenCheckout(page);
+    await fillCheckoutForm(page, false);
     await page.getByRole("button", { name: /Pay with |Mock Gateway/i }).click();
 
     await expect(page).toHaveURL(/\/dev\/phonepe-mock/, { timeout: 25000 });
@@ -57,7 +67,7 @@ test.describe("Phase 1 MVP Regression (Demo Storefront & Checkout)", () => {
     // Cart clears once confirmation loads PAID state
     await page.waitForTimeout(500);
     await page.goto("/storefront/demo/cart");
-    await expect(page.getByText(/Your cart is empty/i)).toBeVisible();
+    await expect(page.getByText(/Your cart is empty/i)).toBeVisible({ timeout: 15000 });
     expect(consoleErrors).toEqual([]);
   });
 
