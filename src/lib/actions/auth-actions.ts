@@ -352,6 +352,59 @@ export async function resetPasswordAction(
   redirect("/login?reset=1");
 }
 
+export async function changePasswordAction(
+  _prevState: FormState,
+  formData: FormData
+): Promise<FormState> {
+  void _prevState;
+  const user = await requireUser();
+  const currentPassword = String(formData.get("currentPassword") ?? "");
+  const newPassword = String(formData.get("newPassword") ?? "");
+  const confirmPassword = String(formData.get("confirmPassword") ?? "");
+
+  if (newPassword.length < 8) {
+    return { error: "New password must be at least 8 characters." };
+  }
+  if (newPassword !== confirmPassword) {
+    return { error: "New passwords do not match." };
+  }
+
+  const dbUser = await prisma.user.findUnique({
+    where: { id: user.id },
+    select: { passwordHash: true },
+  });
+  if (!dbUser?.passwordHash) {
+    return { error: "Password login is not configured for this account." };
+  }
+
+  const matches = await bcrypt.compare(currentPassword, dbUser.passwordHash);
+  if (!matches) {
+    return { error: "Current password is incorrect." };
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, 10);
+  const updated = await prisma.user.update({
+    where: { id: user.id },
+    data: { passwordHash, sessionVersion: { increment: 1 } },
+    select: { id: true, sessionVersion: true },
+  });
+
+  await bumpUserSessionVersionCache(updated.id, updated.sessionVersion);
+  return { error: null };
+}
+
+export async function signOutEverywhereAction(): Promise<void> {
+  const user = await requireUser();
+  const updated = await prisma.user.update({
+    where: { id: user.id },
+    data: { sessionVersion: { increment: 1 } },
+    select: { id: true, sessionVersion: true },
+  });
+  await bumpUserSessionVersionCache(updated.id, updated.sessionVersion);
+  await signOut({ redirect: false });
+  redirect("/login");
+}
+
 export async function logoutAction() {
   await signOut({ redirect: false });
   redirect("/");

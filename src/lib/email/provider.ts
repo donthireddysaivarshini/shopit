@@ -152,3 +152,22 @@ export async function sendStaffInviteEmail(input: {
     tags: { purpose: "staff_invite" },
   });
 }
+
+export async function sendEmailVerificationCode(input: {
+  to: string;
+  code: string;
+  purpose: string;
+}): Promise<EmailSendResult> {
+  const provider = getPlatformEmailProvider();
+  return provider.send({
+    to: input.to,
+    subject: "Your Shopit verification code",
+    text: [
+      `Your verification code is: ${input.code}`,
+      "",
+      `Purpose: ${input.purpose}`,
+      "This code expires in 10 minutes. Do not share it with anyone.",
+    ].join("\n"),
+    tags: { purpose: "email_otp" },
+  });
+}

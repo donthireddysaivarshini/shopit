@@ -14,6 +14,8 @@ import { sendStaffInviteEmail } from "@/lib/email/provider";
 export type InviteFormState = {
   error: string | null;
   inviteUrl: string | null;
+  emailDelivered?: boolean;
+  emailProvider?: string;
 };
 
 const STAFF_ROLES = ["MANAGER", "ORDER_STAFF", "CATALOG_STAFF"] as const;
@@ -113,7 +115,12 @@ export async function inviteStaffAction(
     .catch(() => {});
 
   revalidatePath(`/dashboard/stores/${storeId}/staff`);
-  return { error: null, inviteUrl };
+  return {
+    error: null,
+    inviteUrl,
+    emailDelivered: emailResult.ok,
+    emailProvider: emailResult.provider,
+  };
 }
 
 export async function revokeInviteAction(storeId: string, inviteId: string): Promise<void> {
