@@ -19,9 +19,11 @@ const initialOtpState: OtpSendState = { error: null, sentTo: null, devCode: null
 export function LoginForm({
   resetSuccess = false,
   googleEnabled = false,
+  smsOtpEnabled = false,
 }: {
   resetSuccess?: boolean;
   googleEnabled?: boolean;
+  smsOtpEnabled?: boolean;
 }) {
   const [mode, setMode] = useState<"password" | "otp">("password");
   const [state, formAction, pending] = useActionState(loginAction, initialState);
@@ -37,28 +39,30 @@ export function LoginForm({
         </div>
       )}
 
-      <div className="grid grid-cols-2 rounded-xl bg-neutral-100 p-1 text-xs font-semibold">
-        <button
-          type="button"
-          onClick={() => setMode("password")}
-          className={`rounded-lg py-1.5 transition-colors ${
-            mode === "password" ? "bg-white text-neutral-900 shadow-xs" : "text-neutral-500 hover:text-neutral-800"
-          }`}
-        >
-          Email &amp; Password
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode("otp")}
-          className={`rounded-lg py-1.5 transition-colors ${
-            mode === "otp" ? "bg-white text-neutral-900 shadow-xs" : "text-neutral-500 hover:text-neutral-800"
-          }`}
-        >
-          Mobile OTP
-        </button>
-      </div>
+      {smsOtpEnabled && (
+        <div className="grid grid-cols-2 rounded-xl bg-neutral-100 p-1 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setMode("password")}
+            className={`rounded-lg py-1.5 transition-colors ${
+              mode === "password" ? "bg-white text-neutral-900 shadow-xs" : "text-neutral-500 hover:text-neutral-800"
+            }`}
+          >
+            Email &amp; Password
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("otp")}
+            className={`rounded-lg py-1.5 transition-colors ${
+              mode === "otp" ? "bg-white text-neutral-900 shadow-xs" : "text-neutral-500 hover:text-neutral-800"
+            }`}
+          >
+            Mobile OTP
+          </button>
+        </div>
+      )}
 
-      {mode === "password" ? (
+      {!smsOtpEnabled || mode === "password" ? (
         <form action={formAction} className="space-y-4">
           <div>
             <Label htmlFor="email">Email</Label>

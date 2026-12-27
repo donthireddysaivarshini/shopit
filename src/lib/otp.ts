@@ -1,6 +1,7 @@
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { sendEmailVerificationCode } from "@/lib/email/provider";
 import type { OtpPurpose } from "@/generated/prisma/client";
 
 export interface OtpDeliveryResult {
@@ -14,10 +15,20 @@ export interface OtpProvider {
 
 class MockOtpProvider implements OtpProvider {
   async send(target: string, code: string, purpose: OtpPurpose): Promise<OtpDeliveryResult> {
+    if (process.env.NODE_ENV === "production" && process.env.DEV_EXPOSE_TOKENS !== "true") {
+      return { delivered: false, channel: "mock" };
+    }
     if (process.env.DEV_EXPOSE_TOKENS === "true") {
       console.info(`[OTP:MOCK] purpose=${purpose} target=${target} code=${code}`);
     }
     return { delivered: true, channel: "mock" };
+  }
+}
+
+class EmailOtpProvider implements OtpProvider {
+  async send(target: string, code: string, purpose: OtpPurpose): Promise<OtpDeliveryResult> {
+    const result = await sendEmailVerificationCode({ to: target, code, purpose });
+    return { delivered: result.ok, channel: "email" };
   }
 }
 
@@ -39,6 +50,9 @@ class Msg91SmsOtpProvider implements OtpProvider {
 }
 
 export function getOtpProvider(target: string): OtpProvider {
+  if (target.includes("@")) {
+    return new EmailOtpProvider();
+  }
   if (target.startsWith("+") && process.env.MSG91_AUTH_KEY && process.env.MSG91_TEMPLATE_ID) {
     return new Msg91SmsOtpProvider();
   }
