@@ -5,6 +5,7 @@ import { AccountLink } from "@/components/storefront/account-link";
 import type { TemplateLayoutProps } from "@/lib/storefront-types";
 import { parseStoreTheme } from "@/lib/theme";
 import { isSafeMediaUrl } from "@/lib/validation";
+import { storefrontPath } from "@/lib/storefront-url";
 
 export function FashionLayout({ store, subdomainParam, children }: TemplateLayoutProps) {
   const theme = parseStoreTheme(store.theme);
@@ -15,7 +16,7 @@ export function FashionLayout({ store, subdomainParam, children }: TemplateLayou
       <header className="border-b" style={{ borderColor: "color-mix(in srgb, var(--store-primary) 20%, #e5e5e5)" }}>
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-5 sm:px-8 sm:py-7">
           <Link
-            href={`/storefront/${subdomainParam}`}
+            href={storefrontPath(subdomainParam, "/")}
             className="flex items-center gap-3 text-lg font-light uppercase tracking-[0.22em] transition-opacity duration-(--duration-fast) hover:opacity-70 sm:text-2xl sm:tracking-[0.3em]"
             style={{ color: "var(--store-primary)" }}
           >

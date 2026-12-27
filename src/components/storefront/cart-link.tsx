@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { getCart } from "@/lib/cart";
+import { storefrontPath } from "@/lib/storefront-url";
 
 export async function CartLink({ storeId, subdomainParam }: { storeId: string; subdomainParam: string }) {
   const items = await getCart(storeId);
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
-    <Link href={`/storefront/${subdomainParam}/cart`} className="relative text-sm font-medium">
+    <Link href={storefrontPath(subdomainParam, "/cart")} className="relative text-sm font-medium">
       Cart
       {count > 0 && (
         <span

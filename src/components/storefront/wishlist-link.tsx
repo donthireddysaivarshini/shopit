@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { getWishlist } from "@/lib/wishlist";
+import { storefrontPath } from "@/lib/storefront-url";
 
 export async function WishlistLink({ storeId, subdomainParam }: { storeId: string; subdomainParam: string }) {
   const ids = await getWishlist(storeId);
 
   return (
-    <Link href={`/storefront/${subdomainParam}/wishlist`} className="relative text-sm font-medium">
+    <Link href={storefrontPath(subdomainParam, "/wishlist")} className="relative text-sm font-medium">
       Wishlist
       {ids.length > 0 && (
         <span

@@ -19,12 +19,20 @@ export function getStorefrontDevFallbackUrl(subdomain: string): string {
   return `${protocol}://${rootDomain}?store=${subdomain}`;
 }
 
+export function shouldUseInternalStorefrontPrefix(nodeEnv = process.env.NODE_ENV): boolean {
+  return nodeEnv !== "production";
+}
+
 /**
  * Single link helper for storefront navigation.
- * Returns clean root-relative paths on real store hosts (when cleanUrls is true),
- * or /storefront/<slug>/... only for explicit dev/preview fallback routes.
+ * Returns clean root-relative paths on production store hosts,
+ * or /storefront/<slug>/... for local dev/preview fallback routes.
  */
-export function storefrontPath(subdomainParam: string, path = "/", useInternalPrefix = true): string {
+export function storefrontPath(
+  subdomainParam: string,
+  path = "/",
+  useInternalPrefix = shouldUseInternalStorefrontPrefix()
+): string {
   const clean = path.startsWith("/") ? path : `/${path}`;
   if (!useInternalPrefix) {
     return clean;

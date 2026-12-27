@@ -3,6 +3,7 @@ import { formatPaise } from "@/lib/money";
 import { ProductImage } from "@/components/storefront/product-image";
 import { parseCustomFieldValues } from "@/lib/custom-fields";
 import type { ProductCardProps } from "@/lib/storefront-types";
+import { storefrontPath } from "@/lib/storefront-url";
 
 function capitalize(key: string): string {
   return key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -16,7 +17,7 @@ export function DetailedProductCard({ product, subdomainParam, avgRating, review
 
   return (
     <Link
-      href={`/storefront/${subdomainParam}/products/${product.slug}`}
+      href={storefrontPath(subdomainParam, `/products/${product.slug}`)}
       className="group block rounded-xl border border-current/10 p-3 transition-all duration-(--duration-base) ease-out hover:-translate-y-1 hover:shadow-pop"
     >
       <ProductImage

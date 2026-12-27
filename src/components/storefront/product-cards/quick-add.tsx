@@ -7,6 +7,7 @@ import { formatPaise } from "@/lib/money";
 import { ProductImage } from "@/components/storefront/product-image";
 import { addToCartAction } from "@/lib/actions/cart-actions";
 import type { ProductCardProps } from "@/lib/storefront-types";
+import { storefrontPath } from "@/lib/storefront-url";
 
 export function QuickAddProductCard({ product, subdomainParam }: ProductCardProps) {
   const [added, setAdded] = useState(false);
@@ -16,7 +17,7 @@ export function QuickAddProductCard({ product, subdomainParam }: ProductCardProp
 
   return (
     <div className="group relative">
-      <Link href={`/storefront/${subdomainParam}/products/${product.slug}`} className="block">
+      <Link href={storefrontPath(subdomainParam, `/products/${product.slug}`)} className="block">
         <ProductImage
           src={product.images[0]}
           alt={product.name}

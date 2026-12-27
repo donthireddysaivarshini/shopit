@@ -2,11 +2,12 @@ import Link from "next/link";
 import { formatPaise } from "@/lib/money";
 import { ProductImage } from "@/components/storefront/product-image";
 import type { ProductCardProps } from "@/lib/storefront-types";
+import { storefrontPath } from "@/lib/storefront-url";
 
 export function ImageFocusedProductCard({ product, subdomainParam }: ProductCardProps) {
   return (
     <Link
-      href={`/storefront/${subdomainParam}/products/${product.slug}`}
+      href={storefrontPath(subdomainParam, `/products/${product.slug}`)}
       className="group relative block overflow-hidden rounded-xl shadow-lift transition-all duration-(--duration-base) ease-out hover:-translate-y-1 hover:shadow-pop"
     >
       <ProductImage src={product.images[0]} alt={product.name} className="aspect-[4/5] w-full" />

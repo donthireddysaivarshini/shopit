@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
-import { classifyHost, isStoreHost } from "@/lib/hosts";
+import { classifyHost, isStoreHost, type HostClass } from "@/lib/hosts";
+import { buildSecurityHeadersForHost } from "@/lib/security-headers";
+
+function withSecurityHeaders(response: NextResponse, hostClass: HostClass): NextResponse {
+  for (const header of buildSecurityHeadersForHost(hostClass)) {
+    response.headers.set(header.key, header.value);
+  }
+  return response;
+}
 
 // Platform-only routes that must never render on a merchant store host (ADR-002).
 const PLATFORM_ONLY_PREFIXES = [
@@ -41,26 +49,26 @@ export default auth((req: NextRequest & { auth?: unknown }) => {
 
   if (storeParam && (isStoreHost(hostClass) || Boolean(devStoreParam))) {
     if (PLATFORM_ONLY_PREFIXES.some((prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))) {
-      return new NextResponse("Not Found", { status: 404 });
+      return withSecurityHeaders(new NextResponse("Not Found", { status: 404 }), hostClass);
     }
 
     if (STOREFRONT_API_SEO_PATHS.has(url.pathname)) {
       const apiUrl = new URL(`/api/storefront/${storeParam}${url.pathname}${url.search}`, req.url);
-      return NextResponse.rewrite(apiUrl);
+      return withSecurityHeaders(NextResponse.rewrite(apiUrl), hostClass);
     }
 
     const isPassthrough = PASSTHROUGH_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
     if (!isPassthrough) {
       const rewriteUrl = new URL(`/storefront/${storeParam}${url.pathname}${url.search}`, req.url);
-      return NextResponse.rewrite(rewriteUrl);
+      return withSecurityHeaders(NextResponse.rewrite(rewriteUrl), hostClass);
     }
 
-    return NextResponse.next();
+    return withSecurityHeaders(NextResponse.next(), hostClass);
   }
 
   // Origin separation (ADR-002): block direct /storefront/* browsing on platform hosts in production.
   if (process.env.NODE_ENV === "production" && url.pathname.startsWith("/storefront/")) {
-    return new NextResponse("Not Found", { status: 404 });
+    return withSecurityHeaders(new NextResponse("Not Found", { status: 404 }), hostClass);
   }
 
   // Optimistic auth gate: JWT cookie presence only, no DB call. The real
@@ -68,10 +76,10 @@ export default auth((req: NextRequest & { auth?: unknown }) => {
   if (url.pathname.startsWith("/dashboard") && !req.auth) {
     const loginUrl = new URL("/login", req.url);
     loginUrl.searchParams.set("callbackUrl", url.pathname);
-    return NextResponse.redirect(loginUrl);
+    return withSecurityHeaders(NextResponse.redirect(loginUrl), hostClass);
   }
 
-  return NextResponse.next();
+  return withSecurityHeaders(NextResponse.next(), hostClass);
 });
 
 export const config = {
