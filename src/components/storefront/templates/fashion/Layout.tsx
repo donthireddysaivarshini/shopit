@@ -39,7 +39,7 @@ export function FashionLayout({ store, subdomainParam, children }: TemplateLayou
       </header>
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-8 sm:py-14">{children}</main>
       <footer className="border-t border-neutral-200 py-8 text-center font-sans text-xs uppercase tracking-widest text-neutral-500 sm:py-10">
-        {store.name}
+        Sold by {store.name}
       </footer>
     </div>
   );
