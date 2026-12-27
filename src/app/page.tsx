@@ -466,10 +466,16 @@ export default async function MarketingHomePage() {
                       <p className="mt-1.5 text-sm leading-relaxed text-neutral-600">{template.description}</p>
                     </div>
                     <div className="mt-5 flex items-center justify-between border-t border-neutral-100 pt-4 text-xs font-medium">
-                      <Link href="/storefront/demo" className="text-black underline underline-offset-4">
+                      <Link
+                        href={template.key === "fashion" ? "/storefront/atelier-verve" : "/storefront/demo"}
+                        className="text-black underline underline-offset-4"
+                      >
                         View demo store ↗
                       </Link>
-                      <Link href="/signup" className="text-neutral-500 transition-colors hover:text-black">
+                      <Link
+                        href={`/signup?template=${encodeURIComponent(template.key)}`}
+                        className="text-neutral-500 transition-colors hover:text-black"
+                      >
                         Start with this
                       </Link>
                     </div>
