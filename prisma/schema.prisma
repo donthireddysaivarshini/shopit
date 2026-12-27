@@ -202,6 +202,7 @@ model Domain {
   storeId           String
   store             Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
   hostname          String       @unique
+  type              String       @default("CUSTOM") // "SUBDOMAIN" | "CUSTOM"
   isPrimary         Boolean      @default(false)
   status            DomainStatus @default(PENDING)
   verificationToken String
