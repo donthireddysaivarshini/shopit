@@ -16,6 +16,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
             </Link>
             <div className="flex items-center gap-5 text-sm text-neutral-600">
               <span className="hidden font-mono text-xs text-neutral-500 sm:inline">{user.email}</span>
+              <Link
+                href="/dashboard/account"
+                prefetch={false}
+                className="text-xs font-medium uppercase tracking-wider text-neutral-600 transition-opacity hover:text-black"
+              >
+                Account
+              </Link>
               <form action={logoutAction}>
                 <button
                   type="submit"
