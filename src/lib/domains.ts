@@ -5,7 +5,7 @@ import { getPlatformRootDomain, getStoreRootDomain } from "@/lib/hosts";
 const HOSTNAME_REGEX = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/;
 
 function getReservedPlatformHosts(): string[] {
-  return Array.from(new Set([getPlatformRootDomain(), getStoreRootDomain(), "localhost"]));
+  return Array.from(new Set([getPlatformRootDomain(), getStoreRootDomain(), "shopit.app", "localhost"]));
 }
 
 export function normalizeCustomHostname(raw: string): { hostname: string | null; error: string | null } {
