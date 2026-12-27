@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { previewCouponAction, type CouponPreviewResult } from "@/lib/actions/shopper-actions";
 import { formatPaise } from "@/lib/money";
+import { storefrontPath } from "@/lib/storefront-url";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -34,8 +35,8 @@ export function CartSummaryPanel({
   const estimatedShipping = unlockedFreeShipping ? 0 : flatShippingInPaise;
   const estimatedTotal = Math.max(0, subtotalInPaise - discountInPaise) + estimatedShipping;
   const checkoutHref = preview?.valid
-    ? `/storefront/${subdomainParam}/checkout?coupon=${encodeURIComponent(preview.code)}`
-    : `/storefront/${subdomainParam}/checkout`;
+    ? storefrontPath(subdomainParam, `/checkout?coupon=${encodeURIComponent(preview.code)}`)
+    : storefrontPath(subdomainParam, "/checkout");
 
   return (
     <div className="space-y-4 rounded-xl border border-current/15 p-4">

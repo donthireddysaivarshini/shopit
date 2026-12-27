@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CartLink } from "@/components/storefront/cart-link";
 import { WishlistLink } from "@/components/storefront/wishlist-link";
 import { AccountLink } from "@/components/storefront/account-link";
+import { storefrontPath } from "@/lib/storefront-url";
 import type { TemplateLayoutProps } from "@/lib/storefront-types";
 
 export function MinimalLayout({ store, subdomainParam, children }: TemplateLayoutProps) {
@@ -10,7 +11,7 @@ export function MinimalLayout({ store, subdomainParam, children }: TemplateLayou
       <header className="sticky top-0 z-10 border-b border-neutral-100 bg-white/80 backdrop-blur">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-6 py-5">
           <Link
-            href={`/storefront/${subdomainParam}`}
+            href={storefrontPath(subdomainParam, "/")}
             className="text-lg font-semibold tracking-tight transition-opacity duration-(--duration-fast) hover:opacity-70"
           >
             {store.name}

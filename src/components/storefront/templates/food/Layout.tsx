@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CartLink } from "@/components/storefront/cart-link";
 import { WishlistLink } from "@/components/storefront/wishlist-link";
 import { AccountLink } from "@/components/storefront/account-link";
+import { storefrontPath } from "@/lib/storefront-url";
 import type { TemplateLayoutProps } from "@/lib/storefront-types";
 
 export function FoodLayout({ store, subdomainParam, children }: TemplateLayoutProps) {
@@ -10,7 +11,7 @@ export function FoodLayout({ store, subdomainParam, children }: TemplateLayoutPr
       <header className="sticky top-0 z-10 bg-linear-to-r from-amber-500 to-orange-500 text-white shadow-lift">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
           <Link
-            href={`/storefront/${subdomainParam}`}
+            href={storefrontPath(subdomainParam, "/")}
             className="text-xl font-extrabold transition-opacity duration-(--duration-fast) hover:opacity-85"
           >
             🍽️ {store.name}

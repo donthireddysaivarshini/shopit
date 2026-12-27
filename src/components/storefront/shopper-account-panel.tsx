@@ -16,6 +16,7 @@ import {
   type ShopperFormState,
 } from "@/lib/actions/shopper-actions";
 import { formatPaise } from "@/lib/money";
+import { storefrontPath } from "@/lib/storefront-url";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -328,7 +329,7 @@ export function ShopperAccountPanel({
                     </td>
                     <td className="py-3 text-right">
                       <Link
-                        href={`/storefront/${subdomainParam}/order/${order.id}/confirmation`}
+                        href={storefrontPath(subdomainParam, `/order/${order.id}/confirmation`)}
                         className="text-xs font-semibold text-brand-700 hover:underline"
                       >
                         View
