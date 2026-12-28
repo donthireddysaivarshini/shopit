@@ -21,7 +21,7 @@ import {
 } from "@/lib/actions/onboarding-actions";
 import { BUSINESS_CATEGORIES, type ReadinessCheck } from "@/lib/onboarding";
 import type { StoreTheme } from "@/lib/theme";
-import { getStorefrontUrl } from "@/lib/storefront-url";
+import { previewPath } from "@/lib/preview";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -44,7 +44,7 @@ const initialOtpSend: OtpSendState = { error: null, sentTo: null, devCode: null 
 export function OnboardingWizard({
   storeId,
   storeName,
-  subdomain,
+  liveUrl,
   storeStatus,
   productCardStyle,
   currentTemplateId,
@@ -66,7 +66,8 @@ export function OnboardingWizard({
 }: {
   storeId: string;
   storeName: string;
-  subdomain: string;
+  /** Public address, built on the server where the store domain is known. */
+  liveUrl: string;
   storeStatus: string;
   productCardStyle: string;
   currentTemplateId?: string;
@@ -144,7 +145,6 @@ export function OnboardingWizard({
     error: null,
   });
 
-  const liveUrl = getStorefrontUrl(subdomain);
   const whatsappShareHref = `https://wa.me/?text=${encodeURIComponent(
     `Check out ${storeName} online at ${liveUrl}`
   )}`;
@@ -184,7 +184,7 @@ export function OnboardingWizard({
             under 30 minutes
           </p>
         </div>
-        <Link href={`/storefront/${subdomain}`} target="_blank" className="text-sm font-semibold text-brand-700 underline">
+        <Link href={previewPath(storeId)} target="_blank" className="text-sm font-semibold text-brand-700 underline">
           Preview storefront →
         </Link>
       </div>
@@ -477,7 +477,7 @@ export function OnboardingWizard({
           <div className={clsx("sticky top-24 overflow-hidden rounded-xl border", isDarkPreview ? "border-neutral-800 bg-neutral-950 text-white" : "border-neutral-200 bg-white text-neutral-950")}>
             <div className={clsx("flex items-center justify-between border-b px-4 py-2.5 text-[11px] font-medium uppercase tracking-wider", isDarkPreview ? "border-neutral-800 bg-neutral-900 text-neutral-400" : "border-neutral-200 bg-neutral-50 text-neutral-500")}>
               <span>Live Preview ({selectedTemplateKey})</span>
-              <span className="font-mono lowercase opacity-75">{subdomain}.shopit.app</span>
+              <span className="font-mono lowercase opacity-75">{liveUrl.replace(/^https?:\/\//, "")}</span>
             </div>
             <div className="p-4">
               <div className={clsx("flex items-center justify-between border-b pb-3", isDarkPreview ? "border-neutral-800" : "border-neutral-100")}>
@@ -667,7 +667,7 @@ export function OnboardingWizard({
                 {policies.map((p) => (
                   <Link
                     key={p.slug}
-                    href={`/storefront/${subdomain}/policies/${p.slug}`}
+                    href={previewPath(storeId, `/policies/${p.slug}`)}
                     target="_blank"
                     className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-900 transition-colors hover:border-black"
                   >
@@ -850,7 +850,7 @@ export function OnboardingWizard({
                   Share on WhatsApp
                 </a>
                 <Link
-                  href={`/storefront/${subdomain}`}
+                  href={liveUrl}
                   target="_blank"
                   className="inline-flex items-center rounded-lg border border-neutral-300 bg-white px-4 py-2 text-xs font-bold text-neutral-900 hover:bg-neutral-50"
                 >

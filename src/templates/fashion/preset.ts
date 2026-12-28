@@ -27,8 +27,9 @@ export const FASHION_DEFAULT_THEME_DOCUMENT: StoreThemeDocument = {
       type: "announcement-bar",
       enabled: true,
       settings: {
-        text: "Complimentary shipping on prepaid orders above the store threshold",
-        href: "#catalogue",
+        // Empty until the merchant writes one; the store's own announcement is used when set.
+        text: "",
+        href: "",
       },
     },
     {
@@ -37,8 +38,8 @@ export const FASHION_DEFAULT_THEME_DOCUMENT: StoreThemeDocument = {
       enabled: true,
       settings: {
         eyebrow: "New Collection",
-        headline: "Clean silhouettes built for everyday wear.",
-        subtext: "Thoughtful cuts and breathable fabrics designed to move effortlessly from morning to evening.",
+        headline: "Welcome to our store.",
+        subtext: "",
         ctaLabel: "Shop catalogue",
         ctaHref: "#catalogue",
         imageUrl: "",
@@ -67,11 +68,12 @@ export const FASHION_DEFAULT_THEME_DOCUMENT: StoreThemeDocument = {
     {
       id: "fashion-editorial",
       type: "editorial-split",
-      enabled: true,
+      // Off until merchants can edit it: the text would describe every store's products alike.
+      enabled: false,
       settings: {
-        eyebrow: "Material & Craft",
-        heading: "Made in small batches with lasting comfort.",
-        body: "Explore versatile wardrobe staples tailored for everyday rotation, easy layering, and repeat wear.",
+        eyebrow: "About us",
+        heading: "Your story goes here.",
+        body: "Tell shoppers what makes your products special.",
         ctaLabel: "Browse all styles",
         ctaHref: "#catalogue",
         imageUrl: "",
@@ -83,11 +85,8 @@ export const FASHION_DEFAULT_THEME_DOCUMENT: StoreThemeDocument = {
       type: "feature-strip",
       enabled: true,
       settings: {
-        items: [
-          { title: "Fast dispatch", description: "Orders processed and shipped promptly from the store warehouse." },
-          { title: "Easy exchanges", description: "Simple size and fit support under the store return policy." },
-          { title: "Secure checkout", description: "Multiple trusted online payment options and Cash on Delivery." },
-        ],
+        // Empty means: show only what the store settings really offer (src/lib/store-promises.ts).
+        items: [],
       },
     },
   ],

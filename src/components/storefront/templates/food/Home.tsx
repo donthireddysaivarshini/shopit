@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { storefrontPath } from "@/lib/storefront-url";
 import { ProductGrid } from "@/components/storefront/discovery/product-grid";
 import { FilterBar } from "@/components/storefront/discovery/filter-bar";
 import type { TemplateHomeProps } from "@/lib/storefront-types";
@@ -35,7 +36,7 @@ export function FoodHome({
       {categories.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            href={`/storefront/${subdomainParam}`}
+            href={storefrontPath(subdomainParam)}
             className="rounded-full border border-neutral-300 bg-white px-4 py-1.5 text-xs font-semibold text-neutral-800 hover:border-black"
           >
             All Items

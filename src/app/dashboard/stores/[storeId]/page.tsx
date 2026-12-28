@@ -4,7 +4,8 @@ import { hasStorePermission, getRoleLabel } from "@/lib/rbac";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
 import { StatusBadge } from "@/components/dashboard/status-badge";
-import { getStorefrontUrl, getStorefrontDevFallbackUrl } from "@/lib/storefront-url";
+import { previewPath } from "@/lib/preview";
+import { getStorefrontUrl } from "@/lib/storefront-url";
 import { fadeUpIn, liftCard } from "@/lib/design-tokens";
 import clsx from "clsx";
 
@@ -44,13 +45,10 @@ export default async function StoreOverviewPage({ params }: { params: Promise<{ 
             >
               {getStorefrontUrl(store.subdomain)}
             </a>{" "}
-            <span className="text-neutral-400">
-              (or{" "}
-              <a href={getStorefrontDevFallbackUrl(store.subdomain)} target="_blank" rel="noreferrer" className="underline">
-                dev fallback link
-              </a>{" "}
-              if *.localhost doesn&apos;t resolve for you)
-            </span>
+            ·{" "}
+            <a href={previewPath(store.id)} target="_blank" rel="noreferrer" className="underline">
+              Preview
+            </a>
           </p>
         </div>
       </div>

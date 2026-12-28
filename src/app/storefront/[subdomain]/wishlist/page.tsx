@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { storefrontPath } from "@/lib/storefront-url";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
@@ -19,7 +20,7 @@ export default async function WishlistPage({ params }: { params: Promise<{ subdo
       {products.length === 0 ? (
         <div className="space-y-4">
           <p className="text-sm opacity-70">Nothing saved yet.</p>
-          <Link href={`/storefront/${subdomain}`} className="text-sm font-medium underline">
+          <Link href={storefrontPath(subdomain)} className="text-sm font-medium underline">
             Continue shopping
           </Link>
         </div>

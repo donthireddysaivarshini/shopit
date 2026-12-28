@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { storefrontPath } from "@/lib/storefront-url";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
@@ -19,7 +20,7 @@ export default async function StorefrontPolicyPage({
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-12">
-      <Link href={`/storefront/${subdomain}`} className="text-xs font-semibold text-neutral-500 hover:underline">
+      <Link href={storefrontPath(subdomain)} className="text-xs font-semibold text-neutral-500 hover:underline">
         ← Back to {store.name}
       </Link>
       <h1 className="mt-4 text-3xl font-extrabold text-neutral-900">{policy.title}</h1>

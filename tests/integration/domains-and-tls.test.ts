@@ -71,7 +71,11 @@ describe("Phase 9 Custom Domains, Caddy On-Demand TLS Ask & Host Resolution (Int
   it("normalizes hostnames, rejects IP literals/reserved platform subdomains, and detects registrars", () => {
     expect(normalizeCustomHostname("HTTPS://Shop.Brand.IN/path").hostname).toBe("shop.brand.in");
     expect(normalizeCustomHostname("192.168.1.10").error).toMatch(/IP/i);
-    expect(normalizeCustomHostname("demo.shopit.app").error).toMatch(/shopit\.app/i);
+    vi.stubEnv("NEXT_PUBLIC_ROOT_DOMAIN", "shopit.in");
+    vi.stubEnv("STORE_ROOT_DOMAIN", "shopitstores.in");
+    expect(normalizeCustomHostname("app.shopit.in").error).toMatch(/shopit\.in/i);
+    expect(normalizeCustomHostname("demo.shopitstores.in").error).toMatch(/shopitstores\.in/i);
+    vi.unstubAllEnvs();
 
     expect(detectRegistrarFromNs(["erin.ns.cloudflare.com"])).toBe("Cloudflare");
     expect(detectRegistrarFromNs(["ns11.domaincontrol.com"])).toBe("GoDaddy");

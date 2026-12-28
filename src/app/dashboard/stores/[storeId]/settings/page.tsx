@@ -1,7 +1,9 @@
 import { checkPagePermission } from "@/lib/dal";
+import { storefrontHostLabel } from "@/lib/storefront-url";
 import { hasStorePermission } from "@/lib/rbac";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
+import { getEdgeCname } from "@/lib/domains";
 import { StoreNameForm } from "@/components/dashboard/store-name-form";
 import { DomainForm, type DomainRow } from "@/components/dashboard/domain-form";
 import { StoreCustomFieldsForm } from "@/components/dashboard/store-custom-fields-form";
@@ -23,7 +25,7 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
       orderBy: { sortOrder: "asc" },
     }),
     prisma.domain.findMany({
-      where: { storeId },
+      where: { storeId, type: "CUSTOM" },
       orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
     }),
     prisma.taxSettings.findUnique({ where: { storeId } }),
@@ -51,14 +53,14 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">General</h2>
         <StoreNameForm storeId={storeId} name={store.name} />
         <p className="mt-4 text-sm text-neutral-500">
-          Subdomain: <span className="font-mono">{store.subdomain}.shopit.app</span>
+          Subdomain: <span className="font-mono">{storefrontHostLabel(store.subdomain)}</span>
         </p>
       </section>
 
       <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Custom domains &amp; SSL</h2>
         {canEditDomains ? (
-          <DomainForm storeId={storeId} domains={domainRows} />
+          <DomainForm storeId={storeId} domains={domainRows} edgeCname={getEdgeCname()} />
         ) : (
           <p className="text-sm text-neutral-600">
             {domainRows.length > 0

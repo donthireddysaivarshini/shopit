@@ -7,7 +7,6 @@ describe("Phase 1: Genuine HTTP 503 Retry-After and 404 status responses", () =>
       storeName: "Draft Brand",
       status: "DRAFT",
       maintenanceMode: false,
-      isStoreMember: false,
       subscriptionEntitled: true,
     });
     expect(draftPublic?.status).toBe(404);
@@ -17,21 +16,9 @@ describe("Phase 1: Genuine HTTP 503 Retry-After and 404 status responses", () =>
       storeName: "Suspended Brand",
       status: "SUSPENDED",
       maintenanceMode: false,
-      isStoreMember: true,
       subscriptionEntitled: true,
     });
     expect(suspended?.status).toBe(404);
-  });
-
-  it("allows store members to preview their own DRAFT store", () => {
-    const draftOwner = buildStorefrontStatusResponse({
-      storeName: "Draft Brand",
-      status: "DRAFT",
-      maintenanceMode: false,
-      isStoreMember: true,
-      subscriptionEntitled: true,
-    });
-    expect(draftOwner).toBeNull();
   });
 
   it("returns genuine HTTP 503 with Retry-After header for maintenance and paused stores", async () => {
@@ -40,19 +27,18 @@ describe("Phase 1: Genuine HTTP 503 Retry-After and 404 status responses", () =>
       status: "ACTIVE",
       maintenanceMode: true,
       maintenanceMessage: "Restocking summer edit.",
-      isStoreMember: false,
       subscriptionEntitled: true,
     });
     expect(maint?.status).toBe(503);
     expect(maint?.headers.get("Retry-After")).toBe("300");
     expect(maint?.headers.get("Cache-Control")).toBe("no-store");
     expect(await maint?.text()).toContain("Restocking summer edit.");
+    expect(maint?.headers.get("Content-Type")).toContain("text/html");
 
     const paused = buildStorefrontStatusResponse({
       storeName: "Atelier Verve",
       status: "ACTIVE",
       maintenanceMode: false,
-      isStoreMember: false,
       subscriptionEntitled: false,
     });
     expect(paused?.status).toBe(503);
@@ -65,9 +51,21 @@ describe("Phase 1: Genuine HTTP 503 Retry-After and 404 status responses", () =>
         storeName: "Live Brand",
         status: "ACTIVE",
         maintenanceMode: false,
-        isStoreMember: false,
         subscriptionEntitled: true,
       })
     ).toBeNull();
+  });
+
+  it("escapes merchant text in the page", async () => {
+    const res = buildStorefrontStatusResponse({
+      storeName: "<script>alert(1)</script>",
+      status: "ACTIVE",
+      maintenanceMode: true,
+      maintenanceMessage: "<img src=x onerror=alert(1)>",
+      subscriptionEntitled: true,
+    });
+    const html = await res!.text();
+    expect(html).not.toContain("<script>alert");
+    expect(html).not.toContain("<img");
   });
 });

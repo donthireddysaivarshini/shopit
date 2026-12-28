@@ -38,7 +38,12 @@ export function QuickAddProductCard({ product, subdomainParam }: ProductCardProp
             const formData = new FormData();
             formData.set("quantity", "1");
             startTransition(async () => {
-              await addToCartAction(storeIdFallback, subdomainParam, product.id, formData);
+              const result = await addToCartAction(storeIdFallback, subdomainParam, product.id, formData);
+              if (result.error) {
+                // Options must be chosen, or the item is gone: the product page explains which.
+                router.push(storefrontPath(subdomainParam, `/products/${product.slug}`));
+                return;
+              }
               setAdded(true);
               router.refresh();
             });

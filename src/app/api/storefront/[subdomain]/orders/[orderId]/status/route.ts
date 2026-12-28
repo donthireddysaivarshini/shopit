@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { canAccessOrder } from "@/lib/order-access";
 
 export async function GET(
   _request: Request,
@@ -16,6 +17,8 @@ export async function GET(
     where: { id: orderId, storeId: store.id },
     select: {
       id: true,
+      storeId: true,
+      customerId: true,
       orderNumber: true,
       status: true,
       updatedAt: true,
@@ -27,7 +30,7 @@ export async function GET(
     },
   });
 
-  if (!order) {
+  if (!order || !(await canAccessOrder(order))) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 

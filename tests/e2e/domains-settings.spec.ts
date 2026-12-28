@@ -25,7 +25,7 @@ test("Merchant links custom domain, sees DNS TXT & CNAME instructions, unverifie
 
   await expect(page.getByText(hostname, { exact: true })).toBeVisible({ timeout: 25_000 });
   await expect(page.getByText(`_shopit-verify.${hostname}`)).toBeVisible();
-  await expect(page.getByText(/shops\.shopit\.app/i).first()).toBeVisible();
+  await expect(page.getByText(/shops\.localhost/i).first()).toBeVisible();
 
   // Caddy On-Demand TLS endpoint rejects unverified domains with 404
   const tlsRes = await request.get(`/api/internal/domain-allowed?domain=${hostname}`);

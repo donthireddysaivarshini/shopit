@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { storefrontPath } from "@/lib/storefront-url";
 import { ProductGrid } from "@/components/storefront/discovery/product-grid";
 import { FilterBar } from "@/components/storefront/discovery/filter-bar";
 import { ProductImage } from "@/components/storefront/product-image";
@@ -46,7 +47,7 @@ export function MinimalHome({
 
         {spotlight && (
           <Link
-            href={`/storefront/${subdomainParam}/products/${spotlight.slug}`}
+            href={storefrontPath(subdomainParam, `/products/${spotlight.slug}`)}
             className="group block overflow-hidden rounded-xl border border-neutral-200 bg-white p-3 transition-colors hover:border-black md:col-span-5"
           >
             <div className="overflow-hidden rounded-lg bg-neutral-50">

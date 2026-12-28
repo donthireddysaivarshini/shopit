@@ -1,3 +1,4 @@
+import { getSupportEmail } from "@/lib/hosts";
 import { MarketingFooter, MarketingHeader } from "@/components/marketing/marketing-chrome";
 
 export default function ContactPage() {
@@ -13,7 +14,7 @@ export default function ContactPage() {
         <div className="grid gap-4 rounded-2xl border border-neutral-200 bg-neutral-50 p-6 text-sm sm:grid-cols-2">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400">Merchant Support</p>
-            <p className="mt-1 font-semibold text-neutral-900">support@shopit.app</p>
+            <p className="mt-1 font-semibold text-neutral-900">{getSupportEmail()}</p>
           </div>
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400">Operating Hours</p>

@@ -1,92 +1,88 @@
 import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
+import type { NextFetchEvent, NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
-import { classifyHost, isStoreHost, type HostClass } from "@/lib/hosts";
+import { classifyHost, isStoreHost } from "@/lib/hosts";
+import { decideRoute } from "@/lib/routing";
 import { buildSecurityHeadersForHost } from "@/lib/security-headers";
+import { checkStorefrontGate } from "@/lib/storefront-gate";
+import { getAppOrigin, getMarketingOrigin, originFromHost } from "@/lib/storefront-url";
 
-function withSecurityHeaders(response: NextResponse, hostClass: HostClass): NextResponse {
-  for (const header of buildSecurityHeadersForHost(hostClass)) {
-    response.headers.set(header.key, header.value);
-  }
-  return response;
-}
-
-// Platform-only routes that must never render on a merchant store host (ADR-002).
-const PLATFORM_ONLY_PREFIXES = [
-  "/dashboard",
-  "/admin",
-  "/pricing",
-  "/signup",
-  "/forgot-password",
-  "/reset-password",
-];
-
-// SEO/feed endpoints that rewrite to the storefront API namespace on store hosts.
-const STOREFRONT_API_SEO_PATHS = new Set(["/sitemap.xml", "/robots.txt", "/feed.xml"]);
-
-// Already-prefixed internal paths that must never be double-prefixed.
-const PASSTHROUGH_PREFIXES = ["/storefront/", "/dev/"];
-
-function resolveStoreParam(host: string, devStoreParam: string | null): string | null {
-  if (devStoreParam) return devStoreParam.trim().toLowerCase();
-
-  const hostClass = classifyHost(host);
-  if (hostClass.kind === "store_subdomain") {
-    return hostClass.subdomain;
-  }
-  if (hostClass.kind === "custom_domain") {
-    return `__customdomain__${hostClass.hostname}`;
-  }
-  return null;
-}
-
-export default auth((req: NextRequest & { auth?: unknown }) => {
-  const url = req.nextUrl;
+/**
+ * Host routing. The rules live in decideRoute(); this file only carries them out.
+ * Signed-in here means "has a session cookie": the real authorisation happens in the
+ * dashboard pages, the server actions and getStoreByParam (preview).
+ */
+async function handle(req: NextRequest, signedIn: boolean): Promise<Response> {
+  const { pathname, search } = req.nextUrl;
   const host = req.headers.get("host") || "";
-  const hostClass = classifyHost(host);
-  const devStoreParam = process.env.NODE_ENV !== "production" ? url.searchParams.get("store") : null;
-  const storeParam = resolveStoreParam(host, devStoreParam);
+  const decision = decideRoute({ host, pathname, signedIn });
 
-  if (storeParam && (isStoreHost(hostClass) || Boolean(devStoreParam))) {
-    if (PLATFORM_ONLY_PREFIXES.some((prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))) {
-      return withSecurityHeaders(new NextResponse("Not Found", { status: 404 }), hostClass);
+  const respond = <T extends Response>(response: T): T => {
+    const framable = pathname === "/preview" || pathname.startsWith("/preview/");
+    for (const header of buildSecurityHeadersForHost(classifyHost(host), process.env.NODE_ENV, framable)) {
+      response.headers.set(header.key, header.value);
+    }
+    return response;
+  };
+
+  switch (decision.kind) {
+    case "not_found":
+      return respond(new NextResponse("Not Found", { status: 404 }));
+
+    case "redirect": {
+      const origin =
+        decision.to === "app"
+          ? getAppOrigin()
+          : decision.to === "marketing"
+            ? getMarketingOrigin()
+            : originFromHost(host); // req.nextUrl shows the address behind the reverse proxy
+      const target = new URL(decision.path, origin);
+      if (decision.path === "/login" && pathname !== "/login") {
+        target.searchParams.set("callbackUrl", pathname + search);
+      } else {
+        target.search = search;
+      }
+      return respond(NextResponse.redirect(target, decision.status));
     }
 
-    if (STOREFRONT_API_SEO_PATHS.has(url.pathname)) {
-      const apiUrl = new URL(`/api/storefront/${storeParam}${url.pathname}${url.search}`, req.url);
-      return withSecurityHeaders(NextResponse.rewrite(apiUrl), hostClass);
+    case "rewrite": {
+      if (decision.store) {
+        const closed = await checkStorefrontGate(decision.store);
+        if (closed) return respond(closed);
+      }
+      const target = req.nextUrl.clone();
+      target.pathname = decision.path;
+      return respond(NextResponse.rewrite(target));
     }
 
-    const isPassthrough = PASSTHROUGH_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
-    if (!isPassthrough) {
-      const rewriteUrl = new URL(`/storefront/${storeParam}${url.pathname}${url.search}`, req.url);
-      return withSecurityHeaders(NextResponse.rewrite(rewriteUrl), hostClass);
-    }
-
-    return withSecurityHeaders(NextResponse.next(), hostClass);
+    default:
+      return respond(NextResponse.next());
   }
+}
 
-  // Origin separation (ADR-002): block direct /storefront/* browsing on platform hosts in production.
-  if (process.env.NODE_ENV === "production" && url.pathname.startsWith("/storefront/")) {
-    return withSecurityHeaders(new NextResponse("Not Found", { status: 404 }), hostClass);
-  }
-
-  // Optimistic auth gate: JWT cookie presence only, no DB call. The real
-  // authorization check happens in the dashboard layout / server actions.
-  if (url.pathname.startsWith("/dashboard") && !req.auth) {
-    const loginUrl = new URL("/login", req.url);
-    loginUrl.searchParams.set("callbackUrl", url.pathname);
-    return withSecurityHeaders(NextResponse.redirect(loginUrl), hostClass);
-  }
-
-  return withSecurityHeaders(NextResponse.next(), hostClass);
-});
+/**
+ * Auth.js hands its callback a request whose address is replaced by NEXTAUTH_URL. Rewriting from
+ * that copy would send every store page to the dashboard host, so handle() always gets the
+ * original request, and store hosts skip Auth.js: merchants have no session there.
+ */
+export default function proxy(req: NextRequest, event: NextFetchEvent) {
+  if (isStoreHost(classifyHost(req.headers.get("host")))) return handle(req, false);
+  const run = auth((authReq) => handle(req, Boolean(authReq.auth))) as unknown as (
+    req: NextRequest,
+    event: NextFetchEvent
+  ) => Promise<Response>;
+  return run(req, event);
+}
 
 export const config = {
   matcher: [
     "/sitemap.xml",
     "/robots.txt",
     "/feed.xml",
+    "/order/:path*",
+    "/api/orders/:path*",
+    "/storefront/:path*",
+    "/api/storefront/:path*",
     "/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)",
   ],
 };

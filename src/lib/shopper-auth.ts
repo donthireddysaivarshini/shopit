@@ -17,15 +17,16 @@ export function getShopperCookieName(storeId: string): string {
   return `${COOKIE_PREFIX}${storeId}`;
 }
 
-function getSigningKey(): Buffer {
+/** One secret, a separate key per purpose, so a token for one purpose never works for another. */
+export function deriveShopperKey(purpose: string): Buffer {
   const baseSecret = process.env.SHOPPER_AUTH_SECRET || process.env.NEXTAUTH_SECRET;
   if (!baseSecret) {
     if (process.env.NODE_ENV === "production") {
       throw new Error("NEXTAUTH_SECRET or SHOPPER_AUTH_SECRET must be set in production.");
     }
-    return createHmac("sha256", DEV_FALLBACK_SECRET).update("shopit-shopper-session-v1").digest();
+    return createHmac("sha256", DEV_FALLBACK_SECRET).update(purpose).digest();
   }
-  return createHmac("sha256", baseSecret).update("shopit-shopper-session-v1").digest();
+  return createHmac("sha256", baseSecret).update(purpose).digest();
 }
 
 export function createShopperToken(
@@ -39,7 +40,7 @@ export function createShopperToken(
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
   };
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const signature = createHmac("sha256", getSigningKey()).update(encoded).digest("base64url");
+  const signature = createHmac("sha256", deriveShopperKey("shopit-shopper-session-v1")).update(encoded).digest("base64url");
   return `${encoded}.${signature}`;
 }
 
@@ -57,7 +58,7 @@ export function verifyShopperToken(
   const [encoded, signature] = parts;
   if (!encoded || !signature) return null;
 
-  const expectedSig = createHmac("sha256", getSigningKey()).update(encoded).digest("base64url");
+  const expectedSig = createHmac("sha256", deriveShopperKey("shopit-shopper-session-v1")).update(encoded).digest("base64url");
   const sigBuf = Buffer.from(signature, "utf8");
   const expectedBuf = Buffer.from(expectedSig, "utf8");
   if (sigBuf.length !== expectedBuf.length || !timingSafeEqual(sigBuf, expectedBuf)) {
@@ -119,18 +120,4 @@ export async function getAuthenticatedShopper(storeId: string) {
     where: { id: session.sub, storeId },
   });
   return customer;
-}
-
-export function signOrderAccessToken(orderId: string, storeId: string): string {
-  return createHmac("sha256", getSigningKey())
-    .update(`order-access:${storeId}:${orderId}`)
-    .digest("base64url");
-}
-
-export function verifyOrderAccessToken(orderId: string, storeId: string, token: string | null | undefined): boolean {
-  if (!token) return false;
-  const expected = signOrderAccessToken(orderId, storeId);
-  const a = Buffer.from(token);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
 }

@@ -14,6 +14,11 @@ import { computeCheckoutTotals, evaluateCodEligibility } from "@/lib/payments/co
 import { buildPaymentAdapter, getDecryptedPaymentIntegration } from "@/lib/payments/integrations";
 import { evaluateDiscountRule } from "@/lib/discounts/evaluator";
 import type { PaymentProviderKey } from "@/lib/payments/types";
+import { resolveSellableLine } from "@/lib/catalog/sellable";
+import { grantOrderAccess } from "@/lib/order-access";
+import { isPreviewParam } from "@/lib/preview";
+import { storeStatusResponse } from "@/lib/storefront-gate";
+import { storefrontPath } from "@/lib/storefront-url";
 
 export type CheckoutState = { error: string | null };
 
@@ -31,14 +36,12 @@ export async function checkoutAction(
 ): Promise<CheckoutState> {
   const store = await prisma.store.findUnique({
     where: { id: storeId },
-    select: {
-      id: true,
-      status: true,
-      freeShippingThresholdInPaise: true,
-      flatShippingInPaise: true,
-    },
+    include: { subscription: true },
   });
-  if (!store || store.status !== "ACTIVE") {
+  if (isPreviewParam(subdomainParam)) {
+    return { error: "This is a preview. Open your live store to place an order." };
+  }
+  if (!store || storeStatusResponse(store)) {
     return { error: "This store is not currently accepting orders." };
   }
 
@@ -84,21 +87,34 @@ export async function checkoutAction(
   }
 
   const products = await prisma.product.findMany({
-    where: { id: { in: cartItems.map((item) => item.productId) }, storeId, isActive: true, deletedAt: null },
+    where: { id: { in: cartItems.map((item) => item.productId) }, storeId },
     include: { variants: true },
   });
+
+  // Never drop a line silently: the shopper must see the changed bag before paying (SF-CHK-02).
+  for (const item of cartItems) {
+    const line = resolveSellableLine(products.find((p) => p.id === item.productId), item.variantId);
+    if (!line.ok) {
+      return {
+        error:
+          line.issue === "CHOOSE_OPTIONS"
+            ? "Please choose an option for every item in your bag before you pay."
+            : "An item in your bag is no longer available. Please review your bag.",
+      };
+    }
+  }
 
   const lines = cartItems
     .map((item) => {
       const product = products.find((p) => p.id === item.productId);
-      if (!product) return null;
-      const variant = item.variantId ? product.variants.find((v) => v.id === item.variantId) : undefined;
-      if (item.variantId && !variant) return null;
+      const line = resolveSellableLine(product, item.variantId);
+      if (!product || !line.ok) return null;
+      const { variant, unitPriceInPaise } = line;
       const bypassCap = !product.trackInventory || product.continueSellingOutOfStock;
       const availableInventory = variant ? variant.inventory : product.inventory;
       const quantity = bypassCap ? item.quantity : Math.min(item.quantity, availableInventory);
       if (quantity <= 0) return null;
-      return { product, variant, quantity };
+      return { product, variant, unitPriceInPaise, quantity };
     })
     .filter((line): line is NonNullable<typeof line> => line !== null);
 
@@ -106,11 +122,7 @@ export async function checkoutAction(
     return { error: "The items in your cart are no longer available." };
   }
 
-  const subtotalInPaise = lines.reduce((sum, line) => {
-    const unit =
-      line.variant?.priceInPaise ?? line.product.priceInPaise + (line.variant?.priceAdjustmentInPaise ?? 0);
-    return sum + unit * line.quantity;
-  }, 0);
+  const subtotalInPaise = lines.reduce((sum, line) => sum + line.unitPriceInPaise * line.quantity, 0);
 
   let discountCode: string | null = null;
   let discountInPaise = 0;
@@ -243,8 +255,7 @@ export async function checkoutAction(
                 ? line.variant.title || `${line.variant.optionName}: ${line.variant.optionValue}`
                 : null,
               productNameSnapshot: line.product.name,
-              priceInPaiseSnapshot:
-                line.variant?.priceInPaise ?? line.product.priceInPaise + (line.variant?.priceAdjustmentInPaise ?? 0),
+              priceInPaiseSnapshot: line.unitPriceInPaise,
               quantity: line.quantity,
             })),
           },
@@ -299,8 +310,10 @@ export async function checkoutAction(
     throw err;
   }
 
+  await grantOrderAccess(storeId, orderId);
+
   const origin = await getOrigin();
-  const confirmationUrl = `${origin}/storefront/${subdomainParam}/order/${orderId}/confirmation`;
+  const confirmationUrl = `${origin}${storefrontPath(subdomainParam, `/order/${orderId}/confirmation`)}`;
 
   if (isZeroTotal || isCod) {
     await clearCart(storeId);

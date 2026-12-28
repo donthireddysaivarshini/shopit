@@ -13,10 +13,13 @@ export type SecurityHeaderEntry = {
  */
 export function buildSecurityHeadersForHost(
   hostClass: HostClass,
-  nodeEnv = process.env.NODE_ENV
+  nodeEnv = process.env.NODE_ENV,
+  /** The merchant preview is shown in a frame inside the dashboard, on the same host. */
+  allowSameOriginFraming = false
 ): SecurityHeaderEntry[] {
   const isStrictPlatformHost =
-    hostClass.kind === "admin" || hostClass.kind === "auth" || hostClass.kind === "app";
+    !allowSameOriginFraming &&
+    (hostClass.kind === "admin" || hostClass.kind === "auth" || hostClass.kind === "app");
   const frameOption = isStrictPlatformHost ? "DENY" : "SAMEORIGIN";
   const frameAncestors = isStrictPlatformHost ? "'none'" : "'self'";
 

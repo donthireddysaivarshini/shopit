@@ -1,12 +1,10 @@
 import { headers } from "next/headers";
+import { originFromHost } from "@/lib/storefront-url";
 
 export async function getOrigin(): Promise<string> {
   const headerList = await headers();
   const host = headerList.get("host") ?? "localhost:3000";
-  const hostname = host.split(":")[0];
-  const isLocal = hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".localhost");
-  const protocol = isLocal ? "http" : "https";
-  return `${protocol}://${host}`;
+  return originFromHost(host);
 }
 
 /**

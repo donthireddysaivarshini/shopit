@@ -20,10 +20,13 @@ export function LoginForm({
   resetSuccess = false,
   googleEnabled = false,
   smsOtpEnabled = false,
+  callbackUrl = "/dashboard",
 }: {
   resetSuccess?: boolean;
   googleEnabled?: boolean;
   smsOtpEnabled?: boolean;
+  /** Page asked for before login; checked again on the server. */
+  callbackUrl?: string;
 }) {
   const [mode, setMode] = useState<"password" | "otp">("password");
   const [state, formAction, pending] = useActionState(loginAction, initialState);
@@ -64,6 +67,7 @@ export function LoginForm({
 
       {!smsOtpEnabled || mode === "password" ? (
         <form action={formAction} className="space-y-4">
+          <input type="hidden" name="callbackUrl" value={callbackUrl} />
           <div>
             <Label htmlFor="email">Email</Label>
             <Input id="email" name="email" type="email" required autoComplete="email" />
@@ -106,6 +110,7 @@ export function LoginForm({
           {otpSendState.sentTo && (
             <form action={otpLoginAction} className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
               <input type="hidden" name="phone" value={otpSendState.sentTo} />
+              <input type="hidden" name="callbackUrl" value={callbackUrl} />
               <p className="text-xs text-neutral-600">
                 OTP sent to <span className="font-mono font-semibold">{otpSendState.sentTo}</span>.
               </p>
@@ -135,6 +140,7 @@ export function LoginForm({
             <span className="h-px w-full bg-neutral-200" />
           </div>
           <form action={googleLoginAction}>
+            <input type="hidden" name="callbackUrl" value={callbackUrl} />
             <Button type="submit" variant="secondary" className="w-full">
               Continue with Google
             </Button>

@@ -1,42 +1,54 @@
-import { getPlatformRootDomain, getStoreRootDomain } from "@/lib/hosts";
+import { getStoreRootDomain, isLocalHostname, rootDomainWithPort, storeRootDomainWithPort } from "@/lib/hosts";
+import { isPreviewParam, previewPath, previewStoreId } from "@/lib/preview";
 
+function protocolFor(domain: string): "http" | "https" {
+  return isLocalHostname(domain.split(":")[0]) ? "http" : "https";
+}
+
+/** Public address of a store. Server only: the store domain is not known to browser code. */
 export function getStorefrontUrl(subdomain: string, primaryCustomHostname?: string | null): string {
   if (primaryCustomHostname) {
     return `https://${primaryCustomHostname.toLowerCase()}`;
   }
-  const storeRoot = process.env.STORE_ROOT_DOMAIN || process.env.NEXT_PUBLIC_ROOT_DOMAIN || "localhost:3000";
-  const hostname = getStoreRootDomain();
-  const isLocal = hostname === "localhost" || hostname === "127.0.0.1";
-  const protocol = isLocal ? "http" : "https";
-  return `${protocol}://${subdomain}.${storeRoot}`;
+  return `${protocolFor(getStoreRootDomain())}://${subdomain}.${storeRootDomainWithPort()}`;
 }
 
-export function getStorefrontDevFallbackUrl(subdomain: string): string {
-  const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN || "localhost:3000";
-  const hostname = getPlatformRootDomain();
-  const isLocal = hostname === "localhost" || hostname === "127.0.0.1";
-  const protocol = isLocal ? "http" : "https";
-  return `${protocol}://${rootDomain}?store=${subdomain}`;
+/** Public origin of the host the visitor used. */
+export function originFromHost(host: string): string {
+  return `${protocolFor(host)}://${host}`;
 }
 
-export function shouldUseInternalStorefrontPrefix(nodeEnv = process.env.NODE_ENV): boolean {
-  return nodeEnv !== "production";
+/** Store address for display, for example "demo.shopit.in". */
+export function storefrontHostLabel(subdomain: string): string {
+  return `${subdomain}.${storeRootDomainWithPort()}`;
+}
+
+/** Dashboard and login. Locally everything runs on one host. */
+export function getAppOrigin(): string {
+  const root = rootDomainWithPort();
+  return protocolFor(root) === "http" ? `http://${root}` : `https://app.${root}`;
+}
+
+export function getMarketingOrigin(): string {
+  const root = rootDomainWithPort();
+  return `${protocolFor(root)}://${root}`;
 }
 
 /**
- * Single link helper for storefront navigation.
- * Returns clean root-relative paths on production store hosts,
- * or /storefront/<slug>/... for local dev/preview fallback routes.
+ * Single link helper for storefront navigation. Links are always clean ("/cart"), because a
+ * store is only ever served on its own host. Inside the merchant preview they stay in the preview.
  */
-export function storefrontPath(
-  subdomainParam: string,
-  path = "/",
-  useInternalPrefix = shouldUseInternalStorefrontPrefix()
-): string {
+export function storefrontPath(subdomainParam: string, path = "/"): string {
   const clean = path.startsWith("/") ? path : `/${path}`;
-  if (!useInternalPrefix) {
-    return clean;
-  }
-  if (clean === "/") return `/storefront/${subdomainParam}`;
-  return `/storefront/${subdomainParam}${clean}`;
+  return isPreviewParam(subdomainParam) ? previewPath(previewStoreId(subdomainParam), clean) : clean;
+}
+
+/** Link typed in by a merchant: outside addresses stay, inside ones go through storefrontPath. */
+export function merchantHref(subdomainParam: string, raw: string): string {
+  const value = raw.trim();
+  if (/^https?:\/\//i.test(value)) return value;
+  if (value.startsWith("//") || !value.startsWith("/")) return storefrontPath(subdomainParam);
+  // Links saved before clean addresses existed: /storefront/<store>/pages/about → /pages/about
+  const legacy = value.match(/^\/storefront\/[^/]+(\/.*)?$/);
+  return storefrontPath(subdomainParam, legacy ? legacy[1] || "/" : value);
 }

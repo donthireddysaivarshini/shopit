@@ -35,13 +35,15 @@ describe("Phase 1: Host classification, normalization & clean URLs", () => {
   });
 
   it("builds clean root-relative storefront paths and reserves platform subdomains", () => {
-    expect(storefrontPath("demo", "/products/kurta", false)).toBe("/products/kurta");
-    expect(storefrontPath("demo", "/", false)).toBe("/");
-    expect(storefrontPath("demo", "/products/kurta", true)).toBe("/storefront/demo/products/kurta");
+    expect(storefrontPath("demo", "/products/kurta")).toBe("/products/kurta");
+    expect(storefrontPath("demo", "/")).toBe("/");
+    expect(storefrontPath("__preview__s1", "/products/kurta")).toBe("/preview/s1/products/kurta");
 
     expect(isReservedSubdomain("auth")).toBe(true);
     expect(isReservedSubdomain("billing")).toBe(true);
     expect(isReservedSubdomain("status")).toBe(true);
+    expect(isReservedSubdomain("shops")).toBe(true);
+    expect(isReservedSubdomain("preview")).toBe(true);
     expect(isReservedSubdomain("mybrand")).toBe(false);
   });
 });

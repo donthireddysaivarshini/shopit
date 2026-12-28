@@ -2,10 +2,12 @@ import { notFound, permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { storefrontPath } from "@/lib/storefront-url";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { getRelatedProducts } from "@/lib/related-products";
 import { getWishlist } from "@/lib/wishlist";
 import { safeJsonLd } from "@/lib/seo";
+import { isProductInStock, SELLABLE_VARIANTS } from "@/lib/catalog/sellable";
 
 export async function generateMetadata({
   params,
@@ -38,7 +40,7 @@ export default async function StorefrontProductPage({
   const product = await prisma.product.findUnique({
     where: { storeId_slug: { storeId: store.id, slug } },
     include: {
-      variants: { orderBy: { sortOrder: "asc" } },
+      variants: SELLABLE_VARIANTS,
       reviews: { where: { isApproved: true }, orderBy: { createdAt: "desc" } },
       faqs: { orderBy: { sortOrder: "asc" } },
       sizeChart: true,
@@ -52,7 +54,7 @@ export default async function StorefrontProductPage({
       },
     });
     if (redirectRow) {
-      permanentRedirect(`/storefront/${subdomain}/products/${redirectRow.newSlug}`);
+      permanentRedirect(storefrontPath(subdomain, `/products/${redirectRow.newSlug}`));
     }
     notFound();
   }
@@ -84,10 +86,9 @@ export default async function StorefrontProductPage({
               "@type": "Offer",
               priceCurrency: "INR",
               price: (product.priceInPaise / 100).toFixed(2),
-              availability:
-                !product.trackInventory || product.inventory > 0
-                  ? "https://schema.org/InStock"
-                  : "https://schema.org/OutOfStock",
+              availability: isProductInStock(product)
+                ? "https://schema.org/InStock"
+                : "https://schema.org/OutOfStock",
             },
           }),
         }}

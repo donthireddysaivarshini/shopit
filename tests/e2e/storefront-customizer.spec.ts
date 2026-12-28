@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { storeUrl } from "./helpers";
 
 test("Merchant customizes announcement, publishes CMS page & shopper sees announcement bar and submits contact form (E2E-04)", async ({
   page,
@@ -21,7 +22,7 @@ test("Merchant customizes announcement, publishes CMS page & shopper sees announ
   await expect(page.locator('iframe[title="Live storefront preview"]')).toBeVisible({ timeout: 20_000 });
 
   // Shopper can submit inquiry via storefront /contact
-  await page.goto("/storefront/demo/contact");
+  await page.goto(storeUrl("demo", "/contact"));
   await expect(page.getByRole("heading", { name: /Contact Demo Coffee Co./i })).toBeVisible({ timeout: 25_000 });
   await page.fill("#contact-name", "E2E Shopper");
   await page.fill("#contact-email", "shopper_p8@example.com");

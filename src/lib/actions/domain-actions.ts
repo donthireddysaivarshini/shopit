@@ -44,10 +44,13 @@ export async function setCustomDomainAction(storeId: string, _prevState: FormSta
   }
 
   const token = `shopit-verify-${randomBytes(12).toString("hex")}`;
-  const hasAnyDomain = (await prisma.domain.count({ where: { storeId } })) > 0;
-  const isPrimary = !hasAnyDomain;
+  // The store's own subdomain row does not count: the first custom domain becomes the primary one.
+  const isPrimary = (await prisma.domain.count({ where: { storeId, type: "CUSTOM" } })) === 0;
 
   await prisma.$transaction(async (tx) => {
+    if (isPrimary) {
+      await tx.domain.updateMany({ where: { storeId }, data: { isPrimary: false } });
+    }
     await tx.domain.upsert({
       where: { hostname },
       create: {
@@ -89,7 +92,7 @@ export async function setCustomDomainAction(storeId: string, _prevState: FormSta
 
 export async function verifyDomainByIdAction(storeId: string, domainId: string): Promise<void> {
   const { user, store } = await requireStorePermission(storeId, "DOMAINS_WRITE");
-  const domainRecord = await prisma.domain.findUnique({ where: { id: domainId, storeId } });
+  const domainRecord = await prisma.domain.findUnique({ where: { id: domainId, storeId, type: "CUSTOM" } });
   if (!domainRecord) return;
 
   const diagnostics = await inspectCustomDomainDns(domainRecord.hostname, domainRecord.verificationToken);
@@ -135,7 +138,7 @@ export async function verifyDomainByIdAction(storeId: string, domainId: string):
 
 export async function setPrimaryDomainAction(storeId: string, domainId: string): Promise<void> {
   const { user } = await requireStorePermission(storeId, "DOMAINS_WRITE");
-  const target = await prisma.domain.findUnique({ where: { id: domainId, storeId } });
+  const target = await prisma.domain.findUnique({ where: { id: domainId, storeId, type: "CUSTOM" } });
   if (!target || target.status !== "VERIFIED") return;
 
   await prisma.$transaction(async (tx) => {
@@ -165,13 +168,16 @@ export async function setPrimaryDomainAction(storeId: string, domainId: string):
 
 export async function removeDomainByIdAction(storeId: string, domainId: string): Promise<void> {
   const { user, store } = await requireStorePermission(storeId, "DOMAINS_WRITE");
-  const target = await prisma.domain.findUnique({ where: { id: domainId, storeId } });
+  const target = await prisma.domain.findUnique({ where: { id: domainId, storeId, type: "CUSTOM" } });
   if (!target) return;
 
   await prisma.$transaction(async (tx) => {
     await tx.domain.delete({ where: { id: domainId } });
     if (target.isPrimary || store.customDomain === target.hostname) {
-      const fallback = await tx.domain.findFirst({ where: { storeId }, orderBy: { createdAt: "asc" } });
+      const fallback = await tx.domain.findFirst({
+        where: { storeId, type: "CUSTOM" },
+        orderBy: { createdAt: "asc" },
+      });
       await tx.store.update({
         where: { id: storeId },
         data: fallback
@@ -182,9 +188,11 @@ export async function removeDomainByIdAction(storeId: string, domainId: string):
             }
           : { customDomain: null, domainStatus: "NONE", domainVerificationToken: null },
       });
-      if (fallback) {
-        await tx.domain.update({ where: { id: fallback.id }, data: { isPrimary: true } });
-      }
+      // Without another custom domain, the store's own subdomain is the primary address again.
+      await tx.domain.updateMany({
+        where: fallback ? { id: fallback.id } : { storeId, type: "SUBDOMAIN" },
+        data: { isPrimary: true },
+      });
     }
   });
 
@@ -204,14 +212,20 @@ export async function removeDomainByIdAction(storeId: string, domainId: string):
 
 /** Backward-compatible single-domain actions */
 export async function verifyDomainAction(storeId: string): Promise<void> {
-  const primary = await prisma.domain.findFirst({ where: { storeId }, orderBy: { isPrimary: "desc" } });
+  const primary = await prisma.domain.findFirst({
+    where: { storeId, type: "CUSTOM" },
+    orderBy: { isPrimary: "desc" },
+  });
   if (primary) {
     await verifyDomainByIdAction(storeId, primary.id);
   }
 }
 
 export async function removeCustomDomainAction(storeId: string): Promise<void> {
-  const primary = await prisma.domain.findFirst({ where: { storeId }, orderBy: { isPrimary: "desc" } });
+  const primary = await prisma.domain.findFirst({
+    where: { storeId, type: "CUSTOM" },
+    orderBy: { isPrimary: "desc" },
+  });
   if (primary) {
     await removeDomainByIdAction(storeId, primary.id);
     return;

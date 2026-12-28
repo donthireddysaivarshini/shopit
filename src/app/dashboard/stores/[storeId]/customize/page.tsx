@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { parseStoreTheme } from "@/lib/theme";
 import { CustomizerStudio } from "@/components/dashboard/customizer-studio";
-import { getStorefrontUrl } from "@/lib/storefront-url";
+import { getStorefrontUrl, storefrontHostLabel } from "@/lib/storefront-url";
 
 export default async function CustomizeStorePage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
@@ -25,17 +25,16 @@ export default async function CustomizeStorePage({ params }: { params: Promise<{
       <div>
         <h1 className="text-3xl font-extrabold text-neutral-900">Storefront Customiser</h1>
         <p className="mt-1 text-sm text-neutral-500">
-          Preview drafts side-by-side at{" "}
+          The preview shows your unpublished changes. Shoppers see them at{" "}
           <a href={getStorefrontUrl(store.subdomain)} target="_blank" rel="noreferrer" className="underline">
-            {store.subdomain}.shopit.app
+            {storefrontHostLabel(store.subdomain)}
           </a>{" "}
-          before publishing live.
+          only after you publish.
         </p>
       </div>
 
       <CustomizerStudio
         storeId={storeId}
-        subdomain={store.subdomain}
         initialTheme={activeDraftTheme}
         templateId={store.draftTemplateId ?? store.templateId}
         productCardStyle={store.productCardStyle}

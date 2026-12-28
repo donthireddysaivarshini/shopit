@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { storeUrl } from "./helpers";
 
 test.describe("Phase 19 UX, Keyboard Command Palette & Accessibility Smoke", () => {
   test("marketing, storefront, and dashboard Ctrl+K command palette work with zero console errors", async ({ page }) => {
@@ -11,7 +12,7 @@ test.describe("Phase 19 UX, Keyboard Command Palette & Accessibility Smoke", () 
     await page.goto("/");
     await expect(page.locator("h1").first()).toBeVisible({ timeout: 15000 });
 
-    await page.goto("/storefront/demo");
+    await page.goto(storeUrl("demo"));
     await expect(page.getByRole("link", { name: "Demo Coffee Co." }).first()).toBeVisible({ timeout: 15000 });
 
     await page.goto("/login");

@@ -127,7 +127,7 @@ async function main() {
         features: [
           "Up to 50 products",
           "1 owner seat",
-          "Free *.shopit.app subdomain",
+          "Free store subdomain",
           "30-day analytics",
           "Razorpay & PhonePe checkout",
         ],
@@ -149,7 +149,7 @@ async function main() {
         features: [
           "Up to 50 products",
           "1 owner seat",
-          "Free *.shopit.app subdomain",
+          "Free store subdomain",
           "30-day analytics",
           "Razorpay & PhonePe checkout",
         ],
@@ -173,8 +173,7 @@ async function main() {
           "Up to 500 products",
           "Up to 5 team members",
           "Custom domain + SSL",
-          "WhatsApp order alerts",
-          "365-day analytics",
+                    "365-day analytics",
         ],
         entitlements: {
           maxProducts: 500,
@@ -195,8 +194,7 @@ async function main() {
           "Up to 500 products",
           "Up to 5 team members",
           "Custom domain + SSL",
-          "WhatsApp order alerts",
-          "365-day analytics",
+                    "365-day analytics",
         ],
         entitlements: {
           maxProducts: 500,
@@ -291,6 +289,22 @@ async function main() {
         heroSubtext: "Ethically sourced beans, delivered fresh across India.",
       },
       customFields: { founded_year: 2021 },
+    },
+  });
+
+  const storeRoot = (process.env.STORE_ROOT_DOMAIN || process.env.NEXT_PUBLIC_ROOT_DOMAIN || "localhost").split(":")[0];
+  const demoHostname = `demo.${storeRoot}`;
+  await prisma.domain.upsert({
+    where: { hostname: demoHostname },
+    update: {},
+    create: {
+      storeId: demoStore.id,
+      hostname: demoHostname,
+      type: "SUBDOMAIN",
+      isPrimary: true,
+      status: "VERIFIED",
+      verificationToken: "platform-managed",
+      sslStatus: "ACTIVE",
     },
   });
 
@@ -495,7 +509,7 @@ async function main() {
 
   console.log("Seed complete.");
   console.log(`  Demo login: demo@shopit.app (password from SEED_DEMO_PASSWORD env or dev default)`);
-  console.log(`  Demo store: http://demo.localhost:3000 (or http://localhost:3000?store=demo)`);
+  console.log(`  Demo store: http://demo.localhost:3000`);
   console.log(`  Plans: ${starterPlan.name}, ${growthPlan.name}, ${proPlan.name}`);
 }
 

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { storefrontPath } from "@/lib/storefront-url";
 import { ProductGrid } from "@/components/storefront/discovery/product-grid";
 import { FilterBar } from "@/components/storefront/discovery/filter-bar";
 import type { TemplateHomeProps } from "@/lib/storefront-types";
@@ -13,6 +14,7 @@ export function ClassicHome({
   customFieldDefs,
   searchParams,
   ratings,
+  promises = [],
 }: TemplateHomeProps) {
   const theme = parseStoreTheme(store.theme);
 
@@ -26,9 +28,11 @@ export function ClassicHome({
         <h1 className="mt-3 text-4xl font-bold sm:text-5xl">{theme.heroHeadline}</h1>
         <p className="mx-auto mt-3 max-w-lg text-white/90">{theme.heroSubtext}</p>
         <div className="mt-6 flex flex-wrap justify-center gap-3 text-xs font-medium text-white/90">
-          <span className="rounded-full bg-white/15 px-3.5 py-1">Quality Checked</span>
-          <span className="rounded-full bg-white/15 px-3.5 py-1">Pan-India Delivery</span>
-          <span className="rounded-full bg-white/15 px-3.5 py-1">Easy Returns</span>
+          {promises.map((promise) => (
+            <span key={promise} className="rounded-full bg-white/15 px-3.5 py-1">
+              {promise}
+            </span>
+          ))}
         </div>
       </section>
 
@@ -36,7 +40,7 @@ export function ClassicHome({
         <section>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-500">Shop by Category</h2>
-            <Link href={`/storefront/${subdomainParam}`} className="text-xs font-medium underline">
+            <Link href={storefrontPath(subdomainParam)} className="text-xs font-medium underline">
               View all
             </Link>
           </div>

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { storefrontPath } from "@/lib/storefront-url";
 import Link from "next/link";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { StoreContactForm } from "@/components/storefront/contact-form";
@@ -15,7 +16,7 @@ export default async function StorefrontContactPage({
   return (
     <div className="mx-auto max-w-2xl px-4 py-12 space-y-6">
       <div>
-        <Link href={`/storefront/${subdomain}`} className="text-xs font-semibold text-neutral-500 hover:underline">
+        <Link href={storefrontPath(subdomain)} className="text-xs font-semibold text-neutral-500 hover:underline">
           ← Back to {store.name}
         </Link>
         <h1 className="mt-3 text-3xl font-extrabold text-neutral-900">Contact {store.name}</h1>

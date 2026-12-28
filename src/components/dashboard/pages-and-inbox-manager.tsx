@@ -13,19 +13,18 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { previewPath } from "@/lib/preview";
 
 const initialState: ContentActionState = { error: null, success: null };
 
 export function PagesAndInboxManager({
   storeId,
-  subdomain,
   pages,
   menuItems,
   submissions,
   reviews,
 }: {
   storeId: string;
-  subdomain: string;
   pages: { id: string; slug: string; title: string }[];
   menuItems: { id: string; location: string; label: string; url: string }[];
   submissions: { id: string; name: string; email: string; phone: string | null; message: string; createdAt: string }[];
@@ -50,7 +49,7 @@ export function PagesAndInboxManager({
                 <span>
                   <strong className="text-neutral-900">{p.title}</strong>{" "}
                   <Link
-                    href={`/storefront/${subdomain}/pages/${p.slug}`}
+                    href={previewPath(storeId, `/pages/${p.slug}`)}
                     target="_blank"
                     className="ml-2 font-mono text-xs text-brand-700 underline"
                   >

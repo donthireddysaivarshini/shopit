@@ -4,12 +4,10 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 export function OrderStatusPoller({
-  subdomainParam,
   orderId,
   initialStatus,
   isCod = false,
 }: {
-  subdomainParam: string;
   orderId: string;
   initialStatus: string;
   isCod?: boolean;
@@ -22,7 +20,7 @@ export function OrderStatusPoller({
 
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/storefront/${subdomainParam}/orders/${orderId}/status`, {
+        const res = await fetch(`/api/orders/${orderId}/status`, {
           cache: "no-store",
         });
         if (res.ok) {
@@ -39,7 +37,7 @@ export function OrderStatusPoller({
     }, 3000);
 
     return () => clearTimeout(timer);
-  }, [initialStatus, isCod, orderId, polls, router, subdomainParam]);
+  }, [initialStatus, isCod, orderId, polls, router]);
 
   if (isCod || initialStatus !== "PENDING_PAYMENT") return null;
 

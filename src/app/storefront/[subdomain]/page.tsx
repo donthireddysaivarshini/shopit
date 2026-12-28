@@ -4,6 +4,7 @@ import { getStoreByParam } from "@/lib/store-resolution";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { buildProductWhere, sortOrderFor, filterByCustomFields } from "@/lib/product-discovery";
 import { computeRatingStats } from "@/lib/reviews";
+import { getStorePromises } from "@/lib/store-promises";
 
 export default async function StorefrontHomePage({
   params,
@@ -17,11 +18,12 @@ export default async function StorefrontHomePage({
   const store = await getStoreByParam(subdomain);
   if (!store) notFound();
 
-  const [categories, customFieldDefs, sections, collections] = await Promise.all([
+  const [categories, customFieldDefs, sections, collections, promises] = await Promise.all([
     prisma.category.findMany({ where: { storeId: store.id }, orderBy: { name: "asc" } }),
     prisma.customFieldDefinition.findMany({ where: { storeId: store.id, scope: "PRODUCT" }, orderBy: { sortOrder: "asc" } }),
     prisma.themeSection.findMany({ where: { storeId: store.id, isEnabled: true }, orderBy: { sortOrder: "asc" } }),
     prisma.collection.findMany({ where: { storeId: store.id, isActive: true }, orderBy: { createdAt: "desc" } }),
+    getStorePromises(store),
   ]);
 
   const rawProducts = await prisma.product.findMany({
@@ -49,6 +51,7 @@ export default async function StorefrontHomePage({
         customFieldDefs={customFieldDefs}
         searchParams={sp}
         ratings={ratings}
+        promises={promises}
       />
 
       {showCollectionsStrip && (
@@ -67,11 +70,11 @@ export default async function StorefrontHomePage({
         </section>
       )}
 
-      {showTrustBadges && (
-        <section className="mx-auto grid max-w-4xl grid-cols-1 gap-3 rounded-2xl border border-neutral-200/70 bg-white p-5 text-center text-xs font-semibold text-neutral-700 sm:grid-cols-3">
-          <div>100% Authentic Products</div>
-          <div>Fast Pan-India Shipping</div>
-          <div>Secure UPI &amp; Card Payments</div>
+      {showTrustBadges && promises.length > 0 && (
+        <section className="mx-auto grid max-w-4xl grid-cols-1 gap-3 rounded-2xl border border-neutral-200/70 bg-white p-5 text-center text-xs font-semibold text-neutral-700 sm:grid-cols-2 lg:grid-cols-4">
+          {promises.map((promise) => (
+            <div key={promise}>{promise}</div>
+          ))}
         </section>
       )}
     </div>

@@ -13,12 +13,12 @@ import type { StoreTheme } from "@/lib/theme";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { previewPath } from "@/lib/preview";
 
 const initialState: ContentActionState = { error: null, success: null };
 
 export function CustomizerStudio({
   storeId,
-  subdomain,
   initialTheme,
   templateId,
   productCardStyle,
@@ -31,7 +31,6 @@ export function CustomizerStudio({
   sections,
 }: {
   storeId: string;
-  subdomain: string;
   initialTheme: StoreTheme;
   templateId: string;
   productCardStyle: string;
@@ -254,7 +253,7 @@ export function CustomizerStudio({
           <iframe
             key={previewKey}
             title="Live storefront preview"
-            src={`/storefront/${subdomain}`}
+            src={previewPath(storeId)}
             className={clsx(
               "h-[640px] rounded-xl border border-neutral-300 bg-white shadow-sm transition-all",
               viewport === "mobile" ? "w-[360px]" : "w-full"

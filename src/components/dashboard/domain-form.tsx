@@ -28,8 +28,10 @@ export type DomainRow = {
 export function DomainForm({
   storeId,
   domains,
+  edgeCname,
 }: {
   storeId: string;
+  edgeCname: string;
   domains: DomainRow[];
 }) {
   const boundAction = setCustomDomainAction.bind(null, storeId);
@@ -65,7 +67,7 @@ export function DomainForm({
                 TXT&nbsp; _shopit-verify.{dom.hostname}&nbsp; &quot;{dom.verificationToken}&quot;
               </p>
               <p className="font-mono break-all">
-                CNAME&nbsp; {dom.hostname}&nbsp; → shops.shopit.app
+                CNAME&nbsp; {dom.hostname}&nbsp; → {edgeCname}
               </p>
               {dom.hints.map((hint, idx) => (
                 <p key={idx} className="text-neutral-900">

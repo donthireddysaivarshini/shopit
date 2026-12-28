@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { storefrontPath } from "@/lib/storefront-url";
 import { ProductGrid } from "@/components/storefront/discovery/product-grid";
 import { FilterBar } from "@/components/storefront/discovery/filter-bar";
 import { ProductImage } from "@/components/storefront/product-image";
@@ -37,7 +38,7 @@ export function ElectronicsHome({
 
         {flagship && (
           <Link
-            href={`/storefront/${subdomainParam}/products/${flagship.slug}`}
+            href={storefrontPath(subdomainParam, `/products/${flagship.slug}`)}
             className="group block rounded-xl border border-slate-800 bg-slate-900/60 p-4 transition-colors hover:border-slate-600 lg:col-span-5"
           >
             <div className="overflow-hidden rounded-lg bg-slate-950">

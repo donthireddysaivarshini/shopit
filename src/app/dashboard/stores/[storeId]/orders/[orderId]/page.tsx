@@ -5,6 +5,8 @@ import { hasStorePermission } from "@/lib/rbac";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
 import { formatPaise } from "@/lib/money";
+import { createOrderAccessToken } from "@/lib/order-access";
+import { getStorefrontUrl } from "@/lib/storefront-url";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { OrderDetailControls } from "@/components/dashboard/order-detail-controls";
 
@@ -39,6 +41,8 @@ export default async function OrderDetailPage({
     .reduce((sum, r) => sum + r.amountInPaise, 0);
   const maxRefundablePaise = capturedPayment ? Math.max(0, capturedPayment.amountInPaise - refundedSoFar) : 0;
 
+  const customerOrderUrl = `${getStorefrontUrl(ctx.store.subdomain)}/order/${order.id}/access?t=${createOrderAccessToken(order)}`;
+
   const addr = (order.shippingAddress ?? {}) as { addressLine?: string; city?: string; pincode?: string };
 
   return (
@@ -65,6 +69,19 @@ export default async function OrderDetailPage({
           Download GST Invoice (PDF)
         </a>
       </div>
+
+      <details className="rounded-2xl border border-neutral-200 bg-white p-4 text-sm">
+        <summary className="cursor-pointer font-semibold text-neutral-900">Private order link for the customer</summary>
+        <p className="mt-2 text-xs text-neutral-600">
+          Send this link only to the customer. It opens this one order and its invoice, and works for 90 days.
+        </p>
+        <input
+          readOnly
+          aria-label="Private order link"
+          value={customerOrderUrl}
+          className="mt-2 w-full rounded-lg border border-neutral-300 bg-neutral-50 px-3 py-2 font-mono text-xs"
+        />
+      </details>
 
       <div className="grid gap-5 md:grid-cols-2">
         <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-lift">

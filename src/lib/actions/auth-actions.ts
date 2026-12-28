@@ -12,6 +12,7 @@ import { normalizeIndianPhone } from "@/lib/gstin";
 import { issueOtpChallenge, verifyOtpChallenge } from "@/lib/otp";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getOrigin } from "@/lib/request-origin";
+import { sanitizeCallbackUrl } from "@/lib/auth-guards";
 import { sendPasswordResetEmail } from "@/lib/email/provider";
 
 export type FormState = { error: string | null };
@@ -32,8 +33,13 @@ function hashResetToken(raw: string): string {
   return createHash("sha256").update(raw).digest("hex");
 }
 
-export async function googleLoginAction(): Promise<void> {
-  await signIn("google", { redirectTo: "/dashboard" });
+export async function googleLoginAction(formData: FormData): Promise<void> {
+  await signIn("google", { redirectTo: loginTarget(formData) });
+}
+
+/** Back to the page that asked for the login; outside addresses fall back to the dashboard. */
+function loginTarget(formData: FormData): string {
+  return sanitizeCallbackUrl(String(formData.get("callbackUrl") ?? ""));
 }
 
 export async function loginAction(
@@ -70,7 +76,7 @@ export async function loginAction(
   }
 
   try {
-    await signIn("credentials", { email, password, redirectTo: "/dashboard" });
+    await signIn("credentials", { email, password, redirectTo: loginTarget(formData) });
   } catch (error) {
     if (error instanceof AuthError) {
       const updated = await prisma.user.findUnique({
@@ -130,7 +136,7 @@ export async function loginWithOtpAction(
   }
 
   try {
-    await signIn("mobile-otp", { phone, code, redirectTo: "/dashboard" });
+    await signIn("mobile-otp", { phone, code, redirectTo: loginTarget(formData) });
   } catch (error) {
     if (error instanceof AuthError) {
       return { error: "Invalid or expired verification code." };

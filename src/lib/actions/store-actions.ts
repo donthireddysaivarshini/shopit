@@ -9,6 +9,7 @@ import { slugify, isReservedSubdomain } from "@/lib/store-resolution";
 import { themeSchema } from "@/lib/theme";
 import { extractAndValidateCustomFields } from "@/lib/custom-fields";
 import { getStoreRootDomain } from "@/lib/hosts";
+import { subdomainDomainRow } from "@/lib/domains";
 
 export type FormState = { error: string | null };
 
@@ -52,6 +53,7 @@ export async function createStoreAction(_prevState: FormState, formData: FormDat
         productCardStyle: template.key === "electronics" ? "DETAILED" : "MINIMAL",
       },
     });
+    await tx.domain.create({ data: subdomainDomainRow(created) });
     await tx.storeMember.create({
       data: { storeId: created.id, userId: user.id, role: "OWNER", isActive: true },
     });

@@ -1,5 +1,6 @@
 import { checkPagePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
+import { getStorefrontUrl } from "@/lib/storefront-url";
 import { parseStoreTheme } from "@/lib/theme";
 import { computeStoreReadiness } from "@/lib/onboarding";
 import { AccessDenied } from "@/components/dashboard/access-denied";
@@ -59,7 +60,7 @@ export default async function OnboardingPage({
     <OnboardingWizard
       storeId={ctx.store.id}
       storeName={ctx.store.name}
-      subdomain={ctx.store.subdomain}
+      liveUrl={getStorefrontUrl(ctx.store.subdomain)}
       storeStatus={ctx.store.status}
       productCardStyle={ctx.store.productCardStyle}
       currentTemplateId={ctx.store.templateId}

@@ -10,7 +10,7 @@ type TemplateOption = { id: string; key: string; name: string; description: stri
 
 const initialState: FormState = { error: null };
 
-export function CreateStoreForm({ templates }: { templates: TemplateOption[] }) {
+export function CreateStoreForm({ templates, storeRootDomain }: { templates: TemplateOption[]; storeRootDomain: string }) {
   const [state, formAction, pending] = useActionState(createStoreAction, initialState);
   const [selectedTemplateId, setSelectedTemplateId] = useState(templates[0]?.id ?? "");
   const [subdomain, setSubdomain] = useState("");
@@ -76,12 +76,12 @@ export function CreateStoreForm({ templates }: { templates: TemplateOption[] }) 
               }
             }}
           />
-          <span className="whitespace-nowrap text-sm text-neutral-500">.shopit.app</span>
+          <span className="whitespace-nowrap text-sm text-neutral-500">.{storeRootDomain}</span>
         </div>
         {availability.checked && (
           <p className={clsx("mt-1.5 text-xs", availability.available ? "text-neutral-900" : "text-neutral-900")}>
             {availability.available
-              ? `✓ ${availability.normalized}.shopit.app is available`
+              ? `✓ ${availability.normalized}.${storeRootDomain} is available`
               : availability.reason}
           </p>
         )}

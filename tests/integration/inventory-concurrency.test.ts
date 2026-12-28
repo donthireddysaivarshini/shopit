@@ -34,6 +34,10 @@ vi.mock("@/lib/cart", async (importOriginal) => {
     }),
   };
 });
+vi.mock("@/lib/order-access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/order-access")>()),
+  grantOrderAccess: vi.fn(async () => undefined),
+}));
 vi.mock("@/lib/request-origin", () => ({
   getOrigin: vi.fn(async () => "http://localhost:3000"),
   getWebhookOrigin: vi.fn(() => "http://localhost:3000"),

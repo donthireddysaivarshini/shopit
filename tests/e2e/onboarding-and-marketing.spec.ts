@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { storeUrl } from "./helpers";
 
 test.describe("Phase 4 Marketing Site, Pricing, Legal Pages & Onboarding Wizard", () => {
   test("marketing landing page, /pricing annual toggle, and legal pages render cleanly (E2E-01)", async ({
@@ -35,7 +36,7 @@ test.describe("Phase 4 Marketing Site, Pricing, Legal Pages & Onboarding Wizard"
     await page.goto("/dashboard/stores/new");
     await page.fill("#name", "Onboard Coffee Craft");
     await page.fill("#subdomain", subdomain);
-    await expect(page.getByText(`${subdomain}.shopit.app is available`)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(`${subdomain}.localhost:3000 is available`)).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "Create store" }).click();
     await page.waitForURL(/\/dashboard\/stores\/(?!new$)[^/]+$/, { timeout: 25_000 });
 
@@ -68,7 +69,7 @@ test.describe("Phase 4 Marketing Site, Pricing, Legal Pages & Onboarding Wizard"
     await expect(page.getByText("Your store is LIVE!")).toBeVisible({ timeout: 20_000 });
 
     // Customer can now visit generated storefront policy page
-    await page.goto(`/storefront/${subdomain}/policies/refund-policy`);
+    await page.goto(storeUrl(subdomain, "/policies/refund-policy"));
     await expect(page.getByRole("heading", { name: "Returns & Refund Policy" })).toBeVisible({ timeout: 15_000 });
   });
 });

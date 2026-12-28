@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { storeUrl } from "./helpers";
 
 test.describe("Phase 11 Integrations Hub & COD Checkout", () => {
   test("merchant enables COD with fee -> shopper places COD order -> confirmation renders COD copy", async ({
@@ -34,12 +35,12 @@ test.describe("Phase 11 Integrations Hub & COD Checkout", () => {
     }
 
     // 2. Shopper adds item & checks out with COD
-    await page.goto("/storefront/demo");
+    await page.goto(storeUrl("demo"));
     await page.getByRole("link", { name: /Ethiopia Yirgacheffe/i }).first().click();
     await page.getByRole("button", { name: /Add to cart/i }).click();
     await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 15000 });
 
-    await page.goto("/storefront/demo/checkout");
+    await page.goto(storeUrl("demo", "/checkout"));
     await page.getByLabel("Full name").fill("COD Shopper");
     await page.getByLabel("Email").fill("cod@example.com");
     await page.getByLabel("Phone").fill("9876543211");
@@ -53,23 +54,5 @@ test.describe("Phase 11 Integrations Hub & COD Checkout", () => {
 
     await expect(page).toHaveURL(/\/confirmation/, { timeout: 25000 });
     await expect(page.getByText(/Order placed \(Cash on Delivery\)/i)).toBeVisible({ timeout: 15000 });
-
-    // Clean up: disable COD and Mock on demo store so default PhonePe MVP flow stays unchanged
-    await page.goto("/dashboard");
-    await page.getByRole("link", { name: /Demo Coffee Co\./i }).click();
-    await page.getByRole("navigation", { name: "Store navigation" }).getByRole("link", { name: "Integrations" }).click();
-    await expect(page.getByRole("heading", { name: "Integrations" })).toBeVisible({ timeout: 20000 });
-    const codBoxEnd = page.getByLabel(/Enable Cash on Delivery/i);
-    if (await codBoxEnd.isChecked()) {
-      await codBoxEnd.uncheck();
-      await page.getByRole("button", { name: /Save Cash on Delivery/i }).click();
-      await expect(page.getByText(/COD settings saved/i)).toBeVisible({ timeout: 15000 });
-    }
-    const mockBoxEnd = page.getByLabel(/Enable Mock Gateway/i);
-    if (await mockBoxEnd.isChecked()) {
-      await mockBoxEnd.uncheck();
-      await page.getByRole("button", { name: /Save Mock Gateway/i }).click();
-      await expect(page.getByText(/MOCK integration saved/i)).toBeVisible({ timeout: 15000 });
-    }
   });
 });

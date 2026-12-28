@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { storefrontHostLabel } from "@/lib/storefront-url";
 import { getUserStoreMemberships } from "@/lib/dal";
 import { getRoleLabel, type StoreRoleType } from "@/lib/rbac";
 import { Button } from "@/components/ui/button";
@@ -41,7 +42,7 @@ export default async function DashboardHomePage() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="font-bold text-neutral-900">{store.name}</h2>
-                  <p className="text-sm text-neutral-500">{store.subdomain}.shopit.app</p>
+                  <p className="text-sm text-neutral-500">{storefrontHostLabel(store.subdomain)}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-700">

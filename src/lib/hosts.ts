@@ -26,6 +26,24 @@ export function getStoreRootDomain(): string {
   return normalizeHost(process.env.STORE_ROOT_DOMAIN || process.env.NEXT_PUBLIC_ROOT_DOMAIN || "localhost:3000") || "localhost";
 }
 
+/** Root domain exactly as configured, including a local port. */
+export function rootDomainWithPort(): string {
+  return (process.env.NEXT_PUBLIC_ROOT_DOMAIN || "localhost:3000").trim().toLowerCase();
+}
+
+export function storeRootDomainWithPort(): string {
+  return (process.env.STORE_ROOT_DOMAIN || rootDomainWithPort()).trim().toLowerCase();
+}
+
+/** Shopit's own support address. */
+export function getSupportEmail(): string {
+  return process.env.SUPPORT_EMAIL?.trim() || `support@${getPlatformRootDomain()}`;
+}
+
+export function isLocalHostname(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".localhost");
+}
+
 export function classifyHost(rawHost: string | null | undefined): HostClass {
   const hostname = normalizeHost(rawHost);
   const root = getPlatformRootDomain();

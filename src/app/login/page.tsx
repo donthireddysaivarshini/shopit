@@ -1,10 +1,11 @@
 import { AuthCard } from "@/components/auth/auth-card";
 import { LoginForm } from "@/components/auth/login-form";
+import { sanitizeCallbackUrl } from "@/lib/auth-guards";
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ reset?: string }>;
+  searchParams: Promise<{ reset?: string; callbackUrl?: string }>;
 }) {
   const sp = await searchParams;
   const googleEnabled = Boolean(process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET);
@@ -13,6 +14,7 @@ export default async function LoginPage({
     <AuthCard title="Welcome back" subtitle="Sign in to manage your stores">
       <LoginForm
         resetSuccess={sp.reset === "1"}
+        callbackUrl={sanitizeCallbackUrl(sp.callbackUrl)}
         googleEnabled={googleEnabled}
         smsOtpEnabled={smsOtpEnabled}
       />

@@ -8,7 +8,8 @@ import {
 } from "./types";
 
 const announcementBarSchema = z.object({
-  text: z.string().trim().min(1).max(180),
+  /** Empty hides the bar. */
+  text: z.string().trim().max(180),
   href: safeHrefSchema.optional().default(""),
 });
 
@@ -51,7 +52,6 @@ const featureStripSchema = z.object({
         description: z.string().trim().max(140).default(""),
       })
     )
-    .min(1)
     .max(6),
 });
 
@@ -66,7 +66,7 @@ export const SECTION_REGISTRY: Record<string, SectionDefinition> = {
     type: "announcement-bar",
     label: "Announcement Bar",
     settingsSchema: announcementBarSchema as z.ZodType<Record<string, unknown>>,
-    defaultSettings: { text: "Complimentary shipping on prepaid orders above ₹999", href: "" },
+    defaultSettings: { text: "", href: "" },
   },
   "hero-banner": {
     type: "hero-banner",
@@ -74,8 +74,8 @@ export const SECTION_REGISTRY: Record<string, SectionDefinition> = {
     settingsSchema: heroBannerSchema as z.ZodType<Record<string, unknown>>,
     defaultSettings: {
       eyebrow: "New season",
-      headline: "Effortless everyday silhouettes.",
-      subtext: "Clean cuts, breathable fabrics, and thoughtful details designed for daily wear.",
+      headline: "Welcome to our store.",
+      subtext: "",
       ctaLabel: "Explore collection",
       ctaHref: "#catalogue",
       imageUrl: "",
@@ -99,8 +99,8 @@ export const SECTION_REGISTRY: Record<string, SectionDefinition> = {
     settingsSchema: editorialSplitSchema as z.ZodType<Record<string, unknown>>,
     defaultSettings: {
       eyebrow: "Craft",
-      heading: "Made to move with you.",
-      body: "Designed in small batches with natural blends and durable stitching.",
+      heading: "Your story goes here.",
+      body: "Tell shoppers what makes your products special.",
       ctaLabel: "View all",
       ctaHref: "#catalogue",
       imageUrl: "",
@@ -112,11 +112,8 @@ export const SECTION_REGISTRY: Record<string, SectionDefinition> = {
     label: "Store Promises",
     settingsSchema: featureStripSchema as z.ZodType<Record<string, unknown>>,
     defaultSettings: {
-      items: [
-        { title: "Fast dispatch", description: "Orders ship within 24–48 business hours." },
-        { title: "Easy exchanges", description: "Simple size exchanges within 7 days of delivery." },
-        { title: "Secure checkout", description: "UPI, cards, netbanking, and Cash on Delivery." },
-      ],
+      // Empty means: show only what the store settings really offer.
+      items: [],
     },
   },
   "newsletter-banner": {

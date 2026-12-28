@@ -1,14 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
+import { storeUrl } from "./helpers";
 
 async function addDemoProductAndOpenCheckout(page: Page) {
-  await page.goto("/storefront/demo");
+  await page.goto(storeUrl("demo"));
   await expect(page.getByRole("link", { name: "Demo Coffee Co." }).first()).toBeVisible({ timeout: 15000 });
 
   await page.getByRole("link", { name: /Ethiopia Yirgacheffe/i }).first().click();
   await page.getByRole("button", { name: /Add to cart/i }).click();
   await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 15000 });
 
-  await page.goto("/storefront/demo/cart");
+  await page.goto(storeUrl("demo", "/cart"));
   await expect(page.getByText("Ethiopia Yirgacheffe")).toBeVisible({ timeout: 15000 });
   await page.getByRole("link", { name: /Checkout/i }).click();
 }
@@ -43,7 +44,7 @@ test.describe("Phase 1 MVP Regression (Demo Storefront & Checkout)", () => {
     await expect(page.getByText(/Payment failed/i)).toBeVisible({ timeout: 15000 });
 
     // Cart MUST remain intact after failed payment
-    await page.goto("/storefront/demo/cart");
+    await page.goto(storeUrl("demo", "/cart"));
     await expect(page.getByText("Ethiopia Yirgacheffe")).toBeVisible({ timeout: 15000 });
     expect(consoleErrors).toEqual([]);
   });
@@ -66,7 +67,7 @@ test.describe("Phase 1 MVP Regression (Demo Storefront & Checkout)", () => {
 
     // Cart clears once confirmation loads PAID state
     await page.waitForTimeout(500);
-    await page.goto("/storefront/demo/cart");
+    await page.goto(storeUrl("demo", "/cart"));
     await expect(page.getByText(/Your cart is empty/i)).toBeVisible({ timeout: 15000 });
     expect(consoleErrors).toEqual([]);
   });

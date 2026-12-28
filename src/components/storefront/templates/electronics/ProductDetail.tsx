@@ -1,3 +1,4 @@
+import { isProductInStock } from "@/lib/catalog/sellable";
 import { ProductGallery } from "@/components/storefront/product-gallery";
 import { AddToCartForm } from "@/components/storefront/add-to-cart-form";
 import { VariantSelector } from "@/components/storefront/variant-selector";
@@ -43,12 +44,11 @@ export function ElectronicsProductDetail({
             />
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <span className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-400 ring-1 ring-inset ring-emerald-500/30">
-              ● In stock
-            </span>
-            <span className="rounded-full bg-slate-500/10 px-2.5 py-1 text-[11px] font-semibold text-slate-300 ring-1 ring-inset ring-slate-500/30">
-              Free shipping
-            </span>
+            {isProductInStock(product) && (
+              <span className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-400 ring-1 ring-inset ring-emerald-500/30">
+                ● In stock
+              </span>
+            )}
           </div>
           {count > 0 && (
             <p className="mt-2 flex items-center gap-1.5 text-sm text-slate-400">

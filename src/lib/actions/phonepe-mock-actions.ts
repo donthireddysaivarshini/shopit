@@ -37,7 +37,7 @@ export async function simulatePhonePeAction(formData: FormData): Promise<void> {
   const allowedOrigins = [requestOrigin, webhookOrigin];
 
   const callbackUrl = assertAllowedLocalUrl(rawCallbackUrl, allowedOrigins, ["/api/webhooks/phonepe/"]);
-  const redirectUrl = assertAllowedLocalUrl(rawRedirectUrl, allowedOrigins, ["/dashboard/", "/storefront/"]);
+  const redirectUrl = assertAllowedLocalUrl(rawRedirectUrl, allowedOrigins, ["/dashboard/", "/order/"]);
 
   const state = outcome === "success" ? "COMPLETED" : "FAILED";
   const transactionId = `MOCKTXN_${Date.now()}`;

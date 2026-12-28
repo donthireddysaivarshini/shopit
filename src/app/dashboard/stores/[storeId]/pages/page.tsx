@@ -33,7 +33,6 @@ export default async function PagesAndInboxPage({ params }: { params: Promise<{ 
 
       <PagesAndInboxManager
         storeId={storeId}
-        subdomain={ctx.store.subdomain}
         pages={pages.map((p) => ({ id: p.id, slug: p.slug, title: p.title }))}
         menuItems={menuItems.map((m) => ({ id: m.id, location: m.location, label: m.label, url: m.url }))}
         submissions={submissions.map((s) => ({

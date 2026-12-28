@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { storeUrl } from "./helpers";
 
 test.describe("Phase 10 Shopper OTP Accounts, Persistent Cart & Saved Addresses", () => {
   test("guest cart + free-shipping bar + coupon preview -> OTP login merges cart -> save address -> checkout prefills", async ({
@@ -13,20 +14,20 @@ test.describe("Phase 10 Shopper OTP Accounts, Persistent Cart & Saved Addresses"
     const uniquePhone = `98${String(Date.now()).slice(-8)}`;
 
     // 1. Add product as guest
-    await page.goto("/storefront/demo");
+    await page.goto(storeUrl("demo"));
     await page.getByRole("link", { name: /Ethiopia Yirgacheffe/i }).first().click();
     await page.getByRole("button", { name: /Add to cart/i }).click();
     await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 15000 });
 
     // 2. Cart page shows free-shipping bar & coupon preview
-    await page.goto("/storefront/demo/cart");
+    await page.goto(storeUrl("demo", "/cart"));
     await expect(page.getByText(/free shipping/i)).toBeVisible({ timeout: 15000 });
     await page.getByLabel("Coupon code").fill("WELCOME10");
     await page.getByRole("button", { name: "Apply" }).click();
     await expect(page.getByText(/Coupon WELCOME10 applied/i)).toBeVisible({ timeout: 15000 });
 
     // 3. Sign in via OTP on /account
-    await page.goto("/storefront/demo/account");
+    await page.goto(storeUrl("demo", "/account"));
     await page.getByLabel("Mobile number").fill(uniquePhone);
     await page.getByRole("button", { name: "Send OTP" }).click();
 
@@ -50,7 +51,7 @@ test.describe("Phase 10 Shopper OTP Accounts, Persistent Cart & Saved Addresses"
     await expect(page.getByText("10 Church Street")).toBeVisible({ timeout: 15000 });
 
     // 5. Merged cart persists on /cart
-    await page.goto("/storefront/demo/cart");
+    await page.goto(storeUrl("demo", "/cart"));
     await expect(page.getByText("Ethiopia Yirgacheffe")).toBeVisible({ timeout: 15000 });
 
     // 6. Checkout prefills saved address

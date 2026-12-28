@@ -1,3 +1,4 @@
+import { getSupportEmail } from "@/lib/hosts";
 import type {
   CreateShipmentInput,
   CreateShipmentResult,
@@ -60,7 +61,7 @@ export class ShiprocketShippingProvider implements ShippingProvider {
         billing_pincode: input.pincode,
         billing_state: "Karnataka",
         billing_country: "India",
-        billing_email: "orders@shopit.app",
+        billing_email: getSupportEmail(),
         billing_phone: input.customerPhone.replace(/^\+91/, ""),
         shipping_is_billing: true,
         order_items: input.items.map((item, idx) => ({

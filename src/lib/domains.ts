@@ -5,7 +5,7 @@ import { getPlatformRootDomain, getStoreRootDomain } from "@/lib/hosts";
 const HOSTNAME_REGEX = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/;
 
 function getReservedPlatformHosts(): string[] {
-  return Array.from(new Set([getPlatformRootDomain(), getStoreRootDomain(), "shopit.app", "localhost"]));
+  return Array.from(new Set([getPlatformRootDomain(), getStoreRootDomain(), "localhost"]));
 }
 
 export function normalizeCustomHostname(raw: string): { hostname: string | null; error: string | null } {
@@ -43,6 +43,24 @@ export function detectRegistrarFromNs(nsRecords: string[]): string {
   return nsRecords.length > 0 ? nsRecords[0] : "Your Domain Registrar";
 }
 
+/** Every store owns one platform-managed address row; its host comes from configuration (C0 N-3). */
+export function subdomainDomainRow(store: { id: string; subdomain: string }) {
+  return {
+    storeId: store.id,
+    hostname: `${store.subdomain.toLowerCase()}.${getStoreRootDomain()}`,
+    type: "SUBDOMAIN",
+    isPrimary: true,
+    status: "VERIFIED" as const,
+    verificationToken: "platform-managed",
+    sslStatus: "ACTIVE",
+  };
+}
+
+/** The CNAME target merchants point their domain at. */
+export function getEdgeCname(): string {
+  return process.env.SHOPIT_EDGE_CNAME?.trim().toLowerCase() || `shops.${getStoreRootDomain()}`;
+}
+
 export type DomainDnsDiagnostics = {
   txtVerified: boolean;
   routingVerified: boolean;
@@ -58,7 +76,7 @@ export async function inspectCustomDomainDns(
 ): Promise<DomainDnsDiagnostics> {
   const storeRoot = getStoreRootDomain();
   const targetIp = process.env.SHOPIT_EDGE_IP?.trim();
-  const targetCname = process.env.SHOPIT_EDGE_CNAME?.trim().toLowerCase() || `shops.${storeRoot}`;
+  const targetCname = getEdgeCname();
 
   const [nsRes, txtRes, aRes, cnameRes] = await Promise.allSettled([
     resolveNs(hostname.split(".").slice(-2).join(".")),

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { storeUrl } from "./helpers";
 
 test.describe("Phase 12 Orders v2, Manual Order, Audit Timeline & Public Track", () => {
   test("merchant creates manual WhatsApp order -> ships with tracking -> shopper tracks via /track", async ({
@@ -42,7 +43,7 @@ test.describe("Phase 12 Orders v2, Manual Order, Audit Timeline & Public Track",
     await expect(page.getByText("DLV123456", { exact: true }).first()).toBeVisible();
 
     // 3. Shopper tracks order on /storefront/demo/track (wrong phone rejected, right phone succeeds)
-    await page.goto("/storefront/demo/track");
+    await page.goto(storeUrl("demo", "/track"));
     await page.getByLabel("Order number").fill(orderNumber);
     await page.getByLabel("Phone number").fill("9000000000");
     await page.getByRole("button", { name: "Track order" }).click();

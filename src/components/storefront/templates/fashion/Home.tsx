@@ -22,6 +22,7 @@ export function FashionHome({
   customFieldDefs,
   searchParams,
   ratings,
+  promises = [],
 }: TemplateHomeProps) {
   const theme = parseStoreTheme(store.theme);
 
@@ -192,11 +193,13 @@ export function FashionHome({
         }
 
         if (section.type === "feature-strip" && Array.isArray(section.settings.items)) {
-          const items = section.settings.items as Array<{ title: string; description?: string }>;
+          const written = section.settings.items as Array<{ title: string; description?: string }>;
+          const items = written.length > 0 ? written : promises.map((title) => ({ title, description: "" }));
+          if (items.length === 0) return null;
           return (
             <section
               key={section.id}
-              className="grid grid-cols-1 gap-6 border-y border-[var(--st-border)] py-8 font-sans md:grid-cols-3"
+              className="grid grid-cols-1 gap-6 border-y border-[var(--st-border)] py-8 font-sans sm:grid-cols-2 lg:grid-cols-4"
             >
               {items.map((item, idx) => (
                 <div key={`${section.id}-${idx}`} className="space-y-1">

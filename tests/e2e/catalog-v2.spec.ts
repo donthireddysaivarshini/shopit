@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { storeUrl } from "./helpers";
 
 test("Merchant creates 2-axis matrix product, collections, exports/imports CSV & shopper selects multi-option variant (E2E-05)", async ({
   page,
@@ -54,7 +55,7 @@ test("Merchant creates 2-axis matrix product, collections, exports/imports CSV &
   await expect(page.getByText("Your store is LIVE!")).toBeVisible({ timeout: 20_000 });
 
   // Shopper visits storefront product and switches matrix options
-  await page.goto(`/storefront/${subdomain}/products/matrix-cotton-tee`);
+  await page.goto(storeUrl(subdomain, "/products/matrix-cotton-tee"));
   await expect(page.getByRole("heading", { name: "Matrix Cotton Tee" })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "White", exact: true }).click();
   await page.getByRole("button", { name: /Add to cart/i }).click();

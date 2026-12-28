@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { prisma } from "@/lib/db";
 import { cacheVerifiedDomainMapping, getCachedDomainSubdomain } from "@/lib/domains";
+import { isPreviewParam, previewStoreId } from "@/lib/preview";
 
 const CUSTOM_DOMAIN_PREFIX = "__customdomain__";
 
@@ -11,8 +12,28 @@ export function parseStoreParam(param: string): { type: "subdomain" | "customDom
   return { type: "subdomain", value: param.toLowerCase() };
 }
 
+/** The store with its unpublished draft applied, for active members only. */
+async function getPreviewStore(storeId: string) {
+  // Loaded on demand: public store pages never need the merchant session.
+  const { auth } = await import("@/lib/auth");
+  const session = await auth();
+  if (!session?.user?.id) return null;
+  const store = await prisma.store.findFirst({
+    where: { id: storeId, members: { some: { userId: session.user.id, isActive: true } } },
+    include: { template: true, subscription: { include: { plan: true } } },
+  });
+  if (!store) return null;
+  const draftTemplate =
+    store.draftTemplateId && store.draftTemplateId !== store.templateId
+      ? await prisma.template.findUnique({ where: { id: store.draftTemplateId } })
+      : null;
+  return { ...store, theme: store.draftTheme ?? store.theme, template: draftTemplate ?? store.template };
+}
+
 // Deduped per-request: layout.tsx and page.tsx both resolve the same store param.
 export const getStoreByParam = cache(async (param: string) => {
+  if (isPreviewParam(param)) return getPreviewStore(previewStoreId(param));
+
   const { type, value } = parseStoreParam(param);
   if (type === "subdomain") {
     return prisma.store.findFirst({
@@ -66,14 +87,21 @@ const RESERVED_SUBDOMAINS = new Set([
   "app",
   "api",
   "auth",
+  "account",
   "admin",
   "billing",
   "cdn",
+  "checkout",
   "dashboard",
   "docs",
   "help",
   "mail",
+  "preview",
+  "root",
+  "shop",
   "shopit",
+  "shops",
+  "smtp",
   "static",
   "assets",
   "status",

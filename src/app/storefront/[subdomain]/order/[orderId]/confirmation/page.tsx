@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { storefrontPath } from "@/lib/storefront-url";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { canAccessOrder, isInvoiceAvailable } from "@/lib/order-access";
 import { formatPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { ClearCartOnPaid } from "@/components/storefront/clear-cart-on-paid";
@@ -35,7 +37,8 @@ export default async function OrderConfirmationPage({
     where: { id: orderId, storeId: store.id },
     include: { items: true, payments: { orderBy: { createdAt: "desc" }, take: 1 } },
   });
-  if (!order) notFound();
+  // An order id is not a secret: only its owner or a browser with access may open it (AC-CUS-02).
+  if (!order || !(await canAccessOrder(order))) notFound();
 
   const latestPayment = order.payments[0] ?? null;
   const isCod = latestPayment?.provider === "COD";
@@ -60,7 +63,6 @@ export default async function OrderConfirmationPage({
     <div className="mx-auto max-w-lg text-center">
       <ClearCartOnPaid storeId={store.id} subdomainParam={subdomain} isPaid={isGood} />
       <OrderStatusPoller
-        subdomainParam={subdomain}
         orderId={order.id}
         initialStatus={order.status}
         isCod={isCod}
@@ -105,9 +107,9 @@ export default async function OrderConfirmationPage({
       </div>
 
       <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
-        {isGood && (
+        {isInvoiceAvailable(order) && (
           <a
-            href={`/api/storefront/${subdomain}/orders/${order.id}/invoice`}
+            href={storefrontPath(subdomain, `/order/${order.id}/invoice.pdf`)}
             target="_blank"
             rel="noreferrer"
             className="rounded-xl border border-current/20 px-4 py-2 text-sm font-medium hover:border-current/40"
@@ -115,7 +117,7 @@ export default async function OrderConfirmationPage({
             Download GST Invoice (PDF)
           </a>
         )}
-        <Link href={`/storefront/${subdomain}`} className="text-sm font-medium underline">
+        <Link href={storefrontPath(subdomain)} className="text-sm font-medium underline">
           Continue shopping
         </Link>
       </div>

@@ -2,6 +2,9 @@ import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { getCart } from "@/lib/cart";
+import { resolveSellableLine } from "@/lib/catalog/sellable";
+import { isPreviewParam } from "@/lib/preview";
+import { storefrontPath } from "@/lib/storefront-url";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { getStoreCheckoutPaymentOptions } from "@/lib/payments/integrations";
 import { CheckoutForm, type SavedCheckoutAddress } from "@/components/storefront/checkout-form";
@@ -16,25 +19,33 @@ export default async function CheckoutPage({
   const { subdomain } = await params;
   const sp = await searchParams;
   const store = await getStoreByParam(subdomain);
-  if (!store || store.status !== "ACTIVE") notFound();
+  if (!store) notFound();
+  if (isPreviewParam(subdomain)) {
+    return <p className="text-sm">Checkout is turned off in the preview. Open your live store to test an order.</p>;
+  }
 
   const cartItems = await getCart(store.id);
   if (cartItems.length === 0) {
-    redirect(`/storefront/${subdomain}/cart`);
+    redirect(storefrontPath(subdomain, "/cart"));
   }
 
   const products = await prisma.product.findMany({
-    where: { id: { in: cartItems.map((i) => i.productId) }, storeId: store.id, isActive: true, deletedAt: null },
+    where: { id: { in: cartItems.map((i) => i.productId) }, storeId: store.id },
     include: { variants: true },
   });
 
-  const subtotalInPaise = cartItems.reduce((sum, item) => {
-    const product = products.find((p) => p.id === item.productId);
-    if (!product) return sum;
-    const variant = item.variantId ? product.variants.find((v) => v.id === item.variantId) : undefined;
-    const unit = variant?.priceInPaise ?? product.priceInPaise + (variant?.priceAdjustmentInPaise ?? 0);
-    return sum + unit * item.quantity;
-  }, 0);
+  const checked = cartItems.map((item) => ({
+    item,
+    line: resolveSellableLine(products.find((p) => p.id === item.productId), item.variantId),
+  }));
+  // The bag page explains which item is the problem.
+  if (checked.some(({ line }) => !line.ok)) {
+    redirect(storefrontPath(subdomain, "/cart"));
+  }
+  const subtotalInPaise = checked.reduce(
+    (sum, { item, line }) => sum + (line.ok ? line.unitPriceInPaise * item.quantity : 0),
+    0
+  );
 
   const [shopper, paymentOptions] = await Promise.all([
     getAuthenticatedShopper(store.id),

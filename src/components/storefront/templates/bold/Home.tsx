@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { storefrontPath } from "@/lib/storefront-url";
 import { ProductGrid } from "@/components/storefront/discovery/product-grid";
 import { FilterBar } from "@/components/storefront/discovery/filter-bar";
 import { ProductImage } from "@/components/storefront/product-image";
@@ -40,7 +41,7 @@ export function BoldHome({
 
         {heroDrop && (
           <Link
-            href={`/storefront/${subdomainParam}/products/${heroDrop.slug}`}
+            href={storefrontPath(subdomainParam, `/products/${heroDrop.slug}`)}
             className="group block overflow-hidden rounded-xl border border-white/15 bg-white/5 p-3 transition-colors hover:border-white/40 lg:col-span-5"
           >
             <div className="overflow-hidden rounded-lg bg-black/40">

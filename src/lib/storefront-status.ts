@@ -1,58 +1,55 @@
-import { NextResponse } from "next/server";
-
 export type StoreHttpStatusInput = {
   storeName: string;
   status: string;
   maintenanceMode: boolean;
   maintenanceMessage?: string | null;
-  isStoreMember: boolean;
   subscriptionEntitled: boolean;
 };
 
+function escapeHtml(raw: string): string {
+  return raw.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+function statusPage(status: 404 | 503, title: string, text: string, retryAfter?: number): Response {
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fafafa;color:#171717;font-family:system-ui,sans-serif}
+main{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.4rem;margin:0 0 .75rem}p{margin:0;line-height:1.5;color:#525252}</style></head>
+<body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p></main></body></html>`;
+  return new Response(html, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...(retryAfter ? { "Retry-After": String(retryAfter) } : {}),
+    },
+  });
+}
+
+export function storeNotFoundResponse(): Response {
+  return statusPage(404, "This store is not available", "Please check the address and try again.");
+}
+
 /**
- * Produces genuine HTTP status responses for non-servable storefront states:
- * - 404 for SUSPENDED stores or public visitors accessing DRAFT stores.
- * - 503 with Retry-After: 300 for maintenance mode or paused subscriptions.
- * - null when the request may proceed to normal storefront rendering.
+ * Real HTTP answers for stores that cannot be shown to the public (SF-GEN-05, AC-HOST-04):
+ * 404 for anything that is not live (draft, suspended), 503 with Retry-After for maintenance
+ * and unpaid stores, null when the storefront may render. Members use the dashboard preview.
  */
-export function buildStorefrontStatusResponse(input: StoreHttpStatusInput): NextResponse | null {
-  const status = input.status.toUpperCase();
+export function buildStorefrontStatusResponse(input: StoreHttpStatusInput): Response | null {
+  if (input.status.toUpperCase() !== "ACTIVE") return storeNotFoundResponse();
 
-  if (status === "SUSPENDED") {
-    return new NextResponse("Not Found", {
-      status: 404,
-      headers: { "Cache-Control": "no-store" },
-    });
+  if (input.maintenanceMode) {
+    return statusPage(
+      503,
+      `${input.storeName} will be right back`,
+      input.maintenanceMessage?.trim() || "We are updating our store. Please check back shortly.",
+      300
+    );
   }
 
-  if (status === "DRAFT" && !input.isStoreMember) {
-    return new NextResponse("Not Found", {
-      status: 404,
-      headers: { "Cache-Control": "no-store" },
-    });
-  }
-
-  if (input.maintenanceMode && !input.isStoreMember) {
-    const message = input.maintenanceMessage?.trim() || "We are updating our store. Please check back shortly.";
-    return new NextResponse(`${input.storeName} — Maintenance: ${message}`, {
-      status: 503,
-      headers: {
-        "Retry-After": "300",
-        "Cache-Control": "no-store",
-        "Content-Type": "text/plain; charset=utf-8",
-      },
-    });
-  }
-
-  if (status === "ACTIVE" && !input.subscriptionEntitled && !input.isStoreMember) {
-    return new NextResponse(`${input.storeName} is temporarily paused.`, {
-      status: 503,
-      headers: {
-        "Retry-After": "3600",
-        "Cache-Control": "no-store",
-        "Content-Type": "text/plain; charset=utf-8",
-      },
-    });
+  if (!input.subscriptionEntitled) {
+    return statusPage(503, `${input.storeName} is temporarily closed`, "Please come back later.", 3600);
   }
 
   return null;

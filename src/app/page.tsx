@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getStorefrontUrl, storefrontHostLabel } from "@/lib/storefront-url";
 import clsx from "clsx";
 import {
   BarChart3,
@@ -22,6 +23,8 @@ import { PricingGrid, type PricingPlanCard } from "@/components/marketing/pricin
 import { ScrollReveal } from "@/components/marketing/scroll-reveal";
 
 export const dynamic = "force-dynamic";
+
+const DEMO_SUBDOMAINS = ["demo", "atelier-verve"];
 
 const QUICK_STATS = [
   { value: "0%", label: "Extra sales cut", detail: "Keep every rupee from your orders" },
@@ -121,10 +124,19 @@ const FAQS = [
 ];
 
 export default async function MarketingHomePage() {
-  const [templates, plans] = await Promise.all([
+  const [templates, plans, demoStores] = await Promise.all([
     prisma.template.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.plan.findMany({ orderBy: { priceInPaise: "asc" } }),
+    prisma.store.findMany({
+      where: { subdomain: { in: DEMO_SUBDOMAINS }, status: "ACTIVE" },
+      select: { subdomain: true, templateId: true },
+    }),
   ]);
+
+  // Only link demo stores that exist and use the template they are shown under.
+  const demoUrlByTemplate = new Map(demoStores.map((d) => [d.templateId, getStorefrontUrl(d.subdomain)]));
+  const mainDemo = DEMO_SUBDOMAINS.find((name) => demoStores.some((d) => d.subdomain === name));
+  const mainDemoUrl = mainDemo ? getStorefrontUrl(mainDemo) : null;
 
   const pricingCards: PricingPlanCard[] = plans.map((p) => ({
     id: p.id,
@@ -281,7 +293,7 @@ export default async function MarketingHomePage() {
                 <div className="mt-6 rounded-lg border border-neutral-200 bg-neutral-50 p-3.5 text-xs">
                   <p className="text-[10px] uppercase tracking-wider text-neutral-500">Store Link</p>
                   <p className="mt-1 rounded border border-neutral-200 bg-white px-2.5 py-1.5 font-mono text-black">
-                    yourbrand.shopit.app
+                    {storefrontHostLabel("yourbrand")}
                   </p>
                 </div>
               </div>
@@ -438,9 +450,11 @@ export default async function MarketingHomePage() {
                     Pick any style and switch anytime without losing your products or orders.
                   </p>
                 </div>
-                <Link href="/storefront/demo" className="text-sm font-medium text-black underline underline-offset-4">
-                  Open live demo store ↗
-                </Link>
+                {mainDemoUrl && (
+                  <a href={mainDemoUrl} className="text-sm font-medium text-black underline underline-offset-4">
+                    Open live demo store ↗
+                  </a>
+                )}
               </div>
             </ScrollReveal>
 
@@ -466,12 +480,13 @@ export default async function MarketingHomePage() {
                       <p className="mt-1.5 text-sm leading-relaxed text-neutral-600">{template.description}</p>
                     </div>
                     <div className="mt-5 flex items-center justify-between border-t border-neutral-100 pt-4 text-xs font-medium">
-                      <Link
-                        href={template.key === "fashion" ? "/storefront/atelier-verve" : "/storefront/demo"}
-                        className="text-black underline underline-offset-4"
-                      >
-                        View demo store ↗
-                      </Link>
+                      {demoUrlByTemplate.has(template.id) ? (
+                        <a href={demoUrlByTemplate.get(template.id)} className="text-black underline underline-offset-4">
+                          View demo store ↗
+                        </a>
+                      ) : (
+                        <span />
+                      )}
                       <Link
                         href={`/signup?template=${encodeURIComponent(template.key)}`}
                         className="text-neutral-500 transition-colors hover:text-black"
@@ -550,11 +565,13 @@ export default async function MarketingHomePage() {
                   Create Your Store ↗
                 </Button>
               </Link>
-              <Link href="/storefront/demo">
-                <Button variant="inverted-outline" className="px-6 py-3.5 text-sm font-medium">
-                  View demo store
-                </Button>
-              </Link>
+              {mainDemoUrl && (
+                <a href={mainDemoUrl}>
+                  <Button variant="inverted-outline" className="px-6 py-3.5 text-sm font-medium">
+                    View demo store
+                  </Button>
+                </a>
+              )}
             </div>
           </div>
         </ScrollReveal>

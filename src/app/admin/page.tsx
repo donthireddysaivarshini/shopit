@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { storefrontHostLabel } from "@/lib/storefront-url";
 import { requireAdmin } from "@/lib/admin-auth";
 import {
   adminLogoutAction,
@@ -89,7 +90,7 @@ export default async function SuperAdminPage() {
                   <tr key={s.id}>
                     <td className="py-3 pr-4 font-semibold">
                       {s.name}
-                      <span className="block font-mono text-xs text-neutral-400">{s.subdomain}.shopit.app</span>
+                      <span className="block font-mono text-xs text-neutral-400">{storefrontHostLabel(s.subdomain)}</span>
                     </td>
                     <td className="py-3 pr-4 text-xs text-neutral-600">{s.owner.email}</td>
                     <td className="py-3 pr-4 text-xs">

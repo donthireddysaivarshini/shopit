@@ -16,6 +16,8 @@ export type TemplateHomeProps = {
   customFieldDefs: CustomFieldDefinition[];
   searchParams: Record<string, string | undefined>;
   ratings?: Record<string, { avg: number; count: number }>;
+  /** Service promises that the store's settings really support. */
+  promises?: string[];
 };
 
 export type TemplateProductDetailProps = {

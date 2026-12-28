@@ -1,3 +1,4 @@
+import { getSupportEmail } from "@/lib/hosts";
 import { MarketingFooter, MarketingHeader } from "@/components/marketing/marketing-chrome";
 
 export default function PrivacyPage() {
@@ -18,7 +19,7 @@ export default function PrivacyPage() {
           </p>
           <p>
             To request data export or account deletion under India&apos;s Digital Personal Data Protection Act, contact
-            support@shopit.app.
+            {getSupportEmail()}.
           </p>
         </section>
       </main>
