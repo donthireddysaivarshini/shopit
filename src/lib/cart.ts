@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
+import { resolveSellableLine } from "@/lib/catalog/sellable";
 
 export type CartItem = { productId: string; variantId?: string; quantity: number };
 
@@ -216,18 +217,13 @@ export async function mergeGuestCartIntoCustomer(
 
   const productIds = Array.from(new Set(guestItems.map((i) => i.productId)));
   const validProducts = await prisma.product.findMany({
-    where: { id: { in: productIds }, storeId, isActive: true, deletedAt: null },
-    select: { id: true, variants: { select: { id: true } } },
+    where: { id: { in: productIds }, storeId },
+    include: { variants: true },
   });
 
-  const validGuestItems = guestItems.filter((item) => {
-    const product = validProducts.find((p) => p.id === item.productId);
-    if (!product) return false;
-    if (item.variantId) {
-      return product.variants.some((v) => v.id === item.variantId);
-    }
-    return true;
-  });
+  const validGuestItems = guestItems.filter(
+    (item) => resolveSellableLine(validProducts.find((p) => p.id === item.productId), item.variantId).ok
+  );
 
   if (validGuestItems.length > 0) {
     const cart = await getOrCreateCustomerCart(storeId, customerId);

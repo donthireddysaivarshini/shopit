@@ -20,6 +20,7 @@ export function AddToCartForm({
 }) {
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
 
@@ -28,7 +29,7 @@ export function AddToCartForm({
   }
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-3">
       <select
         value={quantity}
         onChange={(event) => setQuantity(Number(event.target.value))}
@@ -48,14 +49,20 @@ export function AddToCartForm({
           formData.set("quantity", String(quantity));
           if (variantId) formData.set("variantId", variantId);
           startTransition(async () => {
-            await addToCartAction(storeId, subdomainParam, productId, formData);
-            setAdded(true);
+            const result = await addToCartAction(storeId, subdomainParam, productId, formData);
+            setError(result.error);
+            setAdded(result.error === null);
             router.refresh();
           });
         }}
       >
         {pending ? "Adding..." : added ? "Added ✓" : "Add to cart"}
       </Button>
+      {error && (
+        <p role="alert" className="w-full text-sm font-medium">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

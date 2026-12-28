@@ -2,6 +2,7 @@ import Link from "next/link";
 import { checkPagePermission } from "@/lib/dal";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
+import { SELLABLE_VARIANTS } from "@/lib/catalog/sellable";
 import { ManualOrderForm, type ManualOrderProductOption } from "@/components/dashboard/manual-order-form";
 
 export default async function NewManualOrderPage({ params }: { params: Promise<{ storeId: string }> }) {
@@ -13,7 +14,7 @@ export default async function NewManualOrderPage({ params }: { params: Promise<{
 
   const products = await prisma.product.findMany({
     where: { storeId, deletedAt: null },
-    include: { variants: { orderBy: { sortOrder: "asc" } } },
+    include: { variants: SELLABLE_VARIANTS },
     orderBy: { name: "asc" },
     take: 200,
   });

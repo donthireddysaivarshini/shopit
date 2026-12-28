@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { checkPagePermission } from "@/lib/dal";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
+import { SELLABLE_VARIANTS } from "@/lib/catalog/sellable";
 import { ProductForm } from "@/components/dashboard/product-form";
 
 export default async function EditProductPage({
@@ -19,7 +20,8 @@ export default async function EditProductPage({
     prisma.product.findUnique({
       where: { id: productId, storeId },
       include: {
-        variants: { orderBy: { sortOrder: "asc" } },
+        // Removed variants stay in the database for old orders; showing them here would re-activate them on save.
+        variants: SELLABLE_VARIANTS,
         options: { orderBy: { position: "asc" }, include: { values: { orderBy: { position: "asc" } } } },
         faqs: { orderBy: { sortOrder: "asc" } },
         collections: true,

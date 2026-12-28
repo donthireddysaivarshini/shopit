@@ -43,7 +43,7 @@ export async function reserveOrDeductStockTx(
   for (const line of sortedLines) {
     const productRows = await tx.$queryRaw<
       { id: string; inventory: number; trackInventory: boolean; continueSellingOutOfStock: boolean }[]
-    >`SELECT id, inventory, "trackInventory", "continueSellingOutOfStock" FROM "Product" WHERE id = ${line.productId} FOR UPDATE`;
+    >`SELECT id, inventory, "trackInventory", "continueSellingOutOfStock" FROM "Product" WHERE id = ${line.productId} AND "storeId" = ${input.storeId} FOR UPDATE`;
 
     const prod = productRows[0];
     if (!prod) {
@@ -52,11 +52,14 @@ export async function reserveOrDeductStockTx(
 
     let physicalStock = prod.inventory;
     if (line.variantId) {
+      // Checked under the row lock, so a variant removed during checkout cannot slip through.
       const variantRows = await tx.$queryRaw<{ id: string; inventory: number }[]>`
-        SELECT id, inventory FROM "ProductVariant" WHERE id = ${line.variantId} FOR UPDATE
+        SELECT id, inventory FROM "ProductVariant"
+        WHERE id = ${line.variantId} AND "productId" = ${line.productId} AND "isActive" = true
+        FOR UPDATE
       `;
       if (!variantRows[0]) {
-        throw new OutOfStockError("Variant no longer exists.");
+        throw new OutOfStockError("Variant is no longer available.");
       }
       physicalStock = variantRows[0].inventory;
     }

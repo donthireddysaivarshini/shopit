@@ -13,6 +13,18 @@ import {
 } from "@/lib/cart";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { parseIntegerInRange } from "@/lib/validation";
+import { resolveSellableLine, SELLABLE_MESSAGES } from "@/lib/catalog/sellable";
+
+export type CartActionResult = { error: string | null };
+
+/** Loads the product inside this store and applies the shared "can be bought" rule. */
+async function checkSellable(storeId: string, productId: string, variantId: string | undefined) {
+  const product = await prisma.product.findFirst({
+    where: { id: productId, storeId },
+    include: { variants: true },
+  });
+  return resolveSellableLine(product, variantId);
+}
 
 function upsertItem(
   items: CartItem[],
@@ -40,22 +52,15 @@ export async function addToCartAction(
   subdomainParam: string,
   productId: string,
   formData: FormData
-): Promise<void> {
+): Promise<CartActionResult> {
   const quantity = parseIntegerInRange(formData.get("quantity") ?? 1, 1, 99);
-  if (quantity === null) return;
+  if (quantity === null) return { error: "Choose a quantity between 1 and 99." };
 
   const rawVariantId = formData.get("variantId");
   const variantId = typeof rawVariantId === "string" && rawVariantId ? rawVariantId : undefined;
 
-  const product = await prisma.product.findFirst({
-    where: { id: productId, storeId, isActive: true, deletedAt: null },
-    select: {
-      id: true,
-      variants: variantId ? { where: { id: variantId }, select: { id: true } } : false,
-    },
-  });
-  if (!product) return;
-  if (variantId && (!Array.isArray(product.variants) || product.variants.length === 0)) return;
+  const line = await checkSellable(storeId, productId, variantId);
+  if (!line.ok) return { error: SELLABLE_MESSAGES[line.issue] };
 
   const shopper = await getAuthenticatedShopper(storeId);
   if (shopper) {
@@ -67,6 +72,7 @@ export async function addToCartAction(
 
   revalidatePath(`/storefront/${subdomainParam}/cart`);
   revalidatePath(`/storefront/${subdomainParam}`);
+  return { error: null };
 }
 
 export async function setCartItemQuantityAction(
@@ -80,11 +86,8 @@ export async function setCartItemQuantityAction(
   if (quantity === null) return;
 
   if (quantity > 0) {
-    const product = await prisma.product.findFirst({
-      where: { id: productId, storeId, isActive: true, deletedAt: null },
-      select: { id: true },
-    });
-    if (!product) return;
+    const line = await checkSellable(storeId, productId, variantId);
+    if (!line.ok) return;
   }
 
   const shopper = await getAuthenticatedShopper(storeId);

@@ -243,6 +243,7 @@ export function VariantEditor({
                 <button
                   type="button"
                   onClick={() => removeRow(i)}
+                  aria-label={`Remove option ${row.title || `${row.optionName}: ${row.optionValue}`}`}
                   className="col-span-1 text-xs text-neutral-900 hover:underline"
                 >
                   ×

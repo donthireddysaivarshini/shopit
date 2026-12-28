@@ -39,14 +39,13 @@ export function buildProductFeedXml(input: {
     slug: string;
     priceInPaise: number;
     images: string[];
-    inventory: number;
-    trackInventory: boolean;
+    inStock: boolean;
   }>;
 }): string {
   const items = input.products
     .map((p) => {
       const link = `${input.storeUrl}/products/${p.slug}`;
-      const availability = !p.trackInventory || p.inventory > 0 ? "in stock" : "out of stock";
+      const availability = p.inStock ? "in stock" : "out of stock";
       const image = p.images[0] ?? "";
       return `<item>
   <g:id>${escapeXml(p.id)}</g:id>

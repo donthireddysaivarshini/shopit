@@ -42,7 +42,7 @@ export default async function ProductsPage({
           }
         : {}),
     },
-    include: { _count: { select: { variants: true } } },
+    include: { _count: { select: { variants: { where: { isActive: true } } } } },
     orderBy: { createdAt: "desc" },
   });
 

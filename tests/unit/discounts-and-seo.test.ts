@@ -43,8 +43,7 @@ describe("Phase 15 Discounts v2 & SEO Feeds (Unit)", () => {
           slug: "arabica-reserve",
           priceInPaise: 49900,
           images: ["https://cdn.test/a.jpg"],
-          inventory: 5,
-          trackInventory: true,
+          inStock: true,
         },
       ],
     });

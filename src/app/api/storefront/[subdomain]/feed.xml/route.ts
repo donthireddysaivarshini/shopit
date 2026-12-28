@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { getStorefrontUrl } from "@/lib/storefront-url";
 import { buildProductFeedXml } from "@/lib/seo";
+import { isProductInStock } from "@/lib/catalog/sellable";
 
 export async function GET(
   _request: Request,
@@ -26,13 +27,15 @@ export async function GET(
       images: true,
       inventory: true,
       trackInventory: true,
+      continueSellingOutOfStock: true,
+      variants: { select: { isActive: true, inventory: true } },
     },
   });
 
   const xml = buildProductFeedXml({
     storeName: store.name,
     storeUrl: getStorefrontUrl(store.subdomain),
-    products,
+    products: products.map((p) => ({ ...p, inStock: isProductInStock(p) })),
   });
 
   return new NextResponse(xml, {

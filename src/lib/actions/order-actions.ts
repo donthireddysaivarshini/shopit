@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { OutOfStockError, reserveOrDeductStockTx, restockCancelledOrderTx } from "@/lib/inventory";
+import { resolveSellableLine, SELLABLE_MESSAGES } from "@/lib/catalog/sellable";
 import {
   canTransitionOrderStatus,
   requiredPermissionForOrderTransition,
@@ -293,12 +294,12 @@ export async function createManualOrderAction(
     return { error: "Selected product not found in this store." };
   }
 
-  const variant = data.variantId ? product.variants.find((v) => v.id === data.variantId) : undefined;
-  if (data.variantId && !variant) {
-    return { error: "Selected variant does not belong to this product." };
+  // Staff may sell a product that is hidden from the storefront, but never a removed variant.
+  const line = resolveSellableLine({ ...product, isActive: true }, data.variantId || null);
+  if (!line.ok) {
+    return { error: SELLABLE_MESSAGES[line.issue] };
   }
-
-  const unitPrice = variant?.priceInPaise ?? product.priceInPaise + (variant?.priceAdjustmentInPaise ?? 0);
+  const { variant, unitPriceInPaise: unitPrice } = line;
   const subtotalInPaise = unitPrice * data.quantity;
   const normalizedPhone = normalizeIndianPhone(data.customerPhone) ?? data.customerPhone.trim();
   const orderNumber = `SO-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
