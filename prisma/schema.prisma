@@ -13,18 +13,18 @@ datasource db {
 // ---------- Auth (Auth.js v5 Prisma adapter shape) ----------
 
 model User {
-  id                  String        @id @default(cuid())
+  id                  String               @id @default(cuid())
   name                String?
-  email               String        @unique
+  email               String               @unique
   emailVerified       DateTime?
-  phone               String?       @unique
+  phone               String?              @unique
   phoneVerifiedAt     DateTime?
   passwordHash        String?
   image               String?
-  sessionVersion      Int           @default(1)
-  failedLoginAttempts Int           @default(0)
+  sessionVersion      Int                  @default(1)
+  failedLoginAttempts Int                  @default(0)
   lockedUntil         DateTime?
-  twoFactorEnabled    Boolean       @default(false)
+  twoFactorEnabled    Boolean              @default(false)
   accounts            Account[]
   sessions            Session[]
   stores              Store[]
@@ -126,75 +126,80 @@ enum OtpPurpose {
 }
 
 model Store {
-  id                      String                  @id @default(cuid())
-  ownerId                 String
-  owner                   User                    @relation(fields: [ownerId], references: [id])
-  name                    String
-  subdomain               String                  @unique
-  customDomain            String?                 @unique
-  domainStatus            DomainStatus            @default(NONE)
-  domainVerificationToken String?
-  templateId              String
-  template                Template                @relation(fields: [templateId], references: [id])
-  theme                   Json
-  draftTheme              Json?
-  draftTemplateId         String?
-  status                  StoreStatus             @default(DRAFT)
-  maintenanceMode         Boolean                 @default(false)
-  maintenanceMessage      String?
-  announcementEnabled     Boolean                 @default(false)
-  announcementText        String?
-  announcementLink        String?
-  currency                       String                  @default("INR")
-  freeShippingThresholdInPaise   Int                     @default(99900)
-  flatShippingInPaise            Int                     @default(0)
-  productCardStyle               ProductCardStyle        @default(MINIMAL)
-  customFields            Json                    @default("{}")
-  profile                 StoreProfile?
-  policies                PolicyPage[]
-  themeSections           ThemeSection[]
-  menuItems               MenuItem[]
-  pages                   Page[]
-  contactSubmissions      ContactSubmission[]
-  domains                 Domain[]
-  members                 StoreMember[]
-  invites                 StoreInvite[]
-  activityLogs            ActivityLog[]
-  customFieldDefinitions  CustomFieldDefinition[]
-  categories              Category[]
-  collections             Collection[]
-  sizeCharts              SizeChart[]
-  slugRedirects           SlugRedirect[]
-  csvImportJobs           CsvImportJob[]
-  stockReservations       StockReservation[]
-  products                Product[]
-  customers               Customer[]
-  customerAddresses       CustomerAddress[]
-  carts                   Cart[]
-  wishlistItems           WishlistItem[]
-  orders                  Order[]
-  orderEvents             OrderEvent[]
-  shippingRules           ShippingRule[]
-  shipments               Shipment[]
-  returnRequests          ReturnRequest[]
-  taxSettings             TaxSettings?
-  invoiceSequences        InvoiceSequence[]
-  invoices                Invoice[]
-  creditNotes             CreditNote[]
-  abandonedCarts          AbandonedCart[]
-  newsletterSubscribers   NewsletterSubscriber[]
-  notificationSettings    NotificationSetting[]
-  notificationTemplates   NotificationTemplate[]
-  notificationLogs        NotificationLog[]
-  analyticsEvents         AnalyticsEvent[]
-  integrations            MerchantIntegration[]
-  payments                Payment[]
-  refunds                 Refund[]
-  discounts               Discount[]
-  subscription            Subscription?
-  billingInvoices         BillingInvoice[]
-  createdAt               DateTime                @default(now())
-  updatedAt               DateTime                @updatedAt
+  id                           String                  @id @default(cuid())
+  ownerId                      String
+  owner                        User                    @relation(fields: [ownerId], references: [id])
+  name                         String
+  subdomain                    String                  @unique
+  customDomain                 String?                 @unique
+  domainStatus                 DomainStatus            @default(NONE)
+  domainVerificationToken      String?
+  templateId                   String
+  template                     Template                @relation(fields: [templateId], references: [id])
+  theme                        Json
+  draftTheme                   Json?
+  draftTemplateId              String?
+  status                       StoreStatus             @default(DRAFT)
+  maintenanceMode              Boolean                 @default(false)
+  maintenanceMessage           String?
+  announcementEnabled          Boolean                 @default(false)
+  announcementText             String?
+  announcementLink             String?
+  currency                     String                  @default("INR")
+  freeShippingThresholdInPaise Int                     @default(99900)
+  flatShippingInPaise          Int                     @default(0)
+  productCardStyle             ProductCardStyle        @default(MINIMAL)
+  customFields                 Json                    @default("{}")
+  profile                      StoreProfile?
+  policies                     PolicyPage[]
+  themeSections                ThemeSection[]
+  menuItems                    MenuItem[]
+  pages                        Page[]
+  contactSubmissions           ContactSubmission[]
+  domains                      Domain[]
+  members                      StoreMember[]
+  menus                        Menu[]
+  themeVersions                ThemeVersion[]
+  mediaAssets                  MediaAsset[]
+  productMedia                 ProductMedia[]
+  stockMovements               StockMovement[]
+  invites                      StoreInvite[]
+  activityLogs                 ActivityLog[]
+  customFieldDefinitions       CustomFieldDefinition[]
+  categories                   Category[]
+  collections                  Collection[]
+  sizeCharts                   SizeChart[]
+  slugRedirects                SlugRedirect[]
+  csvImportJobs                CsvImportJob[]
+  stockReservations            StockReservation[]
+  products                     Product[]
+  customers                    Customer[]
+  customerAddresses            CustomerAddress[]
+  carts                        Cart[]
+  wishlistItems                WishlistItem[]
+  orders                       Order[]
+  orderEvents                  OrderEvent[]
+  shippingRules                ShippingRule[]
+  shipments                    Shipment[]
+  returnRequests               ReturnRequest[]
+  taxSettings                  TaxSettings?
+  invoiceSequences             InvoiceSequence[]
+  invoices                     Invoice[]
+  creditNotes                  CreditNote[]
+  abandonedCarts               AbandonedCart[]
+  newsletterSubscribers        NewsletterSubscriber[]
+  notificationSettings         NotificationSetting[]
+  notificationTemplates        NotificationTemplate[]
+  notificationLogs             NotificationLog[]
+  analyticsEvents              AnalyticsEvent[]
+  integrations                 MerchantIntegration[]
+  payments                     Payment[]
+  refunds                      Refund[]
+  discounts                    Discount[]
+  subscription                 Subscription?
+  billingInvoices              BillingInvoice[]
+  createdAt                    DateTime                @default(now())
+  updatedAt                    DateTime                @updatedAt
 }
 
 model Domain {
@@ -544,6 +549,9 @@ model Product {
   createdAt                 DateTime            @default(now())
   updatedAt                 DateTime            @updatedAt
 
+  media          ProductMedia[]
+  stockMovements StockMovement[]
+
   @@unique([storeId, slug])
   @@index([storeId, status, createdAt(sort: Desc)])
   @@index([storeId, deletedAt, status, createdAt(sort: Desc)])
@@ -585,7 +593,7 @@ model ThemeSection {
   id        String   @id @default(cuid())
   storeId   String
   store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  type      String   // "HERO" | "FEATURED_PRODUCTS" | "COLLECTIONS" | "TRUST_BADGES" | "BANNER"
+  type      String // "HERO" | "FEATURED_PRODUCTS" | "COLLECTIONS" | "TRUST_BADGES" | "BANNER"
   title     String?
   config    Json     @default("{}")
   sortOrder Int      @default(0)
@@ -596,31 +604,123 @@ model ThemeSection {
   @@index([storeId, sortOrder])
 }
 
-model MenuItem {
-  id        String   @id @default(cuid())
+/// A named list of links. Used by the navigation editor (roadmap Phase 6).
+model Menu {
+  id        String     @id @default(cuid())
   storeId   String
-  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  location  String   @default("HEADER") // "HEADER" | "FOOTER"
+  store     Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  handle    String
+  title     String
+  items     MenuItem[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @default(now()) @updatedAt
+
+  @@unique([storeId, handle])
+}
+
+model MenuItem {
+  id        String     @id @default(cuid())
+  storeId   String
+  store     Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  menuId    String?
+  menu      Menu?      @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  parentId  String?
+  parent    MenuItem?  @relation("MenuItemTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children  MenuItem[] @relation("MenuItemTree")
+  linkType  String     @default("CUSTOM")
+  targetId  String?
+  location  String     @default("HEADER") // "HEADER" | "FOOTER"
   label     String
   url       String
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
+  sortOrder Int        @default(0)
+  createdAt DateTime   @default(now())
 
   @@index([storeId, location, sortOrder])
 }
 
 model Page {
+  id             String   @id @default(cuid())
+  storeId        String
+  store          Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  slug           String
+  title          String
+  contentMd      String
+  isPublished    Boolean  @default(true)
+  status         String   @default("PUBLISHED") // "DRAFT" | "PUBLISHED"
+  seoTitle       String?
+  seoDescription String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([storeId, slug])
+}
+
+/// Snapshot of a published theme document (roadmap Phase 4).
+model ThemeVersion {
+  id                String   @id @default(cuid())
+  storeId           String
+  store             Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  version           Int
+  themeJson         Json
+  publishedByUserId String?
+  createdAt         DateTime @default(now())
+
+  @@unique([storeId, version])
+  @@index([storeId, createdAt(sort: Desc)])
+}
+
+/// One uploaded file (roadmap Phase 3).
+model MediaAsset {
+  id        String         @id @default(cuid())
+  storeId   String
+  store     Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  url       String
+  altText   String?
+  mimeType  String?
+  sizeBytes Int?
+  width     Int?
+  height    Int?
+  products  ProductMedia[]
+  createdAt DateTime       @default(now())
+
+  @@index([storeId, createdAt(sort: Desc)])
+}
+
+/// Ordered product gallery, optionally tied to an option value such as a colour (roadmap Phase 3).
+model ProductMedia {
+  id          String     @id @default(cuid())
+  storeId     String
+  store       Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  assetId     String
+  asset       MediaAsset @relation(fields: [assetId], references: [id], onDelete: NoAction)
+  optionValue String?
+  sortOrder   Int        @default(0)
+  createdAt   DateTime   @default(now())
+
+  @@unique([productId, assetId])
+  @@index([storeId, productId, sortOrder])
+}
+
+/// Append-only history of every stock change (roadmap Phase 3). `variantId` has no foreign key on
+/// purpose: history must survive the variant.
+model StockMovement {
   id          String   @id @default(cuid())
   storeId     String
   store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  slug        String
-  title       String
-  contentMd   String
-  isPublished Boolean  @default(true)
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId   String?
+  previousQty Int
+  nextQty     Int
+  delta       Int
+  reason      String
+  actorUserId String?
   createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
 
-  @@unique([storeId, slug])
+  @@index([storeId, productId, createdAt(sort: Desc)])
+  @@index([storeId, variantId, createdAt(sort: Desc)])
 }
 
 model ContactSubmission {
@@ -738,7 +838,7 @@ model SlugRedirect {
   id         String   @id @default(cuid())
   storeId    String
   store      Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  entityType String   // "PRODUCT" | "CATEGORY"
+  entityType String // "PRODUCT" | "CATEGORY"
   oldSlug    String
   newSlug    String
   createdAt  DateTime @default(now())
@@ -974,39 +1074,41 @@ enum OrderStatus {
 }
 
 model Order {
-  id               String       @id @default(cuid())
-  storeId          String
-  store            Store        @relation(fields: [storeId], references: [id])
-  customerId       String?
-  customer         Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  orderNumber      String       @unique
-  status           OrderStatus  @default(PENDING_PAYMENT)
-  paymentMethod    String       @default("PHONEPE")
-  paymentStatus    String       @default("PENDING") // "PENDING" | "PAID" | "FAILED" | "REFUNDED"
-  source           String       @default("STOREFRONT") // "STOREFRONT" | "MANUAL" | "WHATSAPP"
-  customerName     String
-  customerEmail    String
-  customerPhone    String
-  shippingAddress  Json
-  subtotalInPaise  Int
-  discountCode     String?
-  discountInPaise  Int          @default(0)
-  shippingInPaise  Int          @default(0)
-  codFeeInPaise    Int          @default(0)
-  totalInPaise     Int
-  trackingNumber   String?
-  courierName      String?
-  notes            String?
-  items            OrderItem[]
-  payments         Payment[]
-  refunds          Refund[]
-  events           OrderEvent[]
-  shipments        Shipment[]
-  returnRequests   ReturnRequest[]
-  invoice          Invoice?
-  creditNotes      CreditNote[]
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  id              String          @id @default(cuid())
+  storeId         String
+  store           Store           @relation(fields: [storeId], references: [id])
+  customerId      String?
+  customer        Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  orderNumber     String          @unique
+  status          OrderStatus     @default(PENDING_PAYMENT)
+  paymentMethod   String          @default("PHONEPE")
+  paymentStatus   String          @default("PENDING") // "PENDING" | "PAID" | "FAILED" | "REFUNDED"
+  /// Raise by one to cancel every private order link sent earlier (AU-10).
+  accessVersion   Int             @default(1)
+  source          String          @default("STOREFRONT") // "STOREFRONT" | "MANUAL" | "WHATSAPP"
+  customerName    String
+  customerEmail   String
+  customerPhone   String
+  shippingAddress Json
+  subtotalInPaise Int
+  discountCode    String?
+  discountInPaise Int             @default(0)
+  shippingInPaise Int             @default(0)
+  codFeeInPaise   Int             @default(0)
+  totalInPaise    Int
+  trackingNumber  String?
+  courierName     String?
+  notes           String?
+  items           OrderItem[]
+  payments        Payment[]
+  refunds         Refund[]
+  events          OrderEvent[]
+  shipments       Shipment[]
+  returnRequests  ReturnRequest[]
+  invoice         Invoice?
+  creditNotes     CreditNote[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 
   @@index([storeId, status, createdAt(sort: Desc)])
   @@index([storeId, customerPhone])
@@ -1033,18 +1135,18 @@ model OrderEvent {
 }
 
 model OrderItem {
-  id                   String   @id @default(cuid())
-  orderId              String
-  order                Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId            String?
-  product              Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
-  variantId            String?
-  variantLabelSnapshot String?
-  productNameSnapshot  String
+  id                     String       @id @default(cuid())
+  orderId                String
+  order                  Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId              String?
+  product                Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantId              String?
+  variantLabelSnapshot   String?
+  productNameSnapshot    String
   priceInPaiseSnapshot   Int
   quantity               Int
   hsnCodeSnapshot        String?
-  gstRatePercentSnapshot Int      @default(18)
+  gstRatePercentSnapshot Int          @default(18)
   returnItems            ReturnItem[]
 }
 
