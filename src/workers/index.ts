@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { Worker, type Job } from "bullmq";
 import { createRedisWorkerConnection } from "../lib/redis";
+import { exitOnEnvProblems } from "../lib/env-check";
 import { SHOPIT_QUEUES, type SystemPingJobData } from "../lib/queues";
 
 export const WORKER_HEARTBEAT_KEY = "shopit:worker:heartbeat";
@@ -50,6 +51,7 @@ async function startWorker() {
   console.log("[worker] Shopit BullMQ worker ready.");
 }
 
+exitOnEnvProblems();
 startWorker().catch((err) => {
   console.error("[worker] fatal startup error:", err);
   process.exit(1);

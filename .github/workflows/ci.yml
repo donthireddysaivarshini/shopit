@@ -7,61 +7,151 @@ on:
       - main
       - "phase-*"
 
-jobs:
-  verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
-    services:
+permissions:
+  contents: read
+
+env:
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5433/shopit_test
+  REDIS_URL: redis://localhost:6380
+  NEXTAUTH_SECRET: ci-nextauth-secret-minimum-32-chars-ok
+  NEXTAUTH_URL: http://localhost:3000
+  NEXT_PUBLIC_ROOT_DOMAIN: localhost:3000
+  INTEGRATION_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  DEV_EXPOSE_TOKENS: "true"
+  SEED_DEMO_PASSWORD: password123
+  PHONEPE_ENV: mock
+
+jobs:
+  checks:
+    name: Lint, types, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: "22", cache: npm }
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npx vitest run tests/unit
+
+  integration:
+    name: Migrations, integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services: &services
       postgres:
         image: postgres:16-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: shopit_test
-        ports:
-          - 5433:5432
+        env: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres, POSTGRES_DB: shopit_test }
+        ports: ["5433:5432"]
         options: >-
           --health-cmd="pg_isready -U postgres -d shopit_test"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
-
+          --health-interval=5s --health-timeout=5s --health-retries=10
       redis:
         image: redis:7-alpine
-        ports:
-          - 6380:6379
+        ports: ["6380:6379"]
         options: >-
-          --health-cmd="redis-cli ping"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
-
-    env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5433/shopit_test
-      REDIS_URL: redis://localhost:6380
-      NEXTAUTH_SECRET: ci-nextauth-secret-minimum-32-chars-ok
-      NEXTAUTH_URL: http://localhost:3000
-      NEXT_PUBLIC_ROOT_DOMAIN: localhost:3000
-      INTEGRATION_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-      DEV_EXPOSE_TOKENS: "true"
-      SEED_DEMO_PASSWORD: password123
-
+          --health-cmd="redis-cli ping" --health-interval=5s --health-timeout=5s --health-retries=10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: "22", cache: npm }
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - name: Migrations and schema.prisma agree (AC-OPS-05)
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - run: npx prisma db seed
+      - run: npx vitest run tests/integration
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: "npm"
-
+  e2e:
+    name: Browser tests (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services: *services
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: "22", cache: npm }
       - run: npm ci
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npx prisma db seed
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
-      - run: npx next build --webpack
+      - run: npx playwright test --shard=${{ matrix.shard }}/3
+
+  container:
+    name: Image starts as migrate, web and worker (AC-OPS-03)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build --build-arg NEXT_PUBLIC_ROOT_DOMAIN=shopit.test -t shopit-app .
+      - name: Refuses to start without settings, and names them (AC-OPS-07)
+        run: |
+          set +e
+          out=$(timeout 60 docker run --rm shopit-app 2>&1); code=$?
+          echo "$out"
+          test "$code" -ne 0 -a "$code" -ne 124 && echo "$out" | grep -q "REDIS_URL is missing"
+      - name: Start the real Compose file
+        run: |
+          s() { openssl rand -hex 32; }
+          cat > .env <<ENV
+          DATABASE_URL=postgresql://postgres:postgres@postgres:5432/shopit
+          REDIS_URL=redis://redis:6379
+          NEXT_PUBLIC_ROOT_DOMAIN=shopit.test
+          STORE_ROOT_DOMAIN=stores.test
+          NEXTAUTH_URL=https://app.shopit.test
+          NEXTAUTH_SECRET=$(s)
+          SHOPPER_AUTH_SECRET=$(s)
+          ADMIN_AUTH_SECRET=$(s)
+          INTEGRATION_ENCRYPTION_KEY=$(s)
+          ACME_EMAIL=ops@shopit.test
+          ENV
+          cat > compose.ci.yml <<'YML'
+          services:
+            postgres:
+              image: postgres:16-alpine
+              environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: shopit }
+              healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 3s, retries: 20 }
+            migrate:
+              depends_on: { postgres: { condition: service_healthy } }
+            web:
+              ports: ["3000:3000"]
+          YML
+          docker compose -f docker-compose.prod.yml -f compose.ci.yml up -d --wait --wait-timeout 180 web worker redis postgres
+          docker compose -f docker-compose.prod.yml -f compose.ci.yml run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile
+      - name: Hosts answer as specified in a production build (AC-HOST-02 to 04)
+        run: |
+          expect() { got=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $2" "http://127.0.0.1:3000$3"); echo "$2$3 -> $got (want $1)"; test "$got" = "$1"; }
+          expect 200 shopit.test /api/health
+          expect 200 shopit.test /pricing
+          expect 307 shopit.test /dashboard
+          expect 404 shopit.test /admin
+          expect 200 app.shopit.test /login
+          expect 307 app.shopit.test /dashboard
+          expect 404 app.shopit.test /admin
+          expect 200 admin.shopit.test /admin/login
+          expect 404 unknown.stores.test /
+          expect 404 unknown.stores.test /dashboard
+          expect 404 shopit.test /storefront/demo
+          expect 404 shop.example.com /
+          dc() { docker compose -f docker-compose.prod.yml -f compose.ci.yml "$@"; }
+          sql() { dc exec -T postgres psql -U postgres shopit -c "$1"; }
+          # Demo data in this throwaway database only; the seed refuses to run with NODE_ENV=production.
+          dc run --rm --no-deps -e NODE_ENV=test migrate npx prisma db seed
+          for p in / /products/colombia-supremo /cart /contact /sitemap.xml /feed.xml /robots.txt; do expect 200 demo.stores.test "$p"; done
+          for p in /dashboard /storefront/demo /api/storefront/demo/feed.xml /order/x/confirmation; do expect 404 demo.stores.test "$p"; done
+          sql "UPDATE \"Store\" SET \"maintenanceMode\" = true"; expect 503 demo.stores.test /
+          sql "UPDATE \"Store\" SET \"maintenanceMode\" = false, status = 'SUSPENDED'"; expect 404 demo.stores.test /
+      - if: failure()
+        run: docker compose -f docker-compose.prod.yml -f compose.ci.yml logs --tail 80

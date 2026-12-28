@@ -1,7 +1,26 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 describe(".env.example completeness & secret hygiene", () => {
+  it("lists every variable the code reads", () => {
+    const read = new Set<string>();
+    const visit = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== "generated") visit(full);
+        } else if (/\.tsx?$/.test(entry.name)) {
+          for (const m of readFileSync(full, "utf8").matchAll(/process\.env\.([A-Z][A-Z0-9_]+)/g)) read.add(m[1]);
+        }
+      }
+    };
+    ["src", "scripts", "prisma"].forEach(visit);
+    ["NODE_ENV", "NEXT_RUNTIME"].forEach((name) => read.delete(name));
+    const listed = readFileSync(".env.example", "utf8");
+    expect([...read].filter((name) => !new RegExp(`^${name}=`, "m").test(listed))).toEqual([]);
+  });
+
   it("documents every required platform env var without sample secrets", () => {
     const content = readFileSync(".env.example", "utf8");
     const requiredKeys = [

@@ -1,0 +1,30 @@
+# TLS and reverse proxy. The domain comes from the environment, so this file has no edits per server.
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		# Certificates are requested only for hosts that Shopit knows.
+		ask http://web:3000/api/internal/domain-allowed
+	}
+}
+
+(app) {
+	# Internal endpoints are for containers only.
+	@internal path /api/internal/*
+	respond @internal 404
+	reverse_proxy web:3000
+}
+
+{$NEXT_PUBLIC_ROOT_DOMAIN}, www.{$NEXT_PUBLIC_ROOT_DOMAIN}, app.{$NEXT_PUBLIC_ROOT_DOMAIN}, admin.{$NEXT_PUBLIC_ROOT_DOMAIN}, api.{$NEXT_PUBLIC_ROOT_DOMAIN} {
+	import app
+}
+
+# Store subdomains and merchants' own domains: one certificate each, made on the first visit.
+# Let's Encrypt limits new certificates per registered domain and week. Before many stores open in
+# one week, replace this for store subdomains by a wildcard certificate, which needs a Caddy build
+# with the module of the DNS provider (docs: Caddy "dns challenge").
+https:// {
+	tls {
+		on_demand
+	}
+	import app
+}
