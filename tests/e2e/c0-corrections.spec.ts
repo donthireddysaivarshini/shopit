@@ -50,7 +50,8 @@ test("a guest opens their own order; nobody else can with the order id", async (
   await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 20_000 });
   await page.goto(storeUrl("demo", "/checkout"));
   await fillCheckout(page, "Guest Buyer");
-  await page.getByRole("button", { name: /Mock Gateway/i }).click();
+  await page.getByRole("radio", { name: /Mock Gateway/ }).check();
+  await page.getByRole("button", { name: /^Pay ₹/ }).click();
   await expect(page).toHaveURL(/\/dev\/phonepe-mock/, { timeout: 25_000 });
   await page.getByRole("button", { name: /Simulate success/i }).click();
   await expect(page.getByText(/Order confirmed!/i)).toBeVisible({ timeout: 25_000 });
