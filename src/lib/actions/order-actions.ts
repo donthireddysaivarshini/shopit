@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { findOrCreateCustomerTx } from "@/lib/customers/identity";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
@@ -321,11 +322,7 @@ export async function createManualOrderAction(
         immediateDeduct: true,
       });
 
-      const customer = await tx.customer.upsert({
-        where: { storeId_phone: { storeId, phone: normalizedPhone } },
-        create: { storeId, phone: normalizedPhone, name: data.customerName, email: data.customerEmail },
-        update: {},
-      });
+      const customer = await findOrCreateCustomerTx(tx, { storeId, email: data.customerEmail, phone: normalizedPhone, name: data.customerName });
 
       const order = await tx.order.create({
         data: {

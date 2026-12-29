@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { canAccessOrder, isInvoiceAvailable } from "@/lib/order-access";
+import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { formatPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { ClearCartOnPaid } from "@/components/storefront/clear-cart-on-paid";
@@ -43,6 +44,7 @@ export default async function OrderConfirmationPage({
   // An order id is not a secret: only its owner or a browser with access may open it (AC-CUS-02).
   if (!order || !(await canAccessOrder(order))) notFound();
 
+  const shopper = await getAuthenticatedShopper(store.id);
   const latestPayment = order.payments[0] ?? null;
   const isCod = latestPayment?.provider === "COD";
   const copy =
@@ -109,6 +111,12 @@ export default async function OrderConfirmationPage({
         </div>
       </div>
 
+      {!shopper && isGood && (
+        <p className="mt-8 text-sm">
+          <Link href={storefrontPath(subdomain, "/account/register?returnTo=/account/orders")} className="font-medium underline underline-offset-4">Create an account</Link>{" "}
+          with {order.customerEmail} to follow this order and check out faster next time.
+        </p>
+      )}
       <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
         {isInvoiceAvailable(order) && (
           <a

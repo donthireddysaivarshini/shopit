@@ -1,65 +1,44 @@
+import type { Customer, Prisma } from "@/generated/prisma/client";
+
+/** Customers belong to one store and are known by their email there (ADR-004, ADR-006). */
+type Tx = Prisma.TransactionClient;
+
 export function normalizeCustomerEmail(raw: string): string | null {
-  const cleaned = raw.trim().toLowerCase();
-  if (!cleaned || cleaned.length > 254) return null;
-  // Simple strict RFC-practical check without ReDoS risk
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) return null;
-  return cleaned;
+  const email = raw.normalize("NFKC").trim().toLowerCase();
+  return email.length <= 254 && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email) ? email : null;
 }
 
-/**
- * Guarantees store-scoped customer identity separation (ADR-004, AC-CUS-01):
- * identical email addresses on Store A and Store B produce distinct scope keys.
- */
-export function buildCustomerScopeKey(storeId: string, normalizedEmail: string): string {
-  const sid = storeId.trim();
-  if (!sid) throw new Error("storeId is required for customer scoping.");
-  return `${sid}::${normalizedEmail.trim().toLowerCase()}`;
+export function splitName(name: string): { firstName: string | null; lastName: string | null } {
+  const [firstName, ...rest] = name.trim().split(/\s+/);
+  return { firstName: firstName || null, lastName: rest.join(" ") || null };
 }
-
-export type MergeableCartItem = {
-  productId: string;
-  variantId: string | null;
-  quantity: number;
-};
+export const fullName = (firstName: string | null, lastName: string | null) => [firstName, lastName].filter(Boolean).join(" ") || null;
 
 /**
- * Merges guest cart lines into a logged-in customer's cart deterministically,
- * summing duplicate (productId, variantId) lines and capping quantity safely.
+ * The customer of a guest order: found or created by email, never signed in by it. A phone number that
+ * another customer of the store already has stays only on the order, because families share phones.
  */
-export function mergeGuestCartItems(
-  guestItems: MergeableCartItem[],
-  accountItems: MergeableCartItem[],
-  maxPerLine = 99
-): MergeableCartItem[] {
-  const byKey = new Map<string, MergeableCartItem>();
+export async function findOrCreateCustomerTx(tx: Tx, input: { storeId: string; email: string; phone: string | null; name: string }): Promise<Customer> {
+  const { storeId, phone, name } = input;
+  const emailNormalized = normalizeCustomerEmail(input.email);
+  if (!emailNormalized) throw new Error("A customer needs a valid email address.");
+  // Two orders of the same new customer at the same moment: the second waits and finds the first.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`customer:${storeId}:${emailNormalized}`}, 0))`;
 
-  for (const item of [...accountItems, ...guestItems]) {
-    if (!Number.isFinite(item.quantity) || item.quantity <= 0) continue;
-    const key = `${item.productId}::${item.variantId ?? "BASE"}`;
-    const existing = byKey.get(key);
-    const nextQty = Math.min(maxPerLine, (existing?.quantity ?? 0) + Math.floor(item.quantity));
-    byKey.set(key, {
-      productId: item.productId,
-      variantId: item.variantId,
-      quantity: nextQty,
-    });
+  const phoneFree = async (ownId?: string) => phone !== null && (await tx.customer.count({ where: { storeId, phone, ...(ownId ? { id: { not: ownId } } : {}) } })) === 0;
+  const existing = await tx.customer.findUnique({ where: { storeId_emailNormalized: { storeId, emailNormalized } } });
+  if (existing) {
+    // An account keeps what its owner wrote; a guest record fills its empty places.
+    const data = { ...(!existing.name && name ? { name, ...splitName(name) } : {}), ...(!existing.phone && (await phoneFree(existing.id)) ? { phone } : {}) };
+    return Object.keys(data).length > 0 && !existing.hasAccount ? tx.customer.update({ where: { id: existing.id }, data }) : existing;
   }
-
-  return Array.from(byKey.values());
+  return tx.customer.create({
+    data: { storeId, email: emailNormalized, emailNormalized, name: name.trim() || null, ...splitName(name), phone: (await phoneFree()) ? phone : null },
+  });
 }
 
-/**
- * Merges guest wishlist product IDs into the account wishlist without duplicates.
- */
-export function mergeGuestWishlist(guestProductIds: string[], accountProductIds: string[]): string[] {
-  const seen = new Set<string>();
-  const merged: string[] = [];
-
-  for (const id of [...accountProductIds, ...guestProductIds]) {
-    const cleaned = id.trim();
-    if (!cleaned || seen.has(cleaned)) continue;
-    seen.add(cleaned);
-    merged.push(cleaned);
-  }
-  return merged;
+/** After the email was confirmed: orders placed with it before the customer record existed. */
+export async function claimOrdersTx(tx: Tx, customer: { id: string; storeId: string; emailNormalized: string }): Promise<number> {
+  return tx.$executeRaw`UPDATE "Order" SET "customerId" = ${customer.id}
+    WHERE "storeId" = ${customer.storeId} AND "customerId" IS NULL AND lower(btrim("customerEmail")) = ${customer.emailNormalized}`;
 }

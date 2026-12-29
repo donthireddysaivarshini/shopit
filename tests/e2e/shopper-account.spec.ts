@@ -1,64 +1,77 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { storeUrl } from "./helpers";
 
-test.describe("Phase 10 Shopper OTP Accounts, Persistent Cart & Saved Addresses", () => {
-  test("guest cart + free-shipping bar + coupon preview -> OTP login merges cart -> save address -> checkout prefills", async ({
-    page,
-  }) => {
-    test.setTimeout(90_000);
-    const consoleErrors: string[] = [];
-    page.on("console", (msg) => {
-      if (msg.type() === "error") consoleErrors.push(msg.text());
-    });
+/** Phase 7: AU-CUS-01, AU-CUS-09, AC-CUS-03. The whole way of a shopper with an account, on a phone. */
+test.use({ viewport: { width: 390, height: 844 } });
 
-    const uniquePhone = `98${String(Date.now()).slice(-8)}`;
+test("bag as a guest, account by email, address, checkout with the saved address, password sign-in", async ({ page }) => {
+  test.setTimeout(180_000);
+  const problems: string[] = [];
+  page.on("console", (msg) => void (msg.type() === "error" && problems.push(msg.text())));
+  const email = `e2e_shopper_${Date.now()}@test.local`;
+  const shop = (path: string) => storeUrl("demo", path);
 
-    // 1. Add product as guest
-    await page.goto(storeUrl("demo"));
-    await page.getByRole("link", { name: /Ethiopia Yirgacheffe/i }).first().click();
-    await page.getByRole("button", { name: /Add to cart/i }).click();
-    await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 15000 });
+  await page.goto(shop("/"));
+  await page.getByRole("link", { name: /Ethiopia Yirgacheffe/i }).first().click();
+  await page.getByRole("button", { name: /Add to cart/i }).click();
+  await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 25_000 });
+  await page.goto(shop("/cart"));
+  await expect(page.getByText(/free shipping/i)).toBeVisible({ timeout: 15_000 });
+  await page.getByLabel("Coupon code").fill("WELCOME10");
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByText(/Coupon WELCOME10 applied/i)).toBeVisible({ timeout: 15_000 });
 
-    // 2. Cart page shows free-shipping bar & coupon preview
-    await page.goto(storeUrl("demo", "/cart"));
-    await expect(page.getByText(/free shipping/i)).toBeVisible({ timeout: 15000 });
-    await page.getByLabel("Coupon code").fill("WELCOME10");
-    await page.getByRole("button", { name: "Apply" }).click();
-    await expect(page.getByText(/Coupon WELCOME10 applied/i)).toBeVisible({ timeout: 15000 });
+  // A page of the account asks to sign in and is opened afterwards.
+  await page.goto(shop("/account/addresses"));
+  await expect(page).toHaveURL(/\/account\/login\?returnTo=%2Faccount%2Faddresses/, { timeout: 25_000 });
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await expect(page).toHaveURL(/\/account\/register/, { timeout: 25_000 });
+  await page.getByLabel("First name").fill("Asha");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password").fill("Indigo-Vat-7");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/account\/verify/, { timeout: 25_000 });
+  const code = (await page.getByText(/Test code:/).innerText()).match(/\d{6}/)![0];
+  await page.getByLabel("6-digit code").fill(code === "111111" ? "222222" : "111111");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: /not correct/ })).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel("6-digit code").fill(code);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "My addresses" })).toBeVisible({ timeout: 25_000 });
 
-    // 3. Sign in via OTP on /account
-    await page.goto(storeUrl("demo", "/account"));
-    await page.getByLabel("Mobile number").fill(uniquePhone);
-    await page.getByRole("button", { name: "Send OTP" }).click();
+  await page.getByRole("button", { name: "Add an address" }).click();
+  await page.getByLabel("Name of the receiver").fill("Asha Shopper");
+  await page.getByLabel("Mobile number").fill("9876543210");
+  await page.getByLabel("House number and street").fill("10 Church Street");
+  await page.getByLabel("Pincode").fill("560001");
+  await page.getByLabel("City").fill("Bengaluru");
+  await page.getByLabel("State").selectOption("Karnataka");
+  await page.getByRole("button", { name: "Save address" }).click();
+  await expect(page.getByText("10 Church Street")).toBeVisible({ timeout: 20_000 });
 
-    const devOtpBox = page.getByText(/Dev OTP code:/i);
-    await expect(devOtpBox).toBeVisible({ timeout: 15000 });
-    const otpText = await devOtpBox.textContent();
-    const otpCode = otpText?.match(/(\d{6})/)?.[1] ?? "";
-    expect(otpCode).toHaveLength(6);
+  for (const [path, title] of [["/account", "My account"], ["/account/orders", "My orders"], ["/account/addresses", "My addresses"], ["/account/profile", "My details"]] as const) {
+    await page.goto(shop(path));
+    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible({ timeout: 25_000 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), path).toBeLessThanOrEqual(0);
+    const { violations } = await new AxeBuilder({ page }).include("main").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${path} ${v.id}: ${v.nodes[0].target}`)).toEqual([]);
+  }
 
-    await page.getByLabel("6-digit OTP").fill(otpCode);
-    await page.getByRole("button", { name: /Verify & Sign in/i }).click();
-    await expect(page.getByRole("heading", { name: /Your account|Hi,/i })).toBeVisible({ timeout: 15000 });
+  // The bag of the guest is still there, and the checkout knows the address.
+  await page.goto(shop("/cart"));
+  await expect(page.getByText("Ethiopia Yirgacheffe")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("link", { name: /Checkout/i }).click();
+  await expect(page.getByLabel("Address")).toHaveValue("10 Church Street", { timeout: 25_000 });
+  await expect(page.getByLabel("Pincode")).toHaveValue("560001");
 
-    // 4. Add saved address
-    await page.getByRole("button", { name: "Add address" }).click();
-    await page.getByLabel("Recipient name").fill("Asha Shopper");
-    await page.getByLabel("Address line").fill("10 Church Street");
-    await page.getByLabel("City").fill("Bengaluru");
-    await page.getByLabel("Pincode").fill("560001");
-    await page.getByRole("button", { name: "Save address" }).click();
-    await expect(page.getByText("10 Church Street")).toBeVisible({ timeout: 15000 });
-
-    // 5. Merged cart persists on /cart
-    await page.goto(storeUrl("demo", "/cart"));
-    await expect(page.getByText("Ethiopia Yirgacheffe")).toBeVisible({ timeout: 15000 });
-
-    // 6. Checkout prefills saved address
-    await page.getByRole("link", { name: /Checkout/i }).click();
-    await expect(page.getByLabel("Address")).toHaveValue("10 Church Street", { timeout: 15000 });
-    await expect(page.getByLabel("Pincode")).toHaveValue("560001");
-
-    expect(consoleErrors).toEqual([]);
-  });
+  await page.goto(shop("/account"));
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(shop("/"), { timeout: 25_000 });
+  await page.goto(shop("/account"));
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("Indigo-Vat-7");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "My account" })).toBeVisible({ timeout: 25_000 });
+  expect(problems).toEqual([]);
 });

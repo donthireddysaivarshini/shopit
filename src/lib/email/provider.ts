@@ -4,6 +4,8 @@ export type EmailMessage = {
   text: string;
   html?: string;
   replyTo?: string;
+  /** Name of the sender; the address stays the platform's own. */
+  fromName?: string;
   /** Lets the provider drop a repeated request for the same message. */
   idempotencyKey?: string;
 };
@@ -56,6 +58,13 @@ export class LocalCaptureEmailProvider implements EmailProvider {
   }
 }
 
+/** A store name can hold any sign; in the header of an email only harmless ones may arrive. */
+export function withSenderName(from: string, name: string): string {
+  const address = from.match(/<([^<>]+)>/)?.[1] ?? from.trim();
+  const clean = name.replace(/["<>\\@,;:\r\n\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  return clean ? `"${clean}" <${address}>` : from;
+}
+
 export class ResendEmailProvider implements EmailProvider {
   readonly name = "RESEND";
 
@@ -79,7 +88,7 @@ export class ResendEmailProvider implements EmailProvider {
         },
         signal: AbortSignal.timeout(10_000),
         body: JSON.stringify({
-          from: this.fromAddress,
+          from: message.fromName ? withSenderName(this.fromAddress, message.fromName) : this.fromAddress,
           to: [message.to],
           subject: message.subject,
           text: message.text,

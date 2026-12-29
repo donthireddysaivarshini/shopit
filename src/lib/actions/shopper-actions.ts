@@ -3,313 +3,134 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { normalizeIndianPhone } from "@/lib/gstin";
-import { issueOtpChallenge, verifyOtpChallenge } from "@/lib/otp";
-import {
-  clearShopperSessionCookie,
-  getAuthenticatedShopper,
-  setShopperSessionCookie,
-} from "@/lib/shopper-auth";
-import { getCart, mergeGuestCartIntoCustomer } from "@/lib/cart";
+import { INDIAN_STATE_CODES, normalizeIndianPhone } from "@/lib/gstin";
+import { getAuthenticatedShopper } from "@/lib/shopper-auth";
+import { getCart } from "@/lib/cart";
 import { resolveSellableLine } from "@/lib/catalog/sellable";
 import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
-import { mergeGuestWishlistIntoCustomer } from "@/lib/wishlist";
+import { fullName } from "@/lib/customers/identity";
 import { evaluateDiscountRule } from "@/lib/discounts/evaluator";
 import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 
-export type ShopperOtpSendState = {
-  error: string | null;
-  sent: boolean;
-  phone: string;
-  devCode?: string;
-};
+export type ShopperFormState = { error: string | null; success?: string };
 
-export type ShopperOtpVerifyState = {
-  error: string | null;
-  verified: boolean;
-};
+const SIGN_IN = "Please sign in again.";
+const MAX_ADDRESSES = 10;
 
-export type ShopperFormState = {
-  error: string | null;
-  success: string | null;
-};
-
-export async function sendShopperOtpAction(
-  subdomainParam: string,
-  _prev: ShopperOtpSendState,
-  formData: FormData
-): Promise<ShopperOtpSendState> {
-  const target = await getActionStore(subdomainParam);
-  if (!target) return { error: STORE_UNAVAILABLE, sent: false, phone: "" };
-  const { storeId } = target;
-
-  const rawPhone = String(formData.get("phone") ?? "");
-  const phone = normalizeIndianPhone(rawPhone);
-  if (!phone) {
-    return { error: "Enter a valid 10-digit Indian mobile number.", sent: false, phone: rawPhone };
-  }
-
-  const issued = await issueOtpChallenge({
-    target: phone,
-    purpose: "SHOPPER_LOGIN",
-    storeId,
-  });
-
-  if (!issued.ok) {
-    return { error: issued.error, sent: false, phone };
-  }
-
-  return {
-    error: null,
-    sent: true,
-    phone,
-    devCode: issued.devCode,
-  };
+async function signedIn(param: string) {
+  const target = await getActionStore(param);
+  if (!target) return { error: STORE_UNAVAILABLE } as const;
+  const shopper = await getAuthenticatedShopper(target.storeId);
+  return shopper ? ({ error: null, shopper, storeId: target.storeId, path: target.path } as const) : ({ error: SIGN_IN } as const);
 }
 
-export async function verifyShopperOtpAction(
-  subdomainParam: string,
-  _prev: ShopperOtpVerifyState,
-  formData: FormData
-): Promise<ShopperOtpVerifyState> {
-  const target = await getActionStore(subdomainParam);
-  if (!target) return { error: STORE_UNAVAILABLE, verified: false };
-  const { storeId, path } = target;
-
-  const rawPhone = String(formData.get("phone") ?? "");
-  const code = String(formData.get("code") ?? "").trim();
-  const phone = normalizeIndianPhone(rawPhone);
-  if (!phone) {
-    return { error: "Invalid mobile number.", verified: false };
-  }
-
-  const result = await verifyOtpChallenge({
-    target: phone,
-    purpose: "SHOPPER_LOGIN",
-    code,
-    storeId,
-  });
-  if (!result.ok) {
-    return { error: result.error, verified: false };
-  }
-
-  const customer = await prisma.customer.upsert({
-    where: { storeId_phone: { storeId, phone } },
-    create: { storeId, phone, phoneVerifiedAt: new Date() },
-    update: { phoneVerifiedAt: new Date() },
-  });
-
-  // Link any historical orders placed with this phone in this store that weren't linked yet
-  const rawTenDigit = phone.replace(/^\+91/, "");
-  await prisma.order.updateMany({
-    where: {
-      storeId,
-      customerId: null,
-      customerPhone: { in: [phone, rawTenDigit, `91${rawTenDigit}`] },
-    },
-    data: { customerId: customer.id },
-  });
-
-  await setShopperSessionCookie({ customerId: customer.id, storeId, phone: customer.phone });
-  await Promise.all([
-    mergeGuestCartIntoCustomer(storeId, customer.id),
-    mergeGuestWishlistIntoCustomer(storeId, customer.id),
-  ]);
-
-  revalidatePath(path);
-  revalidatePath(`${path}/account`);
-  revalidatePath(`${path}/cart`);
-  revalidatePath(`${path}/wishlist`);
-  return { error: null, verified: true };
-}
-
-export async function logoutShopperAction(subdomainParam: string): Promise<void> {
-  const target = await getActionStore(subdomainParam);
-  if (!target) return;
-  const { storeId, path } = target;
-
-  await clearShopperSessionCookie(storeId);
-  revalidatePath(path);
-  revalidatePath(`${path}/account`);
-  revalidatePath(`${path}/cart`);
-  revalidatePath(`${path}/wishlist`);
-}
+const mobile = z.string().trim().transform((raw, ctx) => {
+  const phone = normalizeIndianPhone(raw);
+  if (phone) return phone;
+  ctx.addIssue({ code: "custom", message: "Enter a 10-digit Indian mobile number." });
+  return z.NEVER;
+});
+const limited = (max: number, label: string) => z.string().trim().max(max, `${label} can have at most ${max} characters.`);
 
 const profileSchema = z.object({
-  name: z.string().trim().min(1, "Name is required.").max(120),
-  email: z.string().trim().email("Enter a valid email address.").max(254).or(z.literal("")),
+  firstName: limited(60, "The first name").min(1, "Enter your first name."),
+  lastName: limited(60, "The last name").default("").transform((v) => v || null),
+  phone: z.string().trim().transform((v) => v || null).pipe(mobile.nullable()),
+  acceptsMarketing: z.string().optional().transform((v) => v === "on"),
 });
 
-export async function updateShopperProfileAction(
-  subdomainParam: string,
-  _prev: ShopperFormState,
-  formData: FormData
-): Promise<ShopperFormState> {
-  const target = await getActionStore(subdomainParam);
-  if (!target) return { error: STORE_UNAVAILABLE, success: null };
-  const { storeId, path } = target;
-
-  const shopper = await getAuthenticatedShopper(storeId);
-  if (!shopper) return { error: "Please sign in to update your profile.", success: null };
-
-  const parsed = profileSchema.safeParse({
-    name: formData.get("name") ?? "",
-    email: formData.get("email") ?? "",
-  });
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Invalid profile details.", success: null };
+/** The email is not here: it is the identity and needs a confirmed code. */
+export async function updateShopperProfileAction(param: string, _prev: ShopperFormState, formData: FormData): Promise<ShopperFormState> {
+  void _prev;
+  const who = await signedIn(param);
+  if (who.error !== null) return { error: who.error };
+  const { shopper, storeId, path } = who;
+  const parsed = profileSchema.safeParse({ ...Object.fromEntries(formData), phone: String(formData.get("phone") ?? "").trim() });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { phone, acceptsMarketing, ...names } = parsed.data;
+  if (phone && phone !== shopper.phone && (await prisma.customer.count({ where: { storeId, phone, id: { not: shopper.id } } })) > 0) {
+    return { error: "This number cannot be saved here. You can still use it in your addresses." };
   }
-
   await prisma.customer.update({
     where: { id: shopper.id },
     data: {
-      name: parsed.data.name,
-      email: parsed.data.email || null,
+      ...names, name: fullName(names.firstName, names.lastName), phone, acceptsMarketing,
+      ...(acceptsMarketing !== shopper.acceptsMarketing ? { marketingConsentAt: acceptsMarketing ? new Date() : null } : {}),
     },
   });
-
-  revalidatePath(`${path}/account`);
-  return { error: null, success: "Profile saved." };
+  revalidatePath(`${path}/account`, "layout");
+  return { error: null, success: "Saved." };
 }
 
+const STATE_CODE = new Map(Object.entries(INDIAN_STATE_CODES).map(([code, name]) => [name.toLowerCase(), code]));
 const addressSchema = z.object({
-  label: z.string().trim().min(1).max(40).default("Home"),
-  recipientName: z.string().trim().min(1, "Recipient name is required.").max(120),
-  phone: z.string().trim().regex(/^[+\d\s()-]{7,20}$/, "Enter a valid phone number."),
-  addressLine: z.string().trim().min(3, "Address is required.").max(300),
-  city: z.string().trim().min(1, "City is required.").max(100),
-  state: z.string().trim().max(100).optional().default(""),
-  pincode: z.string().trim().regex(/^\d{6}$/, "Enter a valid 6-digit pincode."),
-  isDefault: z.boolean().optional().default(false),
+  label: limited(40, "The label").default("").transform((v) => v || "Home"),
+  recipientName: limited(120, "The name").min(1, "Enter the name of the person who receives the parcel."),
+  phone: mobile,
+  addressLine: limited(300, "The address").min(3, "Enter house number and street."),
+  addressLine2: limited(200, "The second line").default("").transform((v) => v || null),
+  landmark: limited(120, "The landmark").default("").transform((v) => v || null),
+  city: limited(100, "The city").min(1, "Enter the city."),
+  state: z.string().trim().refine((v) => STATE_CODE.has(v.toLowerCase()), "Choose the state."),
+  pincode: z.string().trim().regex(/^[1-9]\d{5}$/, "Enter a valid 6-digit pincode."),
+  isDefault: z.string().optional().transform((v) => v === "on"),
 });
 
-export async function saveShopperAddressAction(
-  subdomainParam: string,
-  _prev: ShopperFormState,
-  formData: FormData
-): Promise<ShopperFormState> {
-  const target = await getActionStore(subdomainParam);
-  if (!target) return { error: STORE_UNAVAILABLE, success: null };
-  const { storeId, path } = target;
+export async function saveShopperAddressAction(param: string, addressId: string | null, _prev: ShopperFormState, formData: FormData): Promise<ShopperFormState> {
+  void _prev;
+  const who = await signedIn(param);
+  if (who.error !== null) return { error: who.error };
+  const { shopper, storeId, path } = who;
+  const parsed = addressSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { isDefault, ...fields } = parsed.data;
+  const data = { ...fields, stateCode: STATE_CODE.get(fields.state.toLowerCase())! };
 
-  const shopper = await getAuthenticatedShopper(storeId);
-  if (!shopper) return { error: "Please sign in to save addresses.", success: null };
-
-  const parsed = addressSchema.safeParse({
-    label: formData.get("label") ?? "Home",
-    recipientName: formData.get("recipientName") ?? "",
-    phone: formData.get("phone") ?? shopper.phone,
-    addressLine: formData.get("addressLine") ?? "",
-    city: formData.get("city") ?? "",
-    state: formData.get("state") ?? "",
-    pincode: formData.get("pincode") ?? "",
-    isDefault: formData.get("isDefault") === "on" || formData.get("isDefault") === "true",
+  const error = await prisma.$transaction(async (tx) => {
+    // One change at a time per customer, so there is always exactly one default.
+    await tx.$executeRaw`SELECT 1 FROM "Customer" WHERE id = ${shopper.id} FOR UPDATE`;
+    const own = await tx.customerAddress.findMany({ where: { storeId, customerId: shopper.id }, select: { id: true, isDefault: true } });
+    const existing = own.find((a) => a.id === addressId);
+    if (addressId && !existing) return "This address no longer exists.";
+    if (!addressId && own.length >= MAX_ADDRESSES) return `You can save ${MAX_ADDRESSES} addresses. Delete one first.`;
+    const makeDefault = isDefault || own.length === 0 || existing?.isDefault === true;
+    if (makeDefault) await tx.customerAddress.updateMany({ where: { storeId, customerId: shopper.id }, data: { isDefault: false } });
+    if (existing) await tx.customerAddress.update({ where: { id: existing.id }, data: { ...data, isDefault: makeDefault } });
+    else await tx.customerAddress.create({ data: { ...data, storeId, customerId: shopper.id, isDefault: makeDefault } });
+    return null;
   });
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Please check your address.", success: null };
-  }
-
-  const addressId = String(formData.get("addressId") ?? "").trim();
-
-  await prisma.$transaction(async (tx) => {
-    const existingCount = await tx.customerAddress.count({
-      where: { storeId, customerId: shopper.id },
-    });
-    const makeDefault = parsed.data.isDefault || existingCount === 0;
-    if (makeDefault) {
-      await tx.customerAddress.updateMany({
-        where: { storeId, customerId: shopper.id },
-        data: { isDefault: false },
-      });
-    }
-
-    if (addressId) {
-      const existing = await tx.customerAddress.findFirst({
-        where: { id: addressId, storeId, customerId: shopper.id },
-      });
-      if (!existing) throw new Error("Address not found.");
-      await tx.customerAddress.update({
-        where: { id: existing.id },
-        data: {
-          label: parsed.data.label,
-          recipientName: parsed.data.recipientName,
-          phone: parsed.data.phone,
-          addressLine: parsed.data.addressLine,
-          city: parsed.data.city,
-          state: parsed.data.state || null,
-          pincode: parsed.data.pincode,
-          isDefault: makeDefault,
-        },
-      });
-    } else {
-      await tx.customerAddress.create({
-        data: {
-          storeId,
-          customerId: shopper.id,
-          label: parsed.data.label,
-          recipientName: parsed.data.recipientName,
-          phone: parsed.data.phone,
-          addressLine: parsed.data.addressLine,
-          city: parsed.data.city,
-          state: parsed.data.state || null,
-          pincode: parsed.data.pincode,
-          isDefault: makeDefault,
-        },
-      });
-    }
-  });
-
-  revalidatePath(`${path}/account`);
+  if (error) return { error };
+  revalidatePath(`${path}/account`, "layout");
   revalidatePath(`${path}/checkout`);
   return { error: null, success: "Address saved." };
 }
 
-export async function setDefaultShopperAddressAction(
-  subdomainParam: string,
-  addressId: string
-): Promise<void> {
-  const target = await getActionStore(subdomainParam);
-  if (!target) return;
-  const { storeId, path } = target;
-
-  const shopper = await getAuthenticatedShopper(storeId);
-  if (!shopper) return;
-
+export async function setDefaultShopperAddressAction(param: string, addressId: string): Promise<void> {
+  const who = await signedIn(param);
+  if (who.error !== null) return;
+  const { shopper, storeId, path } = who;
   await prisma.$transaction(async (tx) => {
-    const existing = await tx.customerAddress.findFirst({
-      where: { id: addressId, storeId, customerId: shopper.id },
-    });
-    if (!existing) return;
-    await tx.customerAddress.updateMany({
-      where: { storeId, customerId: shopper.id },
-      data: { isDefault: false },
-    });
-    await tx.customerAddress.update({
-      where: { id: existing.id },
-      data: { isDefault: true },
-    });
+    await tx.$executeRaw`SELECT 1 FROM "Customer" WHERE id = ${shopper.id} FOR UPDATE`;
+    if (!(await tx.customerAddress.findFirst({ where: { id: addressId, storeId, customerId: shopper.id }, select: { id: true } }))) return;
+    await tx.customerAddress.updateMany({ where: { storeId, customerId: shopper.id }, data: { isDefault: false } });
+    await tx.customerAddress.update({ where: { id: addressId }, data: { isDefault: true } });
   });
-
-  revalidatePath(`${path}/account`);
+  revalidatePath(`${path}/account`, "layout");
   revalidatePath(`${path}/checkout`);
 }
 
-export async function deleteShopperAddressAction(
-  subdomainParam: string,
-  addressId: string
-): Promise<void> {
-  const target = await getActionStore(subdomainParam);
-  if (!target) return;
-  const { storeId, path } = target;
-
-  const shopper = await getAuthenticatedShopper(storeId);
-  if (!shopper) return;
-
-  await prisma.customerAddress.deleteMany({
-    where: { id: addressId, storeId, customerId: shopper.id },
+/** When the default goes, the newest of the others takes its place. */
+export async function deleteShopperAddressAction(param: string, addressId: string): Promise<void> {
+  const who = await signedIn(param);
+  if (who.error !== null) return;
+  const { shopper, storeId, path } = who;
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT 1 FROM "Customer" WHERE id = ${shopper.id} FOR UPDATE`;
+    await tx.customerAddress.deleteMany({ where: { id: addressId, storeId, customerId: shopper.id } });
+    const left = await tx.customerAddress.findMany({ where: { storeId, customerId: shopper.id }, orderBy: { updatedAt: "desc" } });
+    if (left.length > 0 && !left.some((a) => a.isDefault)) await tx.customerAddress.update({ where: { id: left[0].id }, data: { isDefault: true } });
   });
-
-  revalidatePath(`${path}/account`);
+  revalidatePath(`${path}/account`, "layout");
   revalidatePath(`${path}/checkout`);
 }
 

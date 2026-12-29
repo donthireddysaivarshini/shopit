@@ -7,7 +7,7 @@ describe("Shopper session isolation (SEC-06) & cart merge (Unit)", () => {
     const token = createShopperToken({
       customerId: "cust_123",
       storeId: "store_alpha",
-      phone: "+919876543210",
+      sessionVersion: 3,
     });
 
     const valid = verifyShopperToken(token, "store_alpha");
@@ -23,14 +23,14 @@ describe("Shopper session isolation (SEC-06) & cart merge (Unit)", () => {
     const token = createShopperToken({
       customerId: "cust_123",
       storeId: "store_alpha",
-      phone: "+919876543210",
+      sessionVersion: 3,
     });
     const [payload, sig] = token.split(".");
     expect(verifyShopperToken(`${payload}.${sig}x`, "store_alpha")).toBeNull();
     expect(verifyShopperToken("not-a-valid-token", "store_alpha")).toBeNull();
 
     const expired = createShopperToken(
-      { customerId: "cust_123", storeId: "store_alpha", phone: "+919876543210" },
+      { customerId: "cust_123", storeId: "store_alpha", sessionVersion: 3 },
       -10
     );
     expect(verifyShopperToken(expired, "store_alpha")).toBeNull();

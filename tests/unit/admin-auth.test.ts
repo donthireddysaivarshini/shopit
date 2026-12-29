@@ -10,7 +10,7 @@ describe("Phase 18 Super-Admin Auth Isolation (SEC-07) & TOTP (Unit)", () => {
     expect(parsed?.sub).toBe("adm_1");
     expect(parsed?.aud).toBe("shopit_admin");
 
-    const shopperToken = createShopperToken({ customerId: "c1", storeId: "s1", phone: "+919876543210" });
+    const shopperToken = createShopperToken({ customerId: "c1", storeId: "s1", sessionVersion: 1 });
     expect(verifyAdminToken(shopperToken)).toBeNull();
     expect(verifyAdminToken(`${adminToken}tamper`)).toBeNull();
   });

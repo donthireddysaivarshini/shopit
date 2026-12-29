@@ -134,7 +134,7 @@ export async function getStoreCustomersCrm(storeId: string, q?: string) {
 }
 
 export function serializeCustomersCsv(
-  rows: Array<{ name: string; phone: string; email: string; orderCount: number; totalSpendInPaise: number; lastOrderAt: Date | null }>
+  rows: Array<{ name: string; phone: string | null; email: string; orderCount: number; totalSpendInPaise: number; lastOrderAt: Date | null }>
 ): string {
   const headers = ["Name", "Phone", "Email", "Orders", "Total Spend (INR)", "Last Order Date"];
   const lines = [headers.map(escapeCsvCell).join(",")];

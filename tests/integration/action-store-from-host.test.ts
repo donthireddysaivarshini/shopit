@@ -12,7 +12,7 @@ vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session }
 import { addToCartAction } from "@/lib/actions/cart-actions";
 import { checkoutAction } from "@/lib/actions/checkout-actions";
 import { submitReviewAction } from "@/lib/actions/review-actions";
-import { sendShopperOtpAction } from "@/lib/actions/shopper-actions";
+import { requestShopperEmailCodeAction } from "@/lib/actions/shopper-auth-actions";
 import { submitContactMessageAction } from "@/lib/actions/storefront-content-actions";
 import { dispatchStoreNotification } from "@/lib/notifications/channels";
 import { toPreviewParam } from "@/lib/preview";
@@ -66,7 +66,7 @@ describe("Public actions take the store from the host", () => {
       await prisma.store.update({ where: { id: fx.storeA.id }, data });
       expect((await addToCartAction("a", productA, form({ quantity: "1" }))).error).toBeTruthy();
       expect((await checkoutAction("a", { error: null }, form({}))).error).toMatch(/not currently accepting/);
-      expect((await sendShopperOtpAction("a", { error: null, sent: false, phone: "" }, form({ phone: "9876543210" }))).sent).toBe(false);
+      expect((await requestShopperEmailCodeAction("a", { error: null }, form({ email: "x@example.com" }))).error).toBeTruthy();
     }
     await prisma.store.update({ where: { id: fx.storeA.id }, data: { status: "ACTIVE", maintenanceMode: false } });
   });

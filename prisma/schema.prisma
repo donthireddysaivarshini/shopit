@@ -130,6 +130,10 @@ enum OtpPurpose {
   MERCHANT_2FA
   EMAIL_CHANGE
   SHOPPER_LOGIN
+  SHOPPER_EMAIL_VERIFY
+  SHOPPER_EMAIL_LOGIN
+  SHOPPER_PASSWORD_RESET
+  SHOPPER_ACCOUNT_DELETE
   COD_CONFIRM
 }
 
@@ -1112,23 +1116,61 @@ model BillingInvoice {
 
 // ---------- Shoppers, Persistent Cart & Wishlist (Phase 10 / M08) ----------
 
+/// A person who buys in one store. The same person in another store is another, unrelated row (ADR-004).
 model Customer {
-  id              String            @id @default(cuid())
-  storeId         String
-  store           Store             @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  phone           String
-  email           String?
-  name            String?
-  phoneVerifiedAt DateTime?
-  addresses       CustomerAddress[]
-  cart            Cart?
-  wishlistItems   WishlistItem[]
-  orders          Order[]
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @updatedAt
+  id                  String             @id @default(cuid())
+  storeId             String
+  store               Store              @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  phone               String?
+  email               String?
+  /// Lower case, without spaces around it. The identity inside the store.
+  emailNormalized     String?
+  emailVerifiedAt     DateTime?
+  passwordHash        String?
+  /// False for the record that a guest checkout creates.
+  hasAccount          Boolean            @default(false)
+  /// First and last name together; kept equal to them.
+  name                String?
+  firstName           String?
+  lastName            String?
+  phoneVerifiedAt     DateTime?
+  acceptsMarketing    Boolean            @default(false)
+  marketingConsentAt  DateTime?
+  /// A higher number ends all earlier sessions.
+  sessionVersion      Int                @default(1)
+  failedLoginAttempts Int                @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  /// Only the merchant sees notes and tags.
+  notes               String?
+  tags                String[]           @default([])
+  status              String             @default("ACTIVE") // "ACTIVE" | "BLOCKED"
+  /// Personal details were removed at the customer's request.
+  deletedAt           DateTime?
+  identities          CustomerIdentity[]
+  addresses           CustomerAddress[]
+  cart                Cart?
+  wishlistItems       WishlistItem[]
+  orders              Order[]
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
 
   @@unique([storeId, phone])
+  @@unique([storeId, emailNormalized])
   @@index([storeId, email])
+}
+
+/// Sign-in with another service, for example Google (Phase 14).
+model CustomerIdentity {
+  id              String   @id @default(cuid())
+  customerId      String
+  customer        Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  storeId         String
+  provider        String
+  providerSubject String
+  createdAt       DateTime @default(now())
+
+  @@unique([storeId, provider, providerSubject])
 }
 
 model CustomerAddress {
@@ -1141,6 +1183,11 @@ model CustomerAddress {
   recipientName String
   phone         String
   addressLine   String
+  addressLine2  String?
+  landmark      String?
+  country       String   @default("IN")
+  /// GST code of the state, for the place of supply.
+  stateCode     String?
   city          String
   state         String?
   pincode       String

@@ -2,6 +2,7 @@
 
 import { randomBytes } from "crypto";
 import { redirect } from "next/navigation";
+import { findOrCreateCustomerTx } from "@/lib/customers/identity";
 import { prisma } from "@/lib/db";
 import { getCart, clearCart } from "@/lib/cart";
 import { OutOfStockError, reserveOrDeductStockTx } from "@/lib/inventory";
@@ -208,20 +209,9 @@ export async function checkoutAction(
         immediateDeduct: shouldDeductNow,
       });
 
-      let customerId: string | null = authenticatedShopper?.id ?? null;
-      if (!customerId && normalizedPhone) {
-        const customer = await tx.customer.upsert({
-          where: { storeId_phone: { storeId, phone: normalizedPhone } },
-          create: {
-            storeId,
-            phone: normalizedPhone,
-            name: customerName,
-            email: customerEmail,
-          },
-          update: {},
-        });
-        customerId = customer.id;
-      }
+      // A guest is found by email and never signed in by it (AU-11).
+      const customer = authenticatedShopper ?? (await findOrCreateCustomerTx(tx, { storeId, email: customerEmail, phone: normalizedPhone, name: customerName }));
+      const customerId = customer.id;
 
       const order = await tx.order.create({
         data: {

@@ -10,8 +10,14 @@ export interface OtpDeliveryResult {
   channel: "email" | "sms" | "mock";
 }
 
+/** Codes for shoppers are sent in the name of the store. */
+export type OtpStore = { id: string; name: string };
+const SHOPPER_REASON: Partial<Record<OtpPurpose, "register" | "login" | "reset" | "delete">> = {
+  SHOPPER_EMAIL_VERIFY: "register", SHOPPER_EMAIL_LOGIN: "login", SHOPPER_PASSWORD_RESET: "reset", SHOPPER_ACCOUNT_DELETE: "delete",
+};
+
 export interface OtpProvider {
-  send(target: string, code: string, purpose: OtpPurpose, challengeId: string, expiresAt: Date): Promise<OtpDeliveryResult>;
+  send(target: string, code: string, purpose: OtpPurpose, challengeId: string, expiresAt: Date, store?: OtpStore): Promise<OtpDeliveryResult>;
 }
 
 class MockOtpProvider implements OtpProvider {
@@ -28,16 +34,16 @@ class MockOtpProvider implements OtpProvider {
 
 /** Emails go through the outbox, so a busy provider means a retry and not a lost code. */
 class EmailOtpProvider implements OtpProvider {
-  async send(target: string, code: string, purpose: OtpPurpose, challengeId: string, expiresAt: Date): Promise<OtpDeliveryResult> {
+  async send(target: string, code: string, purpose: OtpPurpose, challengeId: string, expiresAt: Date, store?: OtpStore): Promise<OtpDeliveryResult> {
     if (!isPlatformEmailConfigured()) return { delivered: false, channel: "email" };
-    const logId = await queueEmail(prisma, {
-      type: purpose === "EMAIL_CHANGE" ? "EMAIL_CHANGE_CODE" : "VERIFY_EMAIL",
-      vars: {},
-      secrets: { code },
-      to: target,
-      dedupeKey: `otp:${challengeId}`,
-      notAfter: expiresAt,
-    });
+    const reason = SHOPPER_REASON[purpose];
+    const common = { secrets: { code }, to: target, dedupeKey: `otp:${challengeId}`, notAfter: expiresAt };
+    const logId = await queueEmail(
+      prisma,
+      reason && store
+        ? { type: "SHOPPER_CODE", vars: { storeName: store.name, reason }, storeId: store.id, ...common }
+        : { type: purpose === "EMAIL_CHANGE" ? "EMAIL_CHANGE_CODE" : "VERIFY_EMAIL", vars: {}, ...common }
+    );
     await deliverSoon(logId);
     return { delivered: true, channel: "email" };
   }
@@ -84,11 +90,12 @@ export async function issueOtpChallenge(input: {
   target: string;
   purpose: OtpPurpose;
   storeId?: string | null;
+  storeName?: string;
   ttlSeconds?: number;
 }): Promise<CreateOtpResult> {
   const target = input.target.trim().toLowerCase();
   const limit = await checkRateLimit({
-    key: `otp:send:${input.purpose}:${target}`,
+    key: `otp:send:${input.purpose}:${input.storeId ?? ""}:${target}`,
     limit: 3,
     windowSeconds: 600,
   });
@@ -127,7 +134,7 @@ export async function issueOtpChallenge(input: {
   });
 
   const provider = getOtpProvider(target);
-  const delivery = await provider.send(target, code, input.purpose, challenge.id, expiresAt);
+  const delivery = await provider.send(target, code, input.purpose, challenge.id, expiresAt, input.storeId && input.storeName ? { id: input.storeId, name: input.storeName } : undefined);
   if (!delivery.delivered) {
     return { ok: false, error: "Could not deliver verification code. Please try again." };
   }
@@ -169,7 +176,12 @@ export async function verifyOtpChallenge(input: {
   if (challenge.expiresAt < new Date()) {
     return { ok: false, error: "Verification code has expired. Please request a new code." };
   }
-  if (challenge.attempts >= challenge.maxAttempts) {
+  // Counted before the comparison and in one step, so tries at the same moment cannot exceed the limit.
+  const counted = await prisma.otpChallenge.updateMany({
+    where: { id: challenge.id, consumedAt: null, attempts: { lt: challenge.maxAttempts } },
+    data: { attempts: { increment: 1 } },
+  });
+  if (counted.count === 0) {
     return { ok: false, error: "Maximum verification attempts exceeded. Please request a new code." };
   }
 
@@ -178,10 +190,6 @@ export async function verifyOtpChallenge(input: {
   const matches = expectedBuf.length === candidateBuf.length && timingSafeEqual(expectedBuf, candidateBuf);
 
   if (!matches) {
-    await prisma.otpChallenge.update({
-      where: { id: challenge.id },
-      data: { attempts: { increment: 1 } },
-    });
     const remaining = challenge.maxAttempts - (challenge.attempts + 1);
     return {
       ok: false,
@@ -189,10 +197,7 @@ export async function verifyOtpChallenge(input: {
     };
   }
 
-  await prisma.otpChallenge.update({
-    where: { id: challenge.id },
-    data: { consumedAt: new Date() },
-  });
-
+  const used = await prisma.otpChallenge.updateMany({ where: { id: challenge.id, consumedAt: null }, data: { consumedAt: new Date() } });
+  if (used.count === 0) return { ok: false, error: "This code was already used. Please request a new one." };
   return { ok: true, target };
 }

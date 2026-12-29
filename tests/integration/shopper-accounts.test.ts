@@ -120,7 +120,7 @@ describe("Phase 10 Shopper OTP Accounts, Cart & Wishlist Merge (Integration)", (
     });
     customerAId = customer.id;
 
-    const tokenA = createShopperToken({ customerId: customer.id, storeId: storeAId, phone });
+    const tokenA = createShopperToken({ customerId: customer.id, storeId: storeAId, sessionVersion: 1 });
     expect(verifyShopperToken(tokenA, storeAId)?.sub).toBe(customer.id);
     expect(verifyShopperToken(tokenA, storeBId)).toBeNull();
     expect(getShopperCookieName(storeAId)).not.toBe(getShopperCookieName(storeBId));

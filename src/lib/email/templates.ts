@@ -13,9 +13,14 @@ export type PlatformEmail =
   | { type: "EMAIL_CHANGE_CODE"; vars: Record<string, never>; secrets: { code: string } }
   | { type: "EMAIL_CHANGED"; vars: { newEmail: string }; secrets?: undefined }
   | { type: "STAFF_INVITE"; vars: { storeName: string; role: string }; secrets: { inviteUrl: string } }
-  | { type: "STORE_CLOSED"; vars: { storeName: string; purgeOn: string }; secrets?: undefined };
+  | { type: "STORE_CLOSED"; vars: { storeName: string; purgeOn: string }; secrets?: undefined }
+  // To shoppers, in the name of the store.
+  | { type: "SHOPPER_CODE"; vars: { storeName: string; reason: "register" | "login" | "reset" | "delete" }; secrets: { code: string } }
+  | { type: "SHOPPER_HAS_ACCOUNT"; vars: { storeName: string; loginUrl: string; resetUrl: string }; secrets?: undefined }
+  | { type: "SHOPPER_LOCKED"; vars: { storeName: string; resetUrl: string }; secrets?: undefined }
+  | { type: "SHOPPER_PASSWORD_CHANGED"; vars: { storeName: string; resetUrl: string }; secrets?: undefined };
 
-type Rendered = { subject: string; text: string };
+type Rendered = { subject: string; text: string; /** Shown as the sender instead of Shopit. */ fromName?: string };
 
 const IGNORE = "If this was not you, you can ignore this email.";
 
@@ -97,6 +102,32 @@ export function renderPlatformEmail(type: string, data: Record<string, string>):
           "",
           `Its data is kept until ${data.purgeOn}. Until then you can reopen the store in its settings.`
         ),
+      };
+    case "SHOPPER_CODE": {
+      const use = { register: "Enter it to finish your account.", login: "Enter it to sign in.", reset: "Enter it to choose a new password.", delete: "Enter it to delete your account." }[data.reason];
+      return {
+        fromName: data.storeName,
+        subject: `${data.code} is your ${data.storeName} code`,
+        text: lines(`Your code for ${data.storeName}: ${data.code}`, "", use ?? "", "It works for 10 minutes. Never share it.", IGNORE),
+      };
+    }
+    case "SHOPPER_HAS_ACCOUNT":
+      return {
+        fromName: data.storeName,
+        subject: `You already have an account at ${data.storeName}`,
+        text: lines(`Someone tried to create an account at ${data.storeName} with this email address, which already has one.`, "", `Sign in: ${data.loginUrl}`, `Forgot your password? ${data.resetUrl}`, "", IGNORE),
+      };
+    case "SHOPPER_LOCKED":
+      return {
+        fromName: data.storeName,
+        subject: `Your ${data.storeName} account is locked for 15 minutes`,
+        text: lines("There were 5 wrong password attempts, so sign-in with a password is locked for 15 minutes.", "", `If this was not you, choose a new password: ${data.resetUrl}`),
+      };
+    case "SHOPPER_PASSWORD_CHANGED":
+      return {
+        fromName: data.storeName,
+        subject: `Your ${data.storeName} password was changed`,
+        text: lines("Your password was changed and all other devices were signed out.", "", `If this was not you, choose a new password now: ${data.resetUrl}`),
       };
   }
   throw new Error(`Unknown email type: ${type}`);

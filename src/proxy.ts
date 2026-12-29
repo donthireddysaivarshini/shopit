@@ -5,6 +5,7 @@ import { classifyHost, isStoreHost } from "@/lib/hosts";
 import { toSharedPreviewParam } from "@/lib/preview";
 import { isValidPreviewKey, PREVIEW_COOKIE, PREVIEW_LINK_SECONDS } from "@/lib/preview-key";
 import { decideRoute } from "@/lib/routing";
+import { renewedShopperCookies, shopperCookieOptions } from "@/lib/shopper-auth";
 import { buildSecurityHeadersForHost } from "@/lib/security-headers";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { checkStorefrontGate } from "@/lib/storefront-gate";
@@ -65,7 +66,9 @@ async function handle(req: NextRequest, signedIn: boolean): Promise<Response> {
       }
       const target = req.nextUrl.clone();
       target.pathname = decision.path;
-      return respond(NextResponse.rewrite(target));
+      const response = respond(NextResponse.rewrite(target));
+      if (decision.store) for (const { name, value } of renewedShopperCookies(req.cookies.getAll())) response.cookies.set(name, value, shopperCookieOptions());
+      return response;
     }
 
     default:

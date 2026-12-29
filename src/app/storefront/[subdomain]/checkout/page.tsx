@@ -84,7 +84,7 @@ export default async function CheckoutPage({
             ? {
                 name: shopper.name ?? "",
                 email: shopper.email ?? "",
-                phone: shopper.phone,
+                phone: shopper.phone ?? "",
               }
             : null
         }

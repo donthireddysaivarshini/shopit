@@ -3,7 +3,7 @@ import { getCart } from "@/lib/cart";
 import { prisma } from "@/lib/db";
 import { isSubscriptionEntitledNow, parseEntitlements } from "@/lib/entitlements";
 import { isPreviewParam } from "@/lib/preview";
-import { getShopperSession } from "@/lib/shopper-auth";
+import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { getStorePromises } from "@/lib/store-promises";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { storefrontPath } from "@/lib/storefront-url";
@@ -51,7 +51,7 @@ export async function loadThemeFrame(store: Store, param: string) {
     load(store, param, ["header", "footer"] as const),
     getCart(store.id),
     getWishlist(store.id),
-    getShopperSession(store.id),
+    getAuthenticatedShopper(store.id),
     prisma.policyPage.findMany({ where: { storeId: store.id, isPublished: true }, select: { slug: true, title: true }, orderBy: { slug: "asc" } }),
     prisma.storeProfile.findUnique({ where: { storeId: store.id } }),
     prisma.merchantIntegration.findMany({ where: { storeId: store.id, category: "PAYMENT", isEnabled: true }, select: { provider: true } }),

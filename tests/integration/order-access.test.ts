@@ -29,7 +29,7 @@ describe("Order access", () => {
 
   beforeAll(async () => {
     fx = await createTwoStoreFixture("oa");
-    const customer = await prisma.customer.create({ data: { storeId: fx.storeA.id, phone: "+919811111111", name: "Owner" } });
+    const customer = await prisma.customer.create({ data: { storeId: fx.storeA.id, phone: "+919811111111", name: "Owner", hasAccount: true } });
     ownerId = customer.id;
     order = await prisma.order.create({
       data: {
@@ -82,10 +82,10 @@ describe("Order access", () => {
 
   it("the owner may open it, another customer may not", async () => {
     const as = (customerId: string) =>
-      cookieJar.set(getShopperCookieName(fx.storeA.id), createShopperToken({ customerId, storeId: fx.storeA.id, phone: "+919811111111" }));
+      cookieJar.set(getShopperCookieName(fx.storeA.id), createShopperToken({ customerId, storeId: fx.storeA.id, sessionVersion: 1 }));
     as(ownerId);
     expect(await canAccessOrder(order)).toBe(true);
-    const other = await prisma.customer.create({ data: { storeId: fx.storeA.id, phone: "+919822222222", name: "Other" } });
+    const other = await prisma.customer.create({ data: { storeId: fx.storeA.id, phone: "+919822222222", name: "Other", hasAccount: true } });
     as(other.id);
     expect(await canAccessOrder(order)).toBe(false);
   });

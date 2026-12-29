@@ -233,7 +233,14 @@ export async function mergeGuestCartIntoCustomer(
       variantId: r.variantId ?? undefined,
       quantity: r.quantity,
     }));
-    const merged = mergeCartLines(existing, validGuestItems);
+    const inStock = (item: CartItem) => {
+      const product = validProducts.find((p) => p.id === item.productId);
+      if (!product || !product.trackInventory || product.continueSellingOutOfStock) return item.quantity;
+      const stock = item.variantId ? (product.variants.find((v) => v.id === item.variantId)?.inventory ?? 0) : product.inventory;
+      return Math.min(item.quantity, Math.max(1, stock));
+    };
+    // Both bags together must not promise more than there is (AU-CUS-09).
+    const merged = mergeCartLines(existing, validGuestItems).map((item) => ({ ...item, quantity: inStock(item) }));
 
     await prisma.$transaction(async (tx) => {
       for (const item of merged) {
