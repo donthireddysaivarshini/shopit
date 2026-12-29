@@ -6,6 +6,7 @@ import { getStoreByParam } from "@/lib/store-resolution";
 import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { canAccessOrder, isInvoiceAvailable } from "@/lib/order-access";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
+import { OrderTotals } from "@/components/storefront/order-totals";
 import { formatPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { ClearCartOnPaid } from "@/components/storefront/clear-cart-on-paid";
@@ -30,10 +31,12 @@ export const metadata = { ...PRIVATE_PAGE, title: "Your order" };
 
 export default async function OrderConfirmationPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ subdomain: string; orderId: string }>;
+  searchParams: Promise<{ payment?: string }>;
 }) {
-  const { subdomain, orderId } = await params;
+  const [{ subdomain, orderId }, { payment }] = await Promise.all([params, searchParams]);
   const store = await getStoreByParam(subdomain);
   if (!store) notFound();
 
@@ -64,6 +67,9 @@ export default async function OrderConfirmationPage({
     order.status === "DELIVERED" ||
     (isCod && order.status === "PENDING_PAYMENT");
 
+  const waiting = order.status === "PENDING_PAYMENT" && !isCod;
+  const hold = waiting ? await prisma.stockReservation.findFirst({ where: { orderId: order.id, storeId: store.id, status: "ACTIVE", expiresAt: { gt: new Date() } }, select: { expiresAt: true } }) : null;
+
   return (
     <div className="mx-auto max-w-lg text-center">
       <ClearCartOnPaid subdomainParam={subdomain} isPaid={isGood} />
@@ -83,7 +89,8 @@ export default async function OrderConfirmationPage({
         Order <span className="font-mono">{order.orderNumber}</span>
         <StatusBadge status={order.status} />
       </p>
-      <p className="mt-1 text-sm opacity-70">{copy.detail}</p>
+      <p className="mt-1 text-sm opacity-70">{waiting && payment === "not-started" ? "The payment page could not be opened, and nothing was charged. Please contact the store to finish this order." : copy.detail}</p>
+      {hold && <p className="mt-1 text-sm">Your items are held until {hold.expiresAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}.</p>}
 
       <div className="mt-8 space-y-2 rounded-lg border border-current/10 p-4 text-left">
         {order.items.map((item) => (
@@ -95,19 +102,8 @@ export default async function OrderConfirmationPage({
             <span>{formatPaise(item.priceInPaiseSnapshot * item.quantity)}</span>
           </div>
         ))}
-        <div className="flex justify-between border-t border-current/10 pt-2 text-sm">
-          <span>Subtotal</span>
-          <span>{formatPaise(order.subtotalInPaise)}</span>
-        </div>
-        {order.discountInPaise > 0 && (
-          <div className="flex justify-between text-sm" style={{ color: "var(--store-primary)" }}>
-            <span>Discount ({order.discountCode})</span>
-            <span>-{formatPaise(order.discountInPaise)}</span>
-          </div>
-        )}
-        <div className="flex justify-between border-t border-current/10 pt-2 text-sm font-semibold">
-          <span>Total</span>
-          <span>{formatPaise(order.totalInPaise)}</span>
+        <div className="border-t border-current/15 pt-3">
+          <OrderTotals amounts={{ itemsInPaise: order.subtotalInPaise, discountInPaise: order.discountInPaise, shippingInPaise: order.shippingInPaise, codFeeInPaise: order.codFeeInPaise, totalInPaise: order.totalInPaise }} discountName={order.discountCode} taxInPaise={order.taxInPaise} />
         </div>
       </div>
 

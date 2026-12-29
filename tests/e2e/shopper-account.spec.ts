@@ -62,14 +62,15 @@ test("bag as a guest, account by email, address, checkout with the saved address
   await page.goto(shop("/cart"));
   await expect(page.getByText("Ethiopia Yirgacheffe")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("link", { name: /Checkout/i }).click();
-  await expect(page.getByLabel("Address")).toHaveValue("10 Church Street", { timeout: 25_000 });
-  await expect(page.getByLabel("Pincode")).toHaveValue("560001");
+  await expect(page.getByLabel("Address", { exact: true })).toHaveValue("10 Church Street", { timeout: 25_000 });
+  await expect(page.getByLabel("Pincode", { exact: true })).toHaveValue("560001");
+  await expect(page.getByLabel("State", { exact: true })).toHaveValue("Karnataka");
 
   await page.goto(shop("/account"));
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(shop("/"), { timeout: 25_000 });
   await page.goto(shop("/account"));
-  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password").fill("Indigo-Vat-7");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "My account" })).toBeVisible({ timeout: 25_000 });

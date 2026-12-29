@@ -3,7 +3,7 @@ import { Worker, type Job } from "bullmq";
 import { createRedisWorkerConnection } from "../lib/redis";
 import { exitOnEnvProblems } from "../lib/env-check";
 import { deliverNotification, sweepNotifications } from "../lib/notifications/outbox";
-import { releaseExpiredStockReservations } from "../lib/inventory";
+import { releaseAbandonedCheckouts } from "../lib/orders/abandoned";
 import { refreshAllCollections } from "../lib/catalog/collections";
 import { runProductImport } from "../lib/catalog/product-import";
 import { getQueue, SHOPIT_QUEUES, WORKER_HEARTBEAT_KEY, type NotificationJobData, type SystemPingJobData } from "../lib/queues";
@@ -50,7 +50,7 @@ async function startWorker() {
   const maintenanceWorker = new Worker(
     SHOPIT_QUEUES.MAINTENANCE,
     async (job: Job) => {
-      if (job.name === "inventory.releaseExpired") return { released: await releaseExpiredStockReservations() };
+      if (job.name === "inventory.releaseExpired") return releaseAbandonedCheckouts();
       if (job.name === "collection.refresh") return refreshAllCollections();
       return null;
     },

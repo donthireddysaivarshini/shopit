@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { orderWords, ORDER_WORDS } from "@/components/storefront/account-orders";
 import { accountLink } from "@/components/storefront/account-styles";
+import { OrderTotals } from "@/components/storefront/order-totals";
 import { requireShopper } from "@/lib/customers/guard";
 import { prisma } from "@/lib/db";
 import { formatPaise } from "@/lib/money";
@@ -25,7 +26,6 @@ export default async function OrderPage({ params }: { params: Promise<{ subdomai
   const to = (path: string) => storefrontPath(subdomain, path);
   const address = order.shippingAddress as Record<string, string | undefined>;
   const steps = order.events.filter((e, i, all) => ORDER_WORDS[e.toStatus!] && e.toStatus !== all[i - 1]?.toStatus);
-  const amounts: [string, number][] = [["Items", order.subtotalInPaise], ["Discount", -order.discountInPaise], ["Delivery", order.shippingInPaise], ["Cash on delivery fee", order.codFeeInPaise]];
   return (
     <div className="space-y-8 text-sm">
       <div>
@@ -44,10 +44,9 @@ export default async function OrderPage({ params }: { params: Promise<{ subdomai
           </li>
         ))}
       </ul>
-      <dl className="ml-auto max-w-xs space-y-1">
-        {amounts.filter(([, value], i) => value !== 0 || i === 0).map(([label, value]) => <div key={label} className="flex justify-between"><dt>{label}</dt><dd>{value < 0 && "−"}{formatPaise(Math.abs(value))}</dd></div>)}
-        <div className="flex justify-between border-t border-current/15 pt-2 font-semibold"><dt>Total</dt><dd>{formatPaise(order.totalInPaise)}</dd></div>
-      </dl>
+      <div className="ml-auto max-w-xs">
+        <OrderTotals amounts={{ itemsInPaise: order.subtotalInPaise, discountInPaise: order.discountInPaise, shippingInPaise: order.shippingInPaise, codFeeInPaise: order.codFeeInPaise, totalInPaise: order.totalInPaise }} discountName={order.discountCode} taxInPaise={order.taxInPaise} />
+      </div>
       <div className="grid gap-8 sm:grid-cols-2">
         <section>
           <h2 className="mb-2 font-semibold">Delivery to</h2>

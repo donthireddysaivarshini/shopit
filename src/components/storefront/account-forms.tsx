@@ -8,11 +8,10 @@ import {
   requestShopperEmailCodeAction, requestShopperPasswordResetAction, resendShopperCodeAction, resetShopperPasswordAction,
 } from "@/lib/actions/shopper-auth-actions";
 import { deleteShopperAddressAction, saveShopperAddressAction, setDefaultShopperAddressAction, updateShopperProfileAction } from "@/lib/actions/shopper-actions";
-import { INDIAN_STATE_CODES } from "@/lib/gstin";
-import { accountLink } from "./account-styles";
+import { DELIVERY_STATES } from "@/lib/gstin";
+import { accountButton, accountLink } from "./account-styles";
 
 type State = { error: string | null; success?: string };
-export const accountButton = "inline-flex min-h-11 items-center justify-center rounded-(--r-button,0.5rem) border border-(--store-primary) bg-(--store-primary) px-6 text-sm font-medium text-[var(--c-primary-text,#fff)] disabled:opacity-50";
 const quietButton = "inline-flex min-h-11 items-center text-sm underline underline-offset-4 disabled:opacity-50";
 
 export function Field({ label, hint, className, ...props }: { label: string; hint?: string } & ComponentProps<"input">) {
@@ -174,7 +173,6 @@ export function DeleteAccount({ param }: { param: string }) {
 }
 
 export type SavedAddress = { id: string; label: string; recipientName: string; phone: string; addressLine: string; addressLine2: string | null; landmark: string | null; city: string; state: string | null; pincode: string; isDefault: boolean };
-const STATES = Object.values(INDIAN_STATE_CODES).filter((name, i, all) => all.indexOf(name) === i).sort((a, b) => a.localeCompare(b));
 
 function AddressForm({ param, address, name, phone, onDone }: { param: string; address?: SavedAddress; name: string; phone: string; onDone: () => void }) {
   const stateId = useId();
@@ -201,7 +199,7 @@ function AddressForm({ param, address, name, phone, onDone }: { param: string; a
           <label htmlFor={stateId} className="mb-1 block text-sm">State</label>
           <select id={stateId} name="state" required autoComplete="address-level1" defaultValue={address?.state ?? ""} className="h-11 w-full rounded-(--r-corner,0.5rem) border border-current/30 bg-transparent px-3 text-base">
             <option value="" disabled>Choose...</option>
-            {STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+            {DELIVERY_STATES.map((s) => <option key={s.code} value={s.name}>{s.name}</option>)}
           </select>
         </div>
         <Field label="Label" name="label" maxLength={40} placeholder="Home, Office" defaultValue={address?.label ?? "Home"} />

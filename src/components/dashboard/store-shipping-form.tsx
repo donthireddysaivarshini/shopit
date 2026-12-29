@@ -24,7 +24,7 @@ export function StoreShippingForm({
   return (
     <form action={formAction} className="grid max-w-md gap-4 sm:grid-cols-2">
       <div>
-        <Label htmlFor="freeShippingThresholdRupees">Free shipping above (₹)</Label>
+        <Label htmlFor="freeShippingThresholdRupees">Free shipping from (₹, 0 = never)</Label>
         <Input
           id="freeShippingThresholdRupees"
           name="freeShippingThresholdRupees"

@@ -17,13 +17,14 @@ export async function openDemoStoreDashboard(page: Page): Promise<string> {
   return page.url().split("/dashboard/stores/")[1].split("/")[0];
 }
 
-export async function fillCheckout(page: Page, name: string): Promise<void> {
+export async function fillCheckout(page: Page, name: string, email = "shopper@example.com"): Promise<void> {
   await page.getByLabel("Full name").fill(name);
-  await page.getByLabel("Email").fill("shopper@example.com");
-  await page.getByLabel("Phone").fill("9876543210");
-  await page.getByLabel("Address").fill("42 Indiranagar");
-  await page.getByLabel("City").fill("Bengaluru");
-  await page.getByLabel("Pincode").fill("560038");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Phone", { exact: true }).fill("9876543210");
+  await page.getByLabel("Address", { exact: true }).fill("42 Indiranagar");
+  await page.getByLabel("City", { exact: true }).fill("Bengaluru");
+  await page.getByLabel("Pincode", { exact: true }).fill("560038");
+  await page.getByLabel("State", { exact: true }).selectOption("Karnataka");
 }
 
 /** Signs up, enters the emailed code (shown on the page in test mode) and lands in the dashboard. */

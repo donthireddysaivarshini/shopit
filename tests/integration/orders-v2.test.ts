@@ -88,6 +88,7 @@ describe("Phase 12 Orders v2 Transitions, Idempotent Restock, Manual Orders & CS
     fd.set("customerPhone", "9876543210");
     fd.set("addressLine", "22 MG Road");
     fd.set("city", "Bengaluru");
+    fd.set("state", "Karnataka");
     fd.set("pincode", "560001");
 
     const res = await createManualOrderAction(storeId, { error: null }, fd);

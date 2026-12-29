@@ -1,0 +1,78 @@
+import { randomBytes } from "node:crypto";
+import type { Customer, Prisma } from "@/generated/prisma/client";
+import type { Bag } from "@/lib/checkout/bag";
+import type { Buyer, Quote } from "@/lib/checkout/quote";
+import { checkDiscountTx, recordDiscountUseTx } from "@/lib/discounts/redemptions";
+import { findOrCreateCustomerTx } from "@/lib/customers/identity";
+import { reserveOrDeductStockTx } from "@/lib/inventory";
+import { nextOrderNumberTx } from "@/lib/orders/numbers";
+import { readCheckoutSettings } from "@/lib/store-settings";
+
+export type OrderAddress = {
+  recipientName: string; phone: string; addressLine: string; addressLine2: string | null; landmark: string | null; city: string; state: string; stateCode: string; pincode: string;
+};
+
+/**
+ * Writes an order with its lines, stock, discount use, payment row and first event, all or nothing.
+ * Used by the checkout and by manual orders. Everything the invoice needs is copied here (PO-TAX-03).
+ */
+export async function placeOrderTx(
+  tx: Prisma.TransactionClient,
+  input: {
+    store: { id: string; settings: unknown };
+    bag: Bag;
+    quote: Quote;
+    buyer: Buyer & { email: string; name: string };
+    customer: Customer | null;
+    shippingAddress: OrderAddress;
+    billingAddress: OrderAddress | null;
+    paymentMethod: string;
+    source: "STOREFRONT" | "MANUAL" | "WHATSAPP";
+    status: "PENDING_PAYMENT" | "PAID" | "CONFIRMED";
+    paid: boolean;
+    takeStockNow: boolean;
+    idempotencyKey?: string;
+    customerNote?: string | null;
+    notes?: string | null;
+    actorUserId?: string;
+    message: string;
+  }
+): Promise<{ id: string; orderNumber: string; customerId: string }> {
+  const { store, bag, quote, buyer } = input;
+  const storeId = store.id;
+  const id = `ord_${randomBytes(10).toString("hex")}`;
+  const { totals, discount } = quote;
+
+  // Always in this order (stock, discount, customer, number), so two orders never wait for each other.
+  await reserveOrDeductStockTx(tx, { storeId, orderId: id, lines: bag.lines.map(({ productId, variantId, quantity }) => ({ productId, variantId, quantity })), immediateDeduct: input.takeStockNow });
+  // Before the order exists, or a first order would already count as an earlier one.
+  if (discount) await checkDiscountTx(tx, { storeId, discount, buyer, bag });
+  const customer = input.customer ?? (await findOrCreateCustomerTx(tx, { storeId, email: buyer.email, phone: buyer.phone, name: buyer.name }));
+  const orderNumber = await nextOrderNumberTx(tx, storeId, readCheckoutSettings(store.settings).orderPrefix);
+
+  await tx.order.create({
+      data: {
+        id, storeId, customerId: customer.id, orderNumber, status: input.status, paymentMethod: input.paymentMethod, paymentStatus: input.paid ? "PAID" : "PENDING", source: input.source,
+        customerName: buyer.name, customerEmail: buyer.email, customerPhone: buyer.phone ?? "",
+        shippingAddress: input.shippingAddress, billingAddress: input.billingAddress ?? undefined, customerNote: input.customerNote ?? null, notes: input.notes ?? null, idempotencyKey: input.idempotencyKey ?? null,
+        subtotalInPaise: totals.itemsInPaise, discountCode: discount?.code ?? null, discountInPaise: totals.discountInPaise, shippingInPaise: totals.shippingInPaise, codFeeInPaise: totals.codFeeInPaise,
+        taxInPaise: totals.taxInPaise, totalInPaise: totals.totalInPaise,
+        items: {
+          create: bag.lines.map((line, i) => ({
+            productId: line.productId, variantId: line.variantId, variantLabelSnapshot: line.label, productNameSnapshot: line.name, slugSnapshot: line.slug, skuSnapshot: line.sku,
+            imageUrlSnapshot: line.imageUrl, optionValuesSnapshot: line.options, priceInPaiseSnapshot: line.unitPriceInPaise, mrpInPaiseSnapshot: line.mrpInPaise, quantity: line.quantity,
+            hsnCodeSnapshot: line.hsnCode, gstRatePercentSnapshot: totals.lines[i].ratePercent, discountInPaise: totals.lines[i].discountInPaise, taxInPaise: totals.lines[i].taxInPaise,
+          })),
+        },
+        events: { create: { storeId, type: "CREATED", toStatus: input.status, message: input.message, actorUserId: input.actorUserId ?? null } },
+        payments: {
+          create: {
+            storeId, purpose: "STOREFRONT_ORDER", provider: input.paymentMethod, status: input.paid ? "SUCCESS" : input.paymentMethod === "COD" || input.paymentMethod === "MANUAL" ? "PENDING" : "INITIATED",
+            amountInPaise: totals.totalInPaise, merchantTransactionId: `ord_${id}`, verifiedAt: input.paid ? new Date() : null,
+          },
+        },
+      },
+    });
+  if (discount) await recordDiscountUseTx(tx, { storeId, discount, orderId: id, customerId: customer.id, email: buyer.email });
+  return { id, orderNumber, customerId: customer.id };
+}

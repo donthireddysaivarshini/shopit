@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { verifyWebhookSignature, decodeWebhookPayload } from "@/lib/phonepe/client";
+import { releaseDiscountTx, restoreRedemptionTx } from "@/lib/discounts/redemptions";
 import { convertReservationsAndDeductStockTx, releaseOrderReservationsTx } from "@/lib/inventory";
 
 const orderWebhookSchema = z.object({
@@ -78,6 +79,7 @@ export async function POST(request: Request) {
 
       if (orderUpdate.count > 0) {
         await convertReservationsAndDeductStockTx(tx, payment.orderId!);
+        await restoreRedemptionTx(tx, payment.orderId!);
         const ord = await tx.order.findUnique({ where: { id: payment.orderId! }, select: { storeId: true } });
         if (ord) {
           await tx.orderEvent.create({
@@ -98,6 +100,7 @@ export async function POST(request: Request) {
         data: { status: "FAILED", paymentStatus: "FAILED" },
       });
       await releaseOrderReservationsTx(tx, payment.orderId!);
+        await releaseDiscountTx(tx, payment.orderId!);
       if (failUpdate.count > 0) {
         const ord = await tx.order.findUnique({ where: { id: payment.orderId! }, select: { storeId: true } });
         if (ord) {

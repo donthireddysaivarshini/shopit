@@ -1,9 +1,12 @@
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
+import { readCheckoutSettings } from "@/lib/store-settings";
 import { resolveSellableLine } from "@/lib/catalog/sellable";
 
-export type CartItem = { productId: string; variantId?: string; quantity: number };
+/** The last price the shopper saw is kept only to say that it changed; it is never charged (SF-CART-15). */
+export type CartItem = { productId: string; variantId?: string; quantity: number; seenPriceInPaise?: number };
+export const MAX_CART_LINES = 50;
 
 /** Two lines are the same cart line iff productId AND variantId (or its absence) match. */
 export function cartLineKey(productId: string, variantId?: string | null): string {
@@ -14,35 +17,51 @@ function cartCookieName(storeId: string): string {
   return `shopit_cart_${storeId}`;
 }
 
-export async function getGuestCart(storeId: string): Promise<CartItem[]> {
-  const store = await cookies();
-  const raw = store.get(cartCookieName(storeId))?.value;
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is CartItem =>
-        typeof item?.productId === "string" &&
-        (item.variantId === undefined || typeof item.variantId === "string") &&
-        typeof item?.quantity === "number" &&
-        Number.isInteger(item.quantity) &&
-        item.quantity > 0
-    );
-  } catch {
-    return [];
+/** 50 lines must fit into one cookie of 4 KB, so it is written as "product.variant.quantity.price~...". */
+const ID = /^[A-Za-z0-9_-]{1,40}$/;
+export const writeCartCookie = (items: CartItem[]): string =>
+  items.slice(0, MAX_CART_LINES).map((i) => [i.productId, i.variantId ?? "", i.quantity, i.seenPriceInPaise ?? ""].join(".")).join("~");
+
+export function readCartCookie(raw: string): CartItem[] {
+  let found: unknown[];
+  if (raw.startsWith("[")) {
+    try {
+      found = JSON.parse(raw) as unknown[]; // bags from before Phase 8
+    } catch {
+      return [];
+    }
+  } else {
+    found = raw.split("~").map((part) => {
+      const [productId, variantId, quantity, price] = part.split(".");
+      return { productId, variantId: variantId || undefined, quantity: Number(quantity), seenPriceInPaise: price ? Number(price) : undefined };
+    });
   }
+  return (found as Partial<CartItem>[]).filter((i): i is CartItem =>
+    Boolean(i) && typeof i.productId === "string" && ID.test(i.productId) && (i.variantId === undefined || (typeof i.variantId === "string" && ID.test(i.variantId))) &&
+    Number.isInteger(i.quantity) && i.quantity! > 0 && (i.seenPriceInPaise === undefined || Number.isInteger(i.seenPriceInPaise))
+  ).slice(0, MAX_CART_LINES);
 }
 
+export async function getGuestCart(storeId: string): Promise<CartItem[]> {
+  const raw = (await cookies()).get(cartCookieName(storeId))?.value;
+  return raw ? readCartCookie(raw) : [];
+}
+
+const cartCookieOptions = () => ({ httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 30 });
+
 export async function saveGuestCart(storeId: string, items: CartItem[]): Promise<void> {
-  const store = await cookies();
-  store.set(cartCookieName(storeId), JSON.stringify(items), {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 7,
-  });
+  (await cookies()).set(cartCookieName(storeId), writeCartCookie(items), cartCookieOptions());
+}
+
+/** The code the shopper typed. It is checked again on every view (SF-CART-14). */
+const couponCookieName = (storeId: string) => `shopit_coupon_${storeId}`;
+export async function getCoupon(storeId: string): Promise<string | null> {
+  return (await cookies()).get(couponCookieName(storeId))?.value || null;
+}
+export async function saveCoupon(storeId: string, code: string | null): Promise<void> {
+  const jar = await cookies();
+  if (code) jar.set(couponCookieName(storeId), code, cartCookieOptions());
+  else jar.delete(couponCookieName(storeId));
 }
 
 export async function clearGuestCart(storeId: string): Promise<void> {
@@ -60,6 +79,7 @@ export async function getCustomerCartItems(storeId: string, customerId: string):
     productId: item.productId,
     variantId: item.variantId ?? undefined,
     quantity: item.quantity,
+    seenPriceInPaise: item.seenPriceInPaise ?? undefined,
   }));
 }
 
@@ -68,65 +88,6 @@ async function getOrCreateCustomerCart(storeId: string, customerId: string) {
     where: { storeId_customerId: { storeId, customerId } },
     create: { storeId, customerId },
     update: {},
-  });
-}
-
-export async function upsertCustomerCartItem(
-  storeId: string,
-  customerId: string,
-  productId: string,
-  variantId: string | undefined,
-  deltaQuantity: number
-): Promise<void> {
-  const cart = await getOrCreateCustomerCart(storeId, customerId);
-  const lineKey = cartLineKey(productId, variantId);
-  const existing = await prisma.cartItem.findUnique({
-    where: { cartId_lineKey: { cartId: cart.id, lineKey } },
-  });
-
-  if (existing) {
-    const nextQty = Math.min(99, existing.quantity + deltaQuantity);
-    if (nextQty <= 0) {
-      await prisma.cartItem.delete({ where: { id: existing.id } });
-    } else {
-      await prisma.cartItem.update({
-        where: { id: existing.id },
-        data: { quantity: nextQty },
-      });
-    }
-    return;
-  }
-
-  if (deltaQuantity <= 0) return;
-  await prisma.cartItem.create({
-    data: {
-      cartId: cart.id,
-      lineKey,
-      productId,
-      variantId: variantId ?? null,
-      quantity: Math.min(99, deltaQuantity),
-    },
-  });
-}
-
-export async function setCustomerCartItemQuantity(
-  storeId: string,
-  customerId: string,
-  productId: string,
-  variantId: string | undefined,
-  quantity: number
-): Promise<void> {
-  const cart = await getOrCreateCustomerCart(storeId, customerId);
-  const lineKey = cartLineKey(productId, variantId);
-  if (quantity <= 0) {
-    await prisma.cartItem.deleteMany({ where: { cartId: cart.id, lineKey } });
-    return;
-  }
-  const capped = Math.min(99, quantity);
-  await prisma.cartItem.upsert({
-    where: { cartId_lineKey: { cartId: cart.id, lineKey } },
-    create: { cartId: cart.id, lineKey, productId, variantId: variantId ?? null, quantity: capped },
-    update: { quantity: capped },
   });
 }
 
@@ -148,26 +109,24 @@ export async function getCart(storeId: string): Promise<CartItem[]> {
   return getGuestCart(storeId);
 }
 
-/** Replaces the active cart (DB if shopper is signed in, guest cookie otherwise). */
-export async function saveCart(storeId: string, items: CartItem[]): Promise<void> {
+/** Changes the active bag. For customers under a lock, so two quick clicks both count. */
+export async function updateCart(storeId: string, change: (items: CartItem[]) => CartItem[]): Promise<void> {
   const shopper = await getAuthenticatedShopper(storeId);
-  if (!shopper) {
-    await saveGuestCart(storeId, items);
-    return;
-  }
+  if (!shopper) return saveGuestCart(storeId, change(await getGuestCart(storeId)));
 
   const cart = await getOrCreateCustomerCart(storeId, shopper.id);
   await prisma.$transaction(async (tx) => {
-    await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
-    if (items.length > 0) {
-      await tx.cartItem.createMany({
-        data: items.map((item) => ({
-          cartId: cart.id,
-          lineKey: cartLineKey(item.productId, item.variantId),
-          productId: item.productId,
-          variantId: item.variantId ?? null,
-          quantity: Math.min(99, Math.max(1, item.quantity)),
-        })),
+    await tx.$executeRaw`SELECT 1 FROM "Cart" WHERE id = ${cart.id} FOR UPDATE`;
+    const rows = await tx.cartItem.findMany({ where: { cartId: cart.id }, orderBy: { createdAt: "asc" } });
+    const next = change(rows.map((r) => ({ productId: r.productId, variantId: r.variantId ?? undefined, quantity: r.quantity, seenPriceInPaise: r.seenPriceInPaise ?? undefined }))).slice(0, MAX_CART_LINES);
+    const keys = next.map((item) => cartLineKey(item.productId, item.variantId));
+    await tx.cartItem.deleteMany({ where: { cartId: cart.id, lineKey: { notIn: keys } } });
+    for (const [i, item] of next.entries()) {
+      const data = { quantity: item.quantity, seenPriceInPaise: item.seenPriceInPaise ?? null };
+      await tx.cartItem.upsert({
+        where: { cartId_lineKey: { cartId: cart.id, lineKey: keys[i] } },
+        create: { cartId: cart.id, lineKey: keys[i], productId: item.productId, variantId: item.variantId ?? null, ...data },
+        update: data,
       });
     }
   });
@@ -180,10 +139,11 @@ export async function clearCart(storeId: string): Promise<void> {
     await clearCustomerCart(storeId, shopper.id);
   }
   await clearGuestCart(storeId);
+  await saveCoupon(storeId, null);
 }
 
 /**
- * Pure helper to merge guest cart lines into existing DB cart lines (sums quantities, caps at 99).
+ * Pure helper to merge guest cart lines into existing DB cart lines (sums quantities, capped).
  */
 export function mergeCartLines(existing: CartItem[], guest: CartItem[]): CartItem[] {
   const map = new Map<string, CartItem>();
@@ -233,11 +193,13 @@ export async function mergeGuestCartIntoCustomer(
       variantId: r.variantId ?? undefined,
       quantity: r.quantity,
     }));
+    const { settings } = await prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { settings: true } });
+    const { maxPerItem } = readCheckoutSettings(settings);
     const inStock = (item: CartItem) => {
       const product = validProducts.find((p) => p.id === item.productId);
-      if (!product || !product.trackInventory || product.continueSellingOutOfStock) return item.quantity;
+      if (!product || !product.trackInventory || product.continueSellingOutOfStock) return Math.min(item.quantity, maxPerItem);
       const stock = item.variantId ? (product.variants.find((v) => v.id === item.variantId)?.inventory ?? 0) : product.inventory;
-      return Math.min(item.quantity, Math.max(1, stock));
+      return Math.min(item.quantity, maxPerItem, Math.max(1, stock));
     };
     // Both bags together must not promise more than there is (AU-CUS-09).
     const merged = mergeCartLines(existing, validGuestItems).map((item) => ({ ...item, quantity: inStock(item) }));

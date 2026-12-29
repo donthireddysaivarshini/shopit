@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { createProductAction, updateProductAction, type FormState } from "@/lib/actions/product-actions";
+import { TAX_CHOICES, taxChoiceValue } from "@/lib/gst/tax-rules";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { DynamicCustomFields } from "@/components/dashboard/dynamic-custom-fields";
@@ -237,18 +238,10 @@ export function ProductForm({
           <Input id="hsnCode" name="hsnCode" inputMode="numeric" pattern="[0-9]{4,8}" title="4 to 8 digits" defaultValue={product?.hsnCode ?? ""} placeholder="6204" />
         </div>
         <div>
-          <Label htmlFor="gstRatePercent">GST slab (%)</Label>
-          <select
-            id="gstRatePercent"
-            name="gstRatePercent"
-            defaultValue={String(product?.gstRatePercent ?? 18)}
-            className={selectClasses}
-          >
-            <option value="0">0%</option>
-            <option value="5">5%</option>
-            <option value="12">12%</option>
-            <option value="18">18%</option>
-            <option value="28">28%</option>
+          <Label htmlFor="gstRatePercent">GST</Label>
+          <select id="gstRatePercent" name="gstRatePercent" defaultValue={product ? taxChoiceValue(product) : ""} className={selectClasses}>
+            <option value="">Default of the store</option>
+            {TAX_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
         </div>
         <div>

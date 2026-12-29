@@ -1,148 +1,123 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/db";
-import {
-  getGuestCart,
-  saveGuestCart,
-  clearCart,
-  cartLineKey,
-  upsertCustomerCartItem,
-  setCustomerCartItemQuantity,
-  type CartItem,
-} from "@/lib/cart";
+import { cartLineKey, clearCart, getCart, getCoupon, MAX_CART_LINES, saveCoupon, updateCart, type CartItem } from "@/lib/cart";
+import { checkItems } from "@/lib/checkout/bag";
+import { quoteBag, type QuoteStore } from "@/lib/checkout/quote";
+import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
+import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { parseIntegerInRange } from "@/lib/validation";
-import { resolveSellableLine, SELLABLE_MESSAGES } from "@/lib/catalog/sellable";
-import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 
-export type CartActionResult = { error: string | null };
+/** `notice` is good news with a change in it, such as "Only 2 left". */
+export type CartActionResult = { error: string | null; notice?: string };
 
-/** Loads the product inside this store and applies the shared "can be bought" rule. */
-async function checkSellable(storeId: string, productId: string, variantId: string | undefined) {
-  const product = await prisma.product.findFirst({
-    where: { id: productId, storeId },
-    include: { variants: true },
-  });
-  return resolveSellableLine(product, variantId);
-}
+const readId = (value: FormDataEntryValue | null) => (typeof value === "string" && value ? value : undefined);
+const same = (item: CartItem, key: string) => cartLineKey(item.productId, item.variantId) === key;
 
-function upsertItem(
-  items: CartItem[],
-  productId: string,
-  variantId: string | undefined,
-  deltaQuantity: number
-): CartItem[] {
-  const key = cartLineKey(productId, variantId);
-  const existing = items.find((item) => cartLineKey(item.productId, item.variantId) === key);
-  if (existing) {
-    const nextQuantity = Math.min(99, existing.quantity + deltaQuantity);
-    if (nextQuantity <= 0) {
-      return items.filter((item) => cartLineKey(item.productId, item.variantId) !== key);
-    }
-    return items.map((item) =>
-      cartLineKey(item.productId, item.variantId) === key ? { ...item, quantity: nextQuantity } : item
-    );
-  }
-  if (deltaQuantity <= 0) return items;
-  return [...items, { productId, variantId, quantity: Math.min(99, deltaQuantity) }];
-}
-
-export async function addToCartAction(
-  subdomainParam: string,
-  productId: string,
-  formData: FormData
-): Promise<CartActionResult> {
+/** The server decides about price and stock, whatever the page showed (SF-CART-04). */
+export async function addToCartAction(subdomainParam: string, productId: string, formData: FormData): Promise<CartActionResult> {
   const target = await getActionStore(subdomainParam);
   if (!target) return { error: STORE_UNAVAILABLE };
-  const { storeId, path } = target;
-
+  const { store, storeId, path } = target;
   const quantity = parseIntegerInRange(formData.get("quantity") ?? 1, 1, 99);
   if (quantity === null) return { error: "Choose a quantity between 1 and 99." };
 
-  const rawVariantId = formData.get("variantId");
-  const variantId = typeof rawVariantId === "string" && rawVariantId ? rawVariantId : undefined;
+  const variantId = readId(formData.get("variantId"));
+  const key = cartLineKey(productId, variantId);
+  const items = await getCart(storeId);
+  const inBag = items.find((i) => same(i, key))?.quantity ?? 0;
+  if (inBag === 0 && items.length >= MAX_CART_LINES) return { error: `Your bag can hold ${MAX_CART_LINES} different items.` };
 
-  const line = await checkSellable(storeId, productId, variantId);
-  if (!line.ok) return { error: SELLABLE_MESSAGES[line.issue] };
+  const { lines, unavailable } = await checkItems(store, [{ productId, variantId, quantity: inBag + quantity }]);
+  const line = lines[0];
+  if (!line) return { error: unavailable[0]?.message ?? "This item is no longer available." };
+  if (line.quantity <= inBag) return { error: `You can buy up to ${line.max} of this item, and they are in your bag already.` };
 
-  const shopper = await getAuthenticatedShopper(storeId);
-  if (shopper) {
-    await upsertCustomerCartItem(storeId, shopper.id, productId, variantId, quantity);
-  } else {
-    const items = await getGuestCart(storeId);
-    await saveGuestCart(storeId, upsertItem(items, productId, variantId, quantity));
-  }
-
-  revalidatePath(`${path}/cart`);
-  revalidatePath(path);
-  return { error: null };
+  await updateCart(storeId, (current) => {
+    const now = current.find((i) => same(i, key))?.quantity ?? 0;
+    const next: CartItem = { productId, variantId, quantity: Math.min(line.max, now + quantity), seenPriceInPaise: line.unitPriceInPaise };
+    return now > 0 ? current.map((i) => (same(i, key) ? next : i)) : [...current, next];
+  });
+  revalidatePath(path, "layout");
+  return { error: null, ...(line.quantity < inBag + quantity ? { notice: `You can buy up to ${line.max} of this item. We've added what we could.` } : {}) };
 }
 
-export async function setCartItemQuantityAction(
-  subdomainParam: string,
-  productId: string,
-  variantId: string | undefined,
-  formData: FormData
-): Promise<void> {
+export async function setCartItemQuantityAction(subdomainParam: string, productId: string, variantId: string | undefined, formData: FormData): Promise<CartActionResult> {
   const target = await getActionStore(subdomainParam);
-  if (!target) return;
-  const { storeId, path } = target;
-
+  if (!target) return { error: STORE_UNAVAILABLE };
+  const { store, storeId, path } = target;
   const quantity = parseIntegerInRange(formData.get("quantity") ?? 0, 0, 99);
-  if (quantity === null) return;
+  if (quantity === null) return { error: "Choose a quantity between 0 and 99." };
 
+  const key = cartLineKey(productId, variantId);
+  let result: CartActionResult = { error: null };
+  let next: CartItem | null = null;
   if (quantity > 0) {
-    const line = await checkSellable(storeId, productId, variantId);
-    if (!line.ok) return;
+    const { lines, unavailable } = await checkItems(store, [{ productId, variantId, quantity }]);
+    if (!lines[0]) return { error: unavailable[0]?.message ?? "This item is no longer available." };
+    next = { productId, variantId, quantity: lines[0].quantity, seenPriceInPaise: lines[0].unitPriceInPaise };
+    if (lines[0].quantity < quantity) result = { error: null, notice: `You can buy up to ${lines[0].max} of this item.` };
   }
-
-  const shopper = await getAuthenticatedShopper(storeId);
-  if (shopper) {
-    await setCustomerCartItemQuantity(storeId, shopper.id, productId, variantId, quantity);
-  } else {
-    const key = cartLineKey(productId, variantId);
-    const items = await getGuestCart(storeId);
-    const filtered = items.filter((item) => cartLineKey(item.productId, item.variantId) !== key);
-    const next = quantity > 0 ? [...filtered, { productId, variantId, quantity }] : filtered;
-    await saveGuestCart(storeId, next);
-  }
-
-  revalidatePath(`${path}/cart`);
+  await updateCart(storeId, (items) => (next ? (items.some((i) => same(i, key)) ? items.map((i) => (same(i, key) ? next : i)) : [...items, next]) : items.filter((i) => !same(i, key))));
+  revalidatePath(path, "layout");
+  return result;
 }
 
-export async function removeFromCartAction(
-  subdomainParam: string,
-  productId: string,
-  variantId: string | undefined,
-  _formData: FormData
-): Promise<void> {
+export async function removeFromCartAction(subdomainParam: string, productId: string, variantId: string | undefined, _formData?: FormData): Promise<void> {
+  void _formData;
   const target = await getActionStore(subdomainParam);
   if (!target) return;
-  const { storeId, path } = target;
+  const key = cartLineKey(productId, variantId);
+  await updateCart(target.storeId, (items) => items.filter((i) => !same(i, key)));
+  revalidatePath(target.path, "layout");
+}
 
-  void _formData;
-  const shopper = await getAuthenticatedShopper(storeId);
-  if (shopper) {
-    await setCustomerCartItemQuantity(storeId, shopper.id, productId, variantId, 0);
-  } else {
-    const key = cartLineKey(productId, variantId);
-    const items = await getGuestCart(storeId);
-    await saveGuestCart(
-      storeId,
-      items.filter((item) => cartLineKey(item.productId, item.variantId) !== key)
-    );
-  }
-
-  revalidatePath(`${path}/cart`);
+/** The shopper has seen the messages about changed prices and lowered numbers: keep the new state. */
+export async function acknowledgeBagAction(subdomainParam: string): Promise<void> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return;
+  const { lines } = await checkItems(target.store, await getCart(target.storeId));
+  await updateCart(target.storeId, (items) =>
+    items.map((item) => {
+      const line = lines.find((l) => same(item, l.key));
+      return line ? { ...item, quantity: Math.min(item.quantity, line.max), seenPriceInPaise: line.unitPriceInPaise } : item;
+    })
+  );
 }
 
 export async function clearCartAction(subdomainParam: string): Promise<void> {
   const target = await getActionStore(subdomainParam);
   if (!target) return;
-  const { storeId, path } = target;
+  await clearCart(target.storeId);
+  revalidatePath(target.path, "layout");
+}
 
-  await clearCart(storeId);
-  revalidatePath(`${path}/cart`);
-  revalidatePath(path);
+const buyerOf = async (storeId: string) => {
+  const shopper = await getAuthenticatedShopper(storeId);
+  return { customerId: shopper?.id ?? null, email: shopper?.emailNormalized ?? null, phone: shopper?.phone ?? null };
+};
+
+/** Keeps a code with the bag when it can be used on the bag as it is now (B-19: no amounts from the browser). */
+export async function applyCouponAction(subdomainParam: string, rawCode: string): Promise<CartActionResult> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return { error: STORE_UNAVAILABLE };
+  const { storeId } = target;
+  const code = String(rawCode).trim().toUpperCase();
+  if (!code) return { error: "Enter a code." };
+  if (!/^[A-Z0-9_-]{1,50}$/.test(code)) return { error: "This code can't be used on this order." };
+  if (!(await allowAttempt(`coupon:${storeId}`, { limit: 20, windowSeconds: 600 }))) return { error: TOO_MANY };
+  const store: QuoteStore = target.store;
+  const quote = await quoteBag(store, await checkItems(store, await getCart(storeId)), { code, buyer: await buyerOf(storeId) });
+  if (quote.couponError) return { error: quote.couponError };
+  await saveCoupon(storeId, code);
+  revalidatePath(target.path, "layout");
+  return { error: null, ...(quote.couponNote ? { notice: quote.couponNote } : {}) };
+}
+
+export async function removeCouponAction(subdomainParam: string): Promise<void> {
+  const target = await getActionStore(subdomainParam);
+  if (!target || !(await getCoupon(target.storeId))) return;
+  await saveCoupon(target.storeId, null);
+  revalidatePath(target.path, "layout");
 }

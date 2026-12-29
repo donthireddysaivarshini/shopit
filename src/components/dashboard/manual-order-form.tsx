@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { createManualOrderAction, type OrderFormState } from "@/lib/actions/order-actions";
+import { DELIVERY_STATES } from "@/lib/gstin";
 import { formatPaise } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -126,6 +127,17 @@ export function ManualOrderForm({
       <div>
         <Label htmlFor="manual-pincode">Pincode</Label>
         <Input id="manual-pincode" name="pincode" pattern="[0-9]{6}" maxLength={6} required />
+      </div>
+      <div>
+        <Label htmlFor="manual-state">State</Label>
+        <select id="manual-state" name="state" required defaultValue="" className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900">
+          <option value="" disabled>Choose...</option>
+          {DELIVERY_STATES.map((s) => <option key={s.code} value={s.name}>{s.name}</option>)}
+        </select>
+      </div>
+      <div>
+        <Label htmlFor="manual-shipping">Delivery charge (₹)</Label>
+        <Input id="manual-shipping" name="shippingRupees" type="number" min="0" step="0.01" defaultValue="0" />
       </div>
       <div className="sm:col-span-2">
         <Label htmlFor="manual-notes">Notes (optional)</Label>

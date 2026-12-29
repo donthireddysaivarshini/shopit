@@ -1,16 +1,18 @@
 import Link from "next/link";
-import { storefrontPath } from "@/lib/storefront-url";
 import { notFound } from "next/navigation";
-import { prisma } from "@/lib/db";
+import { accountButton } from "@/components/storefront/account-styles";
+import { BagLineControls, BagNotices, RemoveUnavailable, UndoRemove } from "@/components/storefront/bag-client";
+import { CouponForm } from "@/components/storefront/coupon-form";
+import { OrderTotals } from "@/components/storefront/order-totals";
+import { ProductImage } from "@/components/storefront/product-image";
+import { getCoupon } from "@/lib/cart";
+import { loadBag } from "@/lib/checkout/bag";
+import { quoteBag } from "@/lib/checkout/quote";
+import { formatPaise } from "@/lib/money";
+import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { PRIVATE_PAGE } from "@/lib/storefront-seo";
-import { getCart } from "@/lib/cart";
-import { formatPaise } from "@/lib/money";
-import { resolveSellableLine, SELLABLE_MESSAGES } from "@/lib/catalog/sellable";
-import { RemoveCartLineButton } from "@/components/storefront/remove-cart-line-button";
-import { ProductImage } from "@/components/storefront/product-image";
-import { CartQuantityForm } from "@/components/storefront/cart-quantity-form";
-import { CartSummaryPanel } from "@/components/storefront/cart-coupon-preview";
+import { storefrontPath } from "@/lib/storefront-url";
 
 export const metadata = { ...PRIVATE_PAGE, title: "Your cart" };
 
@@ -18,93 +20,64 @@ export default async function CartPage({ params }: { params: Promise<{ subdomain
   const { subdomain } = await params;
   const store = await getStoreByParam(subdomain);
   if (!store) notFound();
-
-  const cartItems = await getCart(store.id);
-  const products = await prisma.product.findMany({
-    where: { id: { in: cartItems.map((item) => item.productId) }, storeId: store.id },
-    include: { variants: true },
-  });
-
-  const checked = cartItems.map((item) => {
-    const product = products.find((p) => p.id === item.productId);
-    return { item, product, line: resolveSellableLine(product, item.variantId) };
-  });
-  const lines = checked.flatMap(({ item, product, line }) =>
-    product && line.ok
-      ? [{ product, variant: line.variant, unitPrice: line.unitPriceInPaise, quantity: item.quantity }]
-      : []
-  );
-  // Kept visible so the shopper knows why the total changed and can remove them (SF-CART-13).
-  const unavailable = checked.flatMap(({ item, product, line }) =>
-    line.ok ? [] : [{ item, name: product?.name ?? "An item", message: SELLABLE_MESSAGES[line.issue] }]
-  );
-
-  const subtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+  const [bag, code, shopper] = await Promise.all([loadBag(store), getCoupon(store.id), getAuthenticatedShopper(store.id)]);
+  const quote = await quoteBag(store, bag, { code, buyer: { customerId: shopper?.id ?? null, email: shopper?.emailNormalized ?? null, phone: shopper?.phone ?? null } });
+  const to = (path: string) => storefrontPath(subdomain, path);
+  const missing = quote.missingForFreeShippingInPaise;
+  const net = quote.totals.itemsInPaise - quote.totals.discountInPaise;
 
   return (
     <div>
       <h1 className="mb-6 text-2xl font-semibold">Your cart</h1>
-      {unavailable.length > 0 && (
-        <section aria-label="Not available" className="mb-6 space-y-3 rounded-xl border border-current/15 p-4">
-          <h2 className="text-sm font-semibold">Not available — not included in the total</h2>
-          {unavailable.map(({ item, name, message }) => (
-            <div key={`${item.productId}:${item.variantId ?? "base"}`} className="flex items-center justify-between gap-4 text-sm">
-              <p>
-                <span className="font-medium">{name}</span> <span className="opacity-70">— {message}</span>
-              </p>
-              <RemoveCartLineButton
-                subdomainParam={subdomain}
-                productId={item.productId}
-                variantId={item.variantId}
-                label={name}
-              />
+      <BagNotices param={subdomain} notices={bag.notices} />
+      <UndoRemove param={subdomain} />
+      {bag.unavailable.length > 0 && (
+        <section aria-labelledby="unavailable" className="mb-8 border border-current/20 p-4">
+          <h2 id="unavailable" className="text-sm font-semibold">Not available, not in the total</h2>
+          {bag.unavailable.map((item) => (
+            <div key={item.key} className="flex items-center justify-between gap-4 text-sm">
+              <p><span className="font-medium">{item.name}.</span> {item.message}</p>
+              <RemoveUnavailable param={subdomain} item={item} />
             </div>
           ))}
         </section>
       )}
-      {lines.length === 0 ? (
+      {bag.lines.length === 0 ? (
         <div className="space-y-4">
-          <p className="text-sm opacity-70">
-            {unavailable.length > 0 ? "Nothing in your cart can be bought right now." : "Your cart is empty."}
-          </p>
-          <Link href={storefrontPath(subdomain)} className="text-sm font-medium underline">
-            Continue shopping
-          </Link>
+          <p className="text-sm">{bag.unavailable.length > 0 ? "Nothing in your cart can be bought right now." : "Your cart is empty."}</p>
+          <Link href={to("/")} className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">Continue shopping</Link>
         </div>
       ) : (
-        <div className="space-y-6">
-          <div className="divide-y divide-neutral-200/20">
-            {lines.map(({ product, variant, unitPrice, quantity }) => {
-              return (
-                <div key={`${product.id}:${variant?.id ?? "base"}`} className="flex items-center gap-4 py-4">
-                  <ProductImage src={product.images[0]} alt={product.name} className="h-16 w-16 rounded-md" />
-                  <div className="flex-1">
-                    <p className="text-sm font-medium">{product.name}</p>
-                    {variant && (
-                      <p className="text-xs opacity-60">
-                        {variant.title || `${variant.optionName}: ${variant.optionValue}`}
-                      </p>
-                    )}
-                    <p className="text-sm opacity-70">{formatPaise(unitPrice)}</p>
-                  </div>
-                  <CartQuantityForm
-                    subdomainParam={subdomain}
-                    productId={product.id}
-                    variantId={variant?.id}
-                    quantity={quantity}
-                    maxQuantity={variant?.inventory ?? product.inventory}
-                  />
-                  <p className="w-24 text-right text-sm font-semibold">{formatPaise(unitPrice * quantity)}</p>
+        <div className="grid gap-10 lg:grid-cols-[1fr_22rem]">
+          <ul className="divide-y divide-current/15 border-y border-current/15">
+            {bag.lines.map((line) => (
+              <li key={line.key} className="grid grid-cols-[5rem_1fr_auto] gap-x-4 py-5">
+                <ProductImage src={line.imageUrl ?? undefined} alt={line.imageAlt} className="aspect-[3/4] w-20 object-cover" />
+                <div className="min-w-0">
+                  <Link href={to(`/products/${line.slug}${line.variantId ? `?variant=${line.variantId}` : ""}`)} className="text-sm font-medium underline-offset-4 hover:underline">{line.name}</Link>
+                  {line.label && <p className="text-sm opacity-80">{line.label}</p>}
+                  <p className="mb-2 text-sm">
+                    {formatPaise(line.unitPriceInPaise)}
+                    {line.mrpInPaise && <> <s className="opacity-75"><span className="sr-only">MRP </span>{formatPaise(line.mrpInPaise)}</s></>}
+                  </p>
+                  <BagLineControls param={subdomain} item={line} quantity={line.quantity} max={line.max} />
                 </div>
-              );
-            })}
-          </div>
-          <CartSummaryPanel
-            subdomainParam={subdomain}
-            subtotalInPaise={subtotal}
-            freeShippingThresholdInPaise={store.freeShippingThresholdInPaise}
-            flatShippingInPaise={store.flatShippingInPaise}
-          />
+                <p className="text-right text-sm font-semibold tabular-nums">{formatPaise(line.unitPriceInPaise * line.quantity)}</p>
+              </li>
+            ))}
+          </ul>
+          <section aria-label="Summary" className="h-fit space-y-5 border border-current/20 p-5">
+            {store.freeShippingThresholdInPaise > 0 && (missing !== null ? (
+              <div className="text-sm">
+                <p>Add {formatPaise(missing)} more for free shipping.</p>
+                <div aria-hidden className="mt-2 h-1.5 bg-current/15"><div className="h-full bg-(--store-primary)" style={{ width: `${Math.min(100, Math.round((net / (net + missing)) * 100))}%` }} /></div>
+              </div>
+            ) : quote.totals.shippingInPaise === 0 && <p className="text-sm">You have free shipping.</p>)}
+            <CouponForm param={subdomain} code={code} error={quote.couponError} note={quote.couponNote} discount={quote.discount} />
+            <OrderTotals amounts={quote.totals} discountName={quote.discount?.name} taxInPaise={quote.tax?.totalInPaise} totalLabel="Estimated total" />
+            {quote.savedOnMrpInPaise > 0 && <p className="text-sm">You save {formatPaise(quote.savedOnMrpInPaise)} on MRP.</p>}
+            {quote.blocked ? <p role="alert" className="text-sm">{quote.blocked}</p> : <Link href={to("/checkout")} className={`${accountButton} w-full`}>Checkout</Link>}
+          </section>
         </div>
       )}
     </div>

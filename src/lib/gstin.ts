@@ -42,6 +42,12 @@ export const INDIAN_STATE_CODES: Record<string, string> = {
   "97": "Other Territory",
 };
 
+/** For addresses: without codes that are only left for old GST numbers. */
+export const DELIVERY_STATES = Object.entries(INDIAN_STATE_CODES)
+  .filter(([code]) => code !== "28" && code !== "97")
+  .map(([code, name]) => ({ code, name }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+
 export type GstinValidationResult = {
   valid: boolean;
   normalized: string;

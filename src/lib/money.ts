@@ -1,9 +1,7 @@
+/** Paise are shown whenever there are any, so the page never shows another amount than is charged. */
 export function formatPaise(paise: number): string {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(paise / 100);
+  const digits = paise % 100 === 0 ? 0 : 2;
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(paise / 100);
 }
 
 export function rupeesToPaise(rupees: number): number {

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { storeUrl } from "./helpers";
+import { fillCheckout, storeUrl } from "./helpers";
 
 async function addDemoProductAndOpenCheckout(page: Page) {
   await page.goto(storeUrl("demo"));
@@ -14,18 +14,6 @@ async function addDemoProductAndOpenCheckout(page: Page) {
   await page.getByRole("link", { name: /Checkout/i }).click();
 }
 
-async function fillCheckoutForm(page: Page, includeCoupon = false) {
-  await page.getByLabel("Full name").fill("Playwright Shopper");
-  await page.getByLabel("Email").fill("pw@example.com");
-  await page.getByLabel("Phone").fill("9876543210");
-  await page.getByLabel("Address").fill("42 Indiranagar");
-  await page.getByLabel("City").fill("Bengaluru");
-  await page.getByLabel("Pincode").fill("560038");
-  if (includeCoupon) {
-    await page.getByLabel(/Discount code/i).fill("WELCOME10");
-  }
-}
-
 test.describe("Phase 1 MVP Regression (Demo Storefront & Checkout)", () => {
   test("shopper browse -> failed payment retains cart", async ({ page }) => {
     const consoleErrors: string[] = [];
@@ -34,8 +22,12 @@ test.describe("Phase 1 MVP Regression (Demo Storefront & Checkout)", () => {
     });
 
     await addDemoProductAndOpenCheckout(page);
-    await fillCheckoutForm(page, true);
-    await page.getByRole("button", { name: /Pay with |Mock Gateway/i }).click();
+    await page.getByLabel("Coupon code").fill("WELCOME10");
+    await page.getByRole("button", { name: "Apply" }).click();
+    await expect(page.getByText(/Coupon WELCOME10 applied/)).toBeVisible({ timeout: 15_000 });
+    await fillCheckout(page, "Playwright Shopper");
+    await page.getByRole("radio", { name: /Mock Gateway/ }).check();
+    await page.getByRole("button", { name: /^Pay ₹/ }).click();
 
     await expect(page).toHaveURL(/\/dev\/phonepe-mock/, { timeout: 25000 });
     await page.getByRole("button", { name: /Simulate failure/i }).click();
@@ -56,8 +48,9 @@ test.describe("Phase 1 MVP Regression (Demo Storefront & Checkout)", () => {
     });
 
     await addDemoProductAndOpenCheckout(page);
-    await fillCheckoutForm(page, false);
-    await page.getByRole("button", { name: /Pay with |Mock Gateway/i }).click();
+    await fillCheckout(page, "Playwright Shopper");
+    await page.getByRole("radio", { name: /Mock Gateway/ }).check();
+    await page.getByRole("button", { name: /^Pay ₹/ }).click();
 
     await expect(page).toHaveURL(/\/dev\/phonepe-mock/, { timeout: 25000 });
     await page.getByRole("button", { name: /Simulate success/i }).click();

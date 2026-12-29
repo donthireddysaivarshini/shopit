@@ -213,6 +213,9 @@ model Store {
   payments                     Payment[]
   refunds                      Refund[]
   discounts                    Discount[]
+  discountRedemptions          DiscountRedemption[]
+  /// Low-risk switches; read only through lib/store-settings.ts.
+  settings                     Json                    @default("{}")
   subscription                 Subscription?
   billingInvoices              BillingInvoice[]
   createdAt                    DateTime                @default(now())
@@ -378,28 +381,79 @@ model PolicyPage {
 enum DiscountType {
   PERCENT
   FIXED
+  FREE_SHIPPING
+  /// Not offered yet; here so that no later enum change is needed.
+  BUY_X_GET_Y
+}
+
+enum DiscountScope {
+  ALL
+  COLLECTIONS
+  PRODUCTS
+}
+
+enum DiscountEligibility {
+  EVERYONE
+  SIGNED_IN
+  FIRST_ORDER
 }
 
 model Discount {
-  id                    String       @id @default(cuid())
+  id                    String               @id @default(cuid())
   storeId               String
-  store                 Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store                 Store                @relation(fields: [storeId], references: [id], onDelete: Cascade)
   code                  String
   type                  DiscountType
   value                 Int // 1-100 for PERCENT, paise for FIXED
-  isAutomatic           Boolean      @default(false)
-  minOrderInPaise       Int          @default(0)
+  isAutomatic           Boolean              @default(false)
+  minOrderInPaise       Int                  @default(0)
   maxDiscountInPaise    Int?
   usageLimitTotal       Int?
   usageLimitPerCustomer Int?
-  firstOrderOnly        Boolean      @default(false)
+  /// Replaced by customerEligibility; dropped in the clean-up migration.
+  firstOrderOnly        Boolean              @default(false)
+  title                 String?
+  appliesTo             DiscountScope        @default(ALL)
+  customerEligibility   DiscountEligibility  @default(EVERYONE)
   startsAt              DateTime?
-  usageCount            Int          @default(0)
-  isActive              Boolean      @default(true)
+  usageCount            Int                  @default(0)
+  isActive              Boolean              @default(true)
   expiresAt             DateTime?
-  createdAt             DateTime     @default(now())
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @default(now()) @updatedAt
+  targets               DiscountTarget[]
+  redemptions           DiscountRedemption[]
 
   @@unique([storeId, code])
+}
+
+/// A product or collection a discount applies to.
+model DiscountTarget {
+  discountId String
+  discount   Discount @relation(fields: [discountId], references: [id], onDelete: Cascade)
+  targetType String // "COLLECTION" | "PRODUCT"
+  targetId   String
+
+  @@id([discountId, targetType, targetId])
+}
+
+/// One row per order that uses a discount. Removed again when the order is not paid or is cancelled.
+model DiscountRedemption {
+  id            String   @id @default(cuid())
+  storeId       String
+  store         Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  discountId    String
+  discount      Discount @relation(fields: [discountId], references: [id], onDelete: Cascade)
+  orderId       String   @unique
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customerId    String?
+  /// Normalised email, so that guests are counted too.
+  customerKey   String
+  amountInPaise Int
+  createdAt     DateTime @default(now())
+
+  @@index([discountId, customerKey])
+  @@index([storeId, createdAt(sort: Desc)])
 }
 
 model AbandonedCart {
@@ -555,7 +609,10 @@ model Product {
   sku                       String?
   barcode                   String?
   hsnCode                   String?
-  gstRatePercent            Int                 @default(18)
+  /// Fixed rate. Null with no taxClassKey means: the default of the store.
+  gstRatePercent            Int?
+  /// A rule that depends on price and date, such as "APPAREL" (ADR-032).
+  taxClassKey               String?
   weightGrams               Int?
   dimensionsCm              Json?
   seoTitle                  String?
@@ -1213,17 +1270,19 @@ model Cart {
 }
 
 model CartItem {
-  id        String          @id @default(cuid())
-  cartId    String
-  cart      Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  lineKey   String
-  productId String
-  product   Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
-  variantId String?
-  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
-  quantity  Int
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
+  id               String          @id @default(cuid())
+  cartId           String
+  cart             Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  lineKey          String
+  productId        String
+  product          Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId        String?
+  variant          ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  quantity         Int
+  /// Last price the shopper saw. Only for the message "the price has changed", never for charging.
+  seenPriceInPaise Int?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
 
   @@unique([cartId, lineKey])
   @@index([cartId])
@@ -1263,42 +1322,53 @@ enum OrderStatus {
 }
 
 model Order {
-  id              String          @id @default(cuid())
-  storeId         String
-  store           Store           @relation(fields: [storeId], references: [id])
-  customerId      String?
-  customer        Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  orderNumber     String          @unique
-  status          OrderStatus     @default(PENDING_PAYMENT)
-  paymentMethod   String          @default("PHONEPE")
-  paymentStatus   String          @default("PENDING") // "PENDING" | "PAID" | "FAILED" | "REFUNDED"
+  id                 String              @id @default(cuid())
+  storeId            String
+  store              Store               @relation(fields: [storeId], references: [id])
+  customerId         String?
+  customer           Customer?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  orderNumber        String
+  status             OrderStatus         @default(PENDING_PAYMENT)
+  paymentMethod      String              @default("PHONEPE")
+  paymentStatus      String              @default("PENDING") // "PENDING" | "PAID" | "FAILED" | "REFUNDED"
   /// Raise by one to cancel every private order link sent earlier (AU-10).
-  accessVersion   Int             @default(1)
-  source          String          @default("STOREFRONT") // "STOREFRONT" | "MANUAL" | "WHATSAPP"
-  customerName    String
-  customerEmail   String
-  customerPhone   String
-  shippingAddress Json
-  subtotalInPaise Int
-  discountCode    String?
-  discountInPaise Int             @default(0)
-  shippingInPaise Int             @default(0)
-  codFeeInPaise   Int             @default(0)
-  totalInPaise    Int
-  trackingNumber  String?
-  courierName     String?
-  notes           String?
-  items           OrderItem[]
-  payments        Payment[]
-  refunds         Refund[]
-  events          OrderEvent[]
-  shipments       Shipment[]
-  returnRequests  ReturnRequest[]
-  invoice         Invoice?
-  creditNotes     CreditNote[]
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  accessVersion      Int                 @default(1)
+  source             String              @default("STOREFRONT") // "STOREFRONT" | "MANUAL" | "WHATSAPP"
+  customerName       String
+  customerEmail      String
+  customerPhone      String
+  shippingAddress    Json
+  subtotalInPaise    Int
+  discountCode       String?
+  discountInPaise    Int                 @default(0)
+  shippingInPaise    Int                 @default(0)
+  codFeeInPaise      Int                 @default(0)
+  totalInPaise       Int
+  /// All tax in the total, also inside delivery and COD fee. Null for orders from before Phase 8.
+  taxInPaise         Int?
+  taxIncluded        Boolean             @default(true)
+  billingAddress     Json?
+  customerNote       String?
+  placedAt           DateTime            @default(now())
+  /// Made with the checkout page, so that two clicks give one order.
+  idempotencyKey     String?
+  discountRedemption DiscountRedemption?
+  trackingNumber     String?
+  courierName        String?
+  notes              String?
+  items              OrderItem[]
+  payments           Payment[]
+  refunds            Refund[]
+  events             OrderEvent[]
+  shipments          Shipment[]
+  returnRequests     ReturnRequest[]
+  invoice            Invoice?
+  creditNotes        CreditNote[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
+  @@unique([storeId, orderNumber])
+  @@unique([storeId, idempotencyKey])
   @@index([storeId, status, createdAt(sort: Desc)])
   @@index([storeId, customerPhone])
   @@index([storeId, customerId])
@@ -1335,7 +1405,17 @@ model OrderItem {
   priceInPaiseSnapshot   Int
   quantity               Int
   hsnCodeSnapshot        String?
-  gstRatePercentSnapshot Int          @default(18)
+  /// Null: the product had no rate when it was sold.
+  gstRatePercentSnapshot Int?
+  skuSnapshot            String?
+  imageUrlSnapshot       String?
+  slugSnapshot           String?
+  optionValuesSnapshot   Json?
+  mrpInPaiseSnapshot     Int?
+  /// Share of the discount of the order.
+  discountInPaise        Int          @default(0)
+  /// Tax inside the goods of this line. Null for orders from before Phase 8.
+  taxInPaise             Int?
   returnItems            ReturnItem[]
 }
 
@@ -1350,6 +1430,8 @@ model TaxSettings {
   stateCode             String?
   stateName             String?
   isCompositionScheme   Boolean  @default(false)
+  defaultGstRatePercent Int?
+  defaultTaxClassKey    String?
   pricesIncludeTax      Boolean  @default(true)
   invoicePrefix         String   @default("INV")
   creditNotePrefix      String   @default("CN")

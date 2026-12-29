@@ -1,98 +1,111 @@
-import { createHash } from "node:crypto";
-
-export type CheckoutLineInput = {
-  unitPriceInPaise: number;
-  quantity: number;
-  gstRatePercent: number;
-};
-
-export type CheckoutTotalsResult = {
-  subtotalInPaise: number;
-  discountInPaise: number;
-  shippingInPaise: number;
-  taxableValueInPaise: number;
-  cgstInPaise: number;
-  sgstInPaise: number;
-  igstInPaise: number;
-  totalTaxInPaise: number;
-  grandTotalInPaise: number;
-  freeShippingUnlocked: boolean;
-  amountToFreeShippingInPaise: number;
-};
+import { effectiveTaxChoice, gstRateFor, type TaxChoice } from "@/lib/gst/tax-rules";
 
 /**
- * Authoritative server-side checkout total calculator in integer paise (AC-CHK-01).
- * Assumes MRP/listing prices are GST-inclusive (standard Indian D2C pricing).
+ * The one calculator for bag, checkout, orders and manual orders (PAYMENT_AND_ORDER_WORKFLOWS §5).
+ * Whole paise, prices include GST, no input or output. Everything adds up exactly (PO-TAX-02).
  */
-export function computeCheckoutTotals(input: {
-  lines: CheckoutLineInput[];
-  discountInPaise?: number;
-  flatShippingInPaise: number;
-  freeShippingThresholdInPaise: number;
-  isInterState: boolean;
-}): CheckoutTotalsResult {
-  let subtotalInPaise = 0;
-  for (const line of input.lines) {
-    if (!Number.isFinite(line.unitPriceInPaise) || line.unitPriceInPaise < 0) continue;
-    if (!Number.isFinite(line.quantity) || line.quantity <= 0) continue;
-    subtotalInPaise += Math.round(line.unitPriceInPaise) * Math.floor(line.quantity);
+export type TotalsLine = { unitPriceInPaise: number; quantity: number; tax: TaxChoice; discountable: boolean };
+export type SellerTax = { chargesGst: boolean; stateCode: string | null; defaultTax: TaxChoice };
+export type ShippingSettings = {
+  flatInPaise: number;
+  /** 0 means "not set", never "always free". */
+  freeFromInPaise: number;
+  rules: { minOrderInPaise: number; maxOrderInPaise: number | null; chargeInPaise: number; codAllowed: boolean }[];
+};
+
+/** Shares an amount by weight: rounded down, the rest to the largest remainders, then in line order. */
+export function shareOut(amount: number, weights: number[]): number[] {
+  const total = weights.reduce((a, b) => a + BigInt(b), BigInt(0));
+  if (amount <= 0 || total === BigInt(0)) return weights.map(() => 0);
+  const parts = weights.map((w, index) => ({ index, share: (BigInt(amount) * BigInt(w)) / total, rest: (BigInt(amount) * BigInt(w)) % total }));
+  let left = BigInt(amount) - parts.reduce((a, p) => a + p.share, BigInt(0));
+  for (const part of [...parts].sort((a, b) => (a.rest === b.rest ? a.index - b.index : a.rest > b.rest ? -1 : 1))) {
+    if (left <= BigInt(0)) break;
+    part.share += BigInt(1);
+    left -= BigInt(1);
   }
+  return parts.map((p) => Number(p.share));
+}
 
-  const rawDiscount = Math.max(0, Math.round(input.discountInPaise ?? 0));
-  const discountInPaise = Math.min(subtotalInPaise, rawDiscount);
-  const discountedSubtotal = subtotalInPaise - discountInPaise;
+/** The GST inside an amount that includes it. */
+export const taxInside = (amountInPaise: number, ratePercent: number | null) => (ratePercent ? amountInPaise - Math.round((amountInPaise * 100) / (100 + ratePercent)) : 0);
 
-  const threshold = Math.max(0, Math.round(input.freeShippingThresholdInPaise));
-  const freeShippingUnlocked = threshold > 0 ? discountedSubtotal >= threshold : true;
-  const shippingInPaise =
-    discountedSubtotal === 0 || freeShippingUnlocked
-      ? 0
-      : Math.max(0, Math.round(input.flatShippingInPaise));
-  const amountToFreeShippingInPaise = freeShippingUnlocked
-    ? 0
-    : Math.max(0, threshold - discountedSubtotal);
+export function splitTax(taxInPaise: number, sameState: boolean) {
+  const cgstInPaise = sameState ? Math.floor(taxInPaise / 2) : 0;
+  return { cgstInPaise, sgstInPaise: sameState ? taxInPaise - cgstInPaise : 0, igstInPaise: sameState ? 0 : taxInPaise };
+}
 
-  // Proportional GST extraction across lines after discount.
-  const discountRatio = subtotalInPaise > 0 ? discountedSubtotal / subtotalInPaise : 0;
-  let totalTaxInPaise = 0;
-  for (const line of input.lines) {
-    if (line.unitPriceInPaise <= 0 || line.quantity <= 0 || line.gstRatePercent <= 0) continue;
-    const lineGross = Math.round(line.unitPriceInPaise) * Math.floor(line.quantity) * discountRatio;
-    const lineTax = lineGross - lineGross / (1 + line.gstRatePercent / 100);
-    totalTaxInPaise += Math.round(lineTax);
-  }
+export function splitTaxParts(parts: number[], sameState: boolean) {
+  const sum = { cgstInPaise: 0, sgstInPaise: 0, igstInPaise: 0 };
+  for (const part of parts.map((p) => splitTax(p, sameState))) for (const key of Object.keys(sum) as (keyof typeof sum)[]) sum[key] += part[key];
+  return sum;
+}
 
-  const taxableValueInPaise = Math.max(0, discountedSubtotal - totalTaxInPaise);
-  const igstInPaise = input.isInterState ? totalTaxInPaise : 0;
-  const cgstInPaise = input.isInterState ? 0 : Math.floor(totalTaxInPaise / 2);
-  const sgstInPaise = input.isInterState ? 0 : totalTaxInPaise - cgstInPaise;
-  const grandTotalInPaise = Math.max(0, discountedSubtotal + shippingInPaise);
+/** Delivery for an item total after discounts. The first match wins (SHIPPING §2). */
+export function shippingFor(itemsInPaise: number, settings: ShippingSettings, freeByDiscount = false): { chargeInPaise: number; codAllowed: boolean } {
+  const rule = settings.rules.find((r) => itemsInPaise >= r.minOrderInPaise && (r.maxOrderInPaise === null || itemsInPaise <= r.maxOrderInPaise));
+  const codAllowed = rule?.codAllowed ?? true;
+  if (freeByDiscount) return { chargeInPaise: 0, codAllowed };
+  if (rule) return { chargeInPaise: rule.chargeInPaise, codAllowed };
+  return { chargeInPaise: settings.freeFromInPaise > 0 && itemsInPaise >= settings.freeFromInPaise ? 0 : settings.flatInPaise, codAllowed };
+}
+
+/** How much more brings free delivery; null when nothing is promised or it is free already. */
+export function missingForFreeShipping(itemsInPaise: number, settings: ShippingSettings): number | null {
+  const goal = settings.freeFromInPaise;
+  if (goal <= 0 || itemsInPaise >= goal || shippingFor(itemsInPaise, settings).chargeInPaise === 0 || shippingFor(goal, settings).chargeInPaise > 0) return null;
+  return goal - itemsInPaise;
+}
+
+/** Tax inside delivery and COD fee: they follow the goods, shared by value (assumption, §5.2 step 9). */
+export function chargesByRate(chargesInPaise: number, lines: { netInPaise: number; ratePercent: number | null }[]): { ratePercent: number; amountInPaise: number; taxInPaise: number }[] {
+  const weights = lines.some((l) => l.netInPaise > 0) ? lines.map((l) => l.netInPaise) : lines.map(() => 1);
+  const byRate = new Map<number, { amountInPaise: number; taxInPaise: number }>();
+  shareOut(chargesInPaise, weights).forEach((amount, i) => {
+    if (amount === 0) return;
+    const rate = lines[i].ratePercent ?? 0;
+    const sum = byRate.get(rate) ?? { amountInPaise: 0, taxInPaise: 0 };
+    byRate.set(rate, { amountInPaise: sum.amountInPaise + amount, taxInPaise: sum.taxInPaise + taxInside(amount, rate) });
+  });
+  return [...byRate].sort((a, b) => a[0] - b[0]).map(([ratePercent, sums]) => ({ ratePercent, ...sums }));
+}
+
+export function computeTotals(input: {
+  lines: TotalsLine[];
+  discountInPaise: number;
+  freeShippingByDiscount?: boolean;
+  shipping: ShippingSettings;
+  codFeeInPaise: number;
+  seller: SellerTax;
+  at: Date;
+}) {
+  const gross = input.lines.map((l) => l.unitPriceInPaise * l.quantity);
+  const eligible = gross.map((g, i) => (input.lines[i].discountable ? g : 0));
+  const itemsInPaise = gross.reduce((a, b) => a + b, 0);
+  const discountInPaise = Math.max(0, Math.min(input.discountInPaise, eligible.reduce((a, b) => a + b, 0)));
+  const discounts = shareOut(discountInPaise, eligible);
+
+  const lines = input.lines.map((line, i) => {
+    const netInPaise = gross[i] - discounts[i];
+    const choice = effectiveTaxChoice(line.tax, input.seller.defaultTax);
+    // A seller without GST has rate 0. A seller with GST and no chosen rate has "unknown", not a guess.
+    const ratePercent = input.seller.chargesGst ? gstRateFor(choice, netInPaise / line.quantity, input.at) : 0;
+    return { grossInPaise: gross[i], discountInPaise: discounts[i], netInPaise, ratePercent, taxInPaise: taxInside(netInPaise, ratePercent) };
+  });
+  const netInPaise = itemsInPaise - discountInPaise;
+  const { chargeInPaise: shippingInPaise } = shippingFor(netInPaise, input.shipping, input.freeShippingByDiscount);
+  /** One entry per line of the invoice; CGST and SGST are split per entry, so checkout and invoice agree. */
+  const taxParts = [...lines, ...chargesByRate(shippingInPaise + input.codFeeInPaise, lines)].map((l) => l.taxInPaise);
 
   return {
-    subtotalInPaise,
+    lines,
+    itemsInPaise,
     discountInPaise,
     shippingInPaise,
-    taxableValueInPaise,
-    cgstInPaise,
-    sgstInPaise,
-    igstInPaise,
-    totalTaxInPaise,
-    grandTotalInPaise,
-    freeShippingUnlocked,
-    amountToFreeShippingInPaise,
+    codFeeInPaise: input.codFeeInPaise,
+    taxParts,
+    taxInPaise: taxParts.reduce((a, b) => a + b, 0),
+    totalInPaise: netInPaise + shippingInPaise + input.codFeeInPaise,
   };
 }
-
-/**
- * Produces a deterministic checkout idempotency key so duplicate submits
- * produce at most one order (AC-CHK-02).
- */
-export function buildCheckoutIdempotencyKey(input: {
-  storeId: string;
-  cartFingerprint: string;
-  clientNonce: string;
-}): string {
-  return createHash("sha256")
-    .update(`${input.storeId}|${input.cartFingerprint}|${input.clientNonce}`)
-    .digest("hex");
-}
+export type Totals = ReturnType<typeof computeTotals>;

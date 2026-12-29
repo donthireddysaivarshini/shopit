@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { verifyRazorpayRawBodySignature } from "@/lib/payments/razorpay";
 import { verifyCashfreeWebhookSignature } from "@/lib/payments/cashfree";
 import { verifyPhonePeV2WebhookAuth } from "@/lib/payments/phonepe-v2";
-import { computeCheckoutTotals, evaluateCodEligibility } from "@/lib/payments/cod";
+import { evaluateCodEligibility } from "@/lib/payments/cod";
 import { encryptIntegrationCredentials, decryptIntegrationCredentials } from "@/lib/payments/integrations";
 
 describe("Phase 11 Payment Adapters, COD Rules & Crypto (Unit)", () => {
@@ -30,26 +30,11 @@ describe("Phase 11 Payment Adapters, COD Rules & Crypto (Unit)", () => {
     expect(verifyPhonePeV2WebhookAuth("wrong", "user", "pass")).toBe(false);
   });
 
-  it("enforces COD min/max order rules and computes authoritative checkout totals", () => {
+  it("enforces COD min/max order rules", () => {
     const settings = { feeInPaise: 4000, minOrderInPaise: 20000, maxOrderInPaise: 150000 };
     expect(evaluateCodEligibility(10000, settings).eligible).toBe(false);
     expect(evaluateCodEligibility(200000, settings).eligible).toBe(false);
     expect(evaluateCodEligibility(50000, settings)).toEqual({ eligible: true, feeInPaise: 4000, requireOtp: false });
-
-    const totals = computeCheckoutTotals({
-      subtotalInPaise: 50000,
-      discountInPaise: 5000,
-      freeShippingThresholdInPaise: 99900,
-      flatShippingInPaise: 6000,
-      paymentMethod: "COD",
-      codFeeInPaise: 4000,
-    });
-    expect(totals).toEqual({
-      discountedSubtotal: 45000,
-      shippingInPaise: 6000,
-      codFeeInPaise: 4000,
-      totalInPaise: 55000,
-    });
   });
 
   it("binds encrypted BYO gateway credentials to storeId:provider AAD", () => {

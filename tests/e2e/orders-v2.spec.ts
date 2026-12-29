@@ -28,6 +28,7 @@ test.describe("Phase 12 Orders v2, Manual Order, Audit Timeline & Public Track",
     await page.getByLabel("Address line").fill("88 MG Road");
     await page.getByLabel("City").fill("Bengaluru");
     await page.getByLabel("Pincode").fill("560001");
+    await page.getByLabel("State", { exact: true }).selectOption("Karnataka");
     await page.getByLabel("Payment status").selectOption("PAID");
     await page.getByRole("button", { name: /Create manual order/i }).click();
 

@@ -1,31 +1,46 @@
-import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { computeGstLine, getIndianFinancialYear, indianStateCodeFromPincode } from "@/lib/gst/calculator";
-import { renderSimplePdf } from "@/lib/gst/pdf";
 import type { Prisma } from "@/generated/prisma/client";
+import { renderSimplePdf } from "@/lib/gst/pdf";
+import { loadSellerTax } from "@/lib/checkout/quote";
+import { chargesByRate, splitTax, taxInside } from "@/lib/checkout/totals";
+import { effectiveTaxChoice, gstRateFor } from "@/lib/gst/tax-rules";
+import { nextNumberTx } from "@/lib/orders/numbers";
 
-async function nextSequenceNumberTx(
-  tx: Prisma.TransactionClient,
-  storeId: string,
-  financialYear: string,
-  docType: "INVOICE" | "CREDIT_NOTE"
-): Promise<number> {
-  // Ensure sequence row exists, then lock FOR UPDATE so concurrent invoices never collide or skip
-  await tx.$executeRaw`
-    INSERT INTO "InvoiceSequence" ("id", "storeId", "financialYear", "docType", "lastNumber")
-    VALUES (${`seq_${randomBytes(8).toString("hex")}`}, ${storeId}, ${financialYear}, ${docType}, 0)
-    ON CONFLICT ("storeId", "financialYear", "docType") DO NOTHING
-  `;
-  const rows = await tx.$queryRaw<{ id: string; lastNumber: number }[]>`
-    SELECT id, "lastNumber" FROM "InvoiceSequence"
-    WHERE "storeId" = ${storeId} AND "financialYear" = ${financialYear} AND "docType" = ${docType}
-    FOR UPDATE
-  `;
-  const current = rows[0];
-  if (!current) throw new Error("Failed to acquire invoice sequence lock.");
-  const next = current.lastNumber + 1;
-  await tx.invoiceSequence.update({ where: { id: current.id }, data: { lastNumber: next } });
-  return next;
+export class InvoiceNotPossibleError extends Error {}
+
+type OrderWithItems = Prisma.OrderGetPayload<{ include: { items: true } }>;
+
+/** The lines of the invoice are the numbers saved on the order; no rate is looked up again (§5). */
+function copyOrderLines(order: OrderWithItems, sameState: boolean) {
+  const row = (description: string, hsnCode: string | null, quantity: number, gstRatePercent: number, totalInPaise: number, taxInPaise: number) => ({
+    description, hsnCode, quantity, gstRatePercent, totalInPaise, taxableInPaise: totalInPaise - taxInPaise, totalTaxInPaise: taxInPaise, ...splitTax(taxInPaise, sameState),
+  });
+  const goods = order.items.map((item) => {
+    const net = item.priceInPaiseSnapshot * item.quantity - item.discountInPaise;
+    return { net, rate: item.gstRatePercentSnapshot ?? 0, line: row(item.variantLabelSnapshot ? `${item.productNameSnapshot} (${item.variantLabelSnapshot})` : item.productNameSnapshot, item.hsnCodeSnapshot, item.quantity, item.gstRatePercentSnapshot ?? 0, net, item.taxInPaise ?? 0) };
+  });
+  const charges = chargesByRate(order.shippingInPaise + order.codFeeInPaise, goods.map((g) => ({ netInPaise: g.net, ratePercent: g.rate })));
+  return [...goods.map((g) => g.line), ...charges.map((c) => row("Delivery and handling", null, 1, c.ratePercent, c.amountInPaise, c.taxInPaise))];
+}
+
+/** Products sold without a GST rate: the rate the merchant has chosen since then is taken once, for the date of the order. */
+async function fillMissingRatesTx(tx: Prisma.TransactionClient, order: OrderWithItems): Promise<void> {
+  const open = order.items.filter((item) => item.gstRatePercentSnapshot === null);
+  if (open.length === 0) return;
+  const [seller, products] = await Promise.all([loadSellerTax(order.storeId, tx), tx.product.findMany({ where: { storeId: order.storeId, id: { in: open.flatMap((i) => i.productId ?? []) } }, select: { id: true, taxClassKey: true, gstRatePercent: true } })]);
+  for (const item of open) {
+    const net = item.priceInPaiseSnapshot * item.quantity - item.discountInPaise;
+    const own = products.find((p) => p.id === item.productId) ?? { taxClassKey: null, gstRatePercent: null };
+    const rate = gstRateFor(effectiveTaxChoice(own, seller.defaultTax), net / item.quantity, order.placedAt);
+    if (rate === null) throw new InvoiceNotPossibleError(`Choose a GST rate for "${item.productNameSnapshot}" first, then open the invoice again.`);
+    item.gstRatePercentSnapshot = rate;
+    item.taxInPaise = taxInside(net, rate);
+    await tx.orderItem.update({ where: { id: item.id }, data: { gstRatePercentSnapshot: rate, taxInPaise: item.taxInPaise } });
+  }
+  const goods = order.items.map((i) => ({ netInPaise: i.priceInPaiseSnapshot * i.quantity - i.discountInPaise, ratePercent: i.gstRatePercentSnapshot }));
+  const charges = chargesByRate(order.shippingInPaise + order.codFeeInPaise, goods).reduce((sum, c) => sum + c.taxInPaise, 0);
+  await tx.order.update({ where: { id: order.id }, data: { taxInPaise: order.items.reduce((sum, i) => sum + (i.taxInPaise ?? 0), 0) + charges } });
 }
 
 export async function generateInvoiceForOrder(storeId: string, orderId: string) {
@@ -46,36 +61,28 @@ export async function generateInvoiceForOrder(storeId: string, orderId: string) 
     ]);
     if (!order) throw new Error("Order not found.");
 
+    if (order.taxInPaise !== null) await fillMissingRatesTx(tx, order);
     const fy = getIndianFinancialYear();
-    const seq = await nextSequenceNumberTx(tx, storeId, fy, "INVOICE");
+    const seq = await nextNumberTx(tx, storeId, fy, "INVOICE");
     const prefix = taxSettings?.invoicePrefix || "INV";
     const invoiceNumber = `${prefix}/${storeId.slice(-4).toUpperCase()}/${fy}/${String(seq).padStart(4, "0")}`;
 
     const sellerGstin = taxSettings?.gstin || profile?.gstin || null;
     const sellerStateCode = taxSettings?.stateCode || profile?.stateCode || "29";
-    const addr = (order.shippingAddress ?? {}) as { pincode?: string };
-    const buyerStateCode = indianStateCodeFromPincode(addr.pincode ?? "560001");
+    const addr = (order.shippingAddress ?? {}) as { pincode?: string; stateCode?: string };
+    const buyerStateCode = addr.stateCode ?? indianStateCodeFromPincode(addr.pincode ?? "560001");
     const isIntraState = sellerStateCode === buyerStateCode;
     const isBillOfSupply = Boolean(taxSettings?.isCompositionScheme) || !sellerGstin;
-    const pricesIncludeTax = taxSettings?.pricesIncludeTax ?? true;
 
-    const computedLines = order.items.map((item) => {
-      const calc = computeGstLine({
-        unitPriceInPaise: item.priceInPaiseSnapshot,
-        quantity: item.quantity,
-        gstRatePercent: item.gstRatePercentSnapshot ?? 18,
-        pricesIncludeTax,
-        isIntraState,
-        isBillOfSupply,
-      });
+    const computedLines = order.taxInPaise !== null ? copyOrderLines(order, isIntraState) : order.items.map((item) => {
+      // Orders from before Phase 8 kept no tax; they are calculated as they always were.
+      const gstRatePercent = item.gstRatePercentSnapshot ?? 18;
       return {
-        description: item.variantLabelSnapshot
-          ? `${item.productNameSnapshot} (${item.variantLabelSnapshot})`
-          : item.productNameSnapshot,
-        hsnCode: item.hsnCodeSnapshot ?? null,
+        description: item.variantLabelSnapshot ? `${item.productNameSnapshot} (${item.variantLabelSnapshot})` : item.productNameSnapshot,
+        hsnCode: item.hsnCodeSnapshot,
         quantity: item.quantity,
-        gstRatePercent: isBillOfSupply ? 0 : (item.gstRatePercentSnapshot ?? 18),
-        ...calc,
+        gstRatePercent: isBillOfSupply ? 0 : gstRatePercent,
+        ...computeGstLine({ unitPriceInPaise: item.priceInPaiseSnapshot, quantity: item.quantity, gstRatePercent, pricesIncludeTax: taxSettings?.pricesIncludeTax ?? true, isIntraState, isBillOfSupply }),
       };
     });
 
@@ -127,7 +134,7 @@ export async function generateCreditNoteForOrder(storeId: string, orderId: strin
   return prisma.$transaction(async (tx) => {
     const taxSettings = await tx.taxSettings.findUnique({ where: { storeId } });
     const fy = getIndianFinancialYear();
-    const seq = await nextSequenceNumberTx(tx, storeId, fy, "CREDIT_NOTE");
+    const seq = await nextNumberTx(tx, storeId, fy, "CREDIT_NOTE");
     const prefix = taxSettings?.creditNotePrefix || "CN";
     const creditNoteNumber = `${prefix}/${storeId.slice(-4).toUpperCase()}/${fy}/${String(seq).padStart(4, "0")}`;
 

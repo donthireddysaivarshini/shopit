@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkoutInputSchema, isSafeHttpUrl, parseIntegerInRange, safeHttpUrlSchema } from "@/lib/validation";
+import { isSafeHttpUrl, parseIntegerInRange, safeHttpUrlSchema } from "@/lib/validation";
 import { themeSchema } from "@/lib/theme";
 
 describe("validation helpers (Phase 1)", () => {
@@ -43,27 +43,5 @@ describe("validation helpers (Phase 1)", () => {
     expect(parseIntegerInRange("-1", 1, 99)).toBeNull();
     expect(parseIntegerInRange("1000", 1, 99)).toBeNull();
     expect(parseIntegerInRange(Infinity, 1, 99)).toBeNull();
-  });
-
-  it("validates checkout inputs including Indian 6-digit pincode", () => {
-    const valid = checkoutInputSchema.safeParse({
-      customerName: "Asha Rao",
-      customerEmail: "asha@example.com",
-      customerPhone: "+91 9876543210",
-      addressLine: "12 MG Road",
-      city: "Bengaluru",
-      pincode: "560001",
-    });
-    expect(valid.success).toBe(true);
-
-    const badPin = checkoutInputSchema.safeParse({
-      customerName: "Asha Rao",
-      customerEmail: "asha@example.com",
-      customerPhone: "+91 9876543210",
-      addressLine: "12 MG Road",
-      city: "Bengaluru",
-      pincode: "123",
-    });
-    expect(badPin.success).toBe(false);
   });
 });

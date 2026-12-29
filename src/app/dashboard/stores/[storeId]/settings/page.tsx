@@ -1,3 +1,4 @@
+import { taxChoiceValue } from "@/lib/gst/tax-rules";
 import { checkPagePermission } from "@/lib/dal";
 import { storefrontHostLabel } from "@/lib/storefront-url";
 import { hasStorePermission } from "@/lib/rbac";
@@ -10,6 +11,8 @@ import { DomainForm, type DomainRow } from "@/components/dashboard/domain-form";
 import { StoreCustomFieldsForm } from "@/components/dashboard/store-custom-fields-form";
 import { StoreShippingForm } from "@/components/dashboard/store-shipping-form";
 import { CloseStoreForm } from "@/components/dashboard/close-store-form";
+import { CheckoutSettingsForm, ShippingRules } from "@/components/dashboard/checkout-settings";
+import { readCheckoutSettings } from "@/lib/store-settings";
 import { TaxSettingsForm } from "@/components/dashboard/tax-settings-form";
 
 export default async function StoreSettingsPage({ params }: { params: Promise<{ storeId: string }> }) {
@@ -21,7 +24,7 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
   const { store, role } = ctx;
   const canEditDomains = hasStorePermission(role, "DOMAINS_WRITE");
 
-  const [storeFieldDefinitions, domains, taxSettings] = await Promise.all([
+  const [storeFieldDefinitions, domains, taxSettings, shippingRules] = await Promise.all([
     prisma.customFieldDefinition.findMany({
       where: { storeId, scope: "STORE" },
       orderBy: { sortOrder: "asc" },
@@ -31,6 +34,7 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
       orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
     }),
     prisma.taxSettings.findUnique({ where: { storeId } }),
+    prisma.shippingRule.findMany({ where: { storeId, isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }], select: { id: true, name: true, minOrderInPaise: true, maxOrderInPaise: true, chargeInPaise: true, codAllowed: true } }),
   ]);
 
   const domainRows: DomainRow[] = domains.map((d) => ({
@@ -87,6 +91,12 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
           freeShippingThresholdInPaise={store.freeShippingThresholdInPaise}
           flatShippingInPaise={store.flatShippingInPaise}
         />
+        <div className="mt-8 border-t border-neutral-200 pt-6"><ShippingRules storeId={storeId} rules={shippingRules} /></div>
+      </section>
+
+      <section className="rounded-2xl border border-neutral-200 bg-white p-6">
+        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Checkout</h2>
+        <CheckoutSettingsForm storeId={storeId} values={readCheckoutSettings(store.settings)} />
       </section>
 
       <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
@@ -96,9 +106,10 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
           initial={{
             gstin: taxSettings?.gstin ?? "",
             legalName: taxSettings?.legalName ?? "",
-            stateCode: taxSettings?.stateCode ?? "29",
+            stateCode: taxSettings?.stateCode ?? "",
             isCompositionScheme: taxSettings?.isCompositionScheme ?? false,
             pricesIncludeTax: taxSettings?.pricesIncludeTax ?? true,
+            defaultTax: taxSettings ? taxChoiceValue({ taxClassKey: taxSettings.defaultTaxClassKey, gstRatePercent: taxSettings.defaultGstRatePercent }) : "",
             invoicePrefix: taxSettings?.invoicePrefix ?? "INV",
             creditNotePrefix: taxSettings?.creditNotePrefix ?? "CN",
           }}

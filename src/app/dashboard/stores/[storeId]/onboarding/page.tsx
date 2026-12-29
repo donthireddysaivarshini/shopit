@@ -2,6 +2,7 @@ import { checkPagePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
 import { getStorefrontUrl } from "@/lib/storefront-url";
 import { parseStoreTheme } from "@/lib/theme";
+import { countProductsWithoutGst } from "@/lib/gst/readiness";
 import { computeStoreReadiness } from "@/lib/onboarding";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { OnboardingWizard } from "@/components/dashboard/onboarding-wizard";
@@ -48,6 +49,7 @@ export default async function OnboardingPage({
     policyCount: policies.length,
     hasSupportContact: Boolean(profile?.supportEmail || profile?.whatsappNumber),
     hasShippingConfigured: Boolean(checklist.shipping),
+    productsWithoutGst: await countProductsWithoutGst(storeId),
   });
 
   const requestedStep = Number(sp.step);

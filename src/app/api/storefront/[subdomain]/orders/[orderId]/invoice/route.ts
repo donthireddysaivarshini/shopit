@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
-import { buildInvoicePdfBuffer } from "@/lib/gst/invoices";
+import { buildInvoicePdfBuffer, InvoiceNotPossibleError } from "@/lib/gst/invoices";
 import { canAccessOrder, isInvoiceAvailable } from "@/lib/order-access";
 
 /** Reached as /order/<id>/invoice.pdf on the store's own host. */
@@ -23,7 +23,12 @@ export async function GET(
     return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
   }
 
-  const { pdf, filename } = await buildInvoicePdfBuffer(store.id, order.id);
+  const built = await buildInvoicePdfBuffer(store.id, order.id).catch((err: unknown) => {
+    if (err instanceof InvoiceNotPossibleError) return null;
+    throw err;
+  });
+  if (!built) return new NextResponse("The invoice is not ready yet. Please ask the store.", { status: 409, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  const { pdf, filename } = built;
   return new NextResponse(new Uint8Array(pdf), {
     status: 200,
     headers: {

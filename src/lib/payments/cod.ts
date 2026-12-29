@@ -27,21 +27,3 @@ export function evaluateCodEligibility(subtotalInPaise: number, rawSettings?: un
 
   return { eligible: true, feeInPaise, requireOtp };
 }
-
-export function computeCheckoutTotals(input: {
-  subtotalInPaise: number;
-  discountInPaise: number;
-  freeShippingThresholdInPaise: number;
-  flatShippingInPaise: number;
-  paymentMethod: string;
-  codFeeInPaise?: number;
-}) {
-  const discountedSubtotal = Math.max(0, input.subtotalInPaise - input.discountInPaise);
-  const shippingInPaise =
-    input.freeShippingThresholdInPaise <= 0 || input.subtotalInPaise >= input.freeShippingThresholdInPaise
-      ? 0
-      : Math.max(0, input.flatShippingInPaise);
-  const codFeeInPaise = input.paymentMethod === "COD" ? Math.max(0, input.codFeeInPaise ?? 0) : 0;
-  const totalInPaise = discountedSubtotal + shippingInPaise + codFeeInPaise;
-  return { discountedSubtotal, shippingInPaise, codFeeInPaise, totalInPaise };
-}

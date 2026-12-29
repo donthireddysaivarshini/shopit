@@ -132,6 +132,8 @@ export function computeStoreReadiness(input: {
   policyCount: number;
   hasSupportContact: boolean;
   hasShippingConfigured: boolean;
+  /** Null or missing: the seller has no GST number, so nothing is asked. */
+  productsWithoutGst?: number | null;
 }): {
   score: number;
   canGoLive: boolean;
@@ -173,6 +175,13 @@ export function computeStoreReadiness(input: {
       requiredForLaunch: false,
       step: 6,
     },
+    ...(input.productsWithoutGst == null
+      ? []
+      : [{
+          id: "gst_rates",
+          label: input.productsWithoutGst > 0 ? `Add HSN code and GST rate to ${input.productsWithoutGst} product(s); invoices need them` : "HSN code and GST rate of every product",
+          passed: input.productsWithoutGst === 0, requiredForLaunch: false, step: 3,
+        }]),
   ];
 
   const passedCount = checks.filter((c) => c.passed).length;

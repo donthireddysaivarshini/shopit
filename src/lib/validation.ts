@@ -40,19 +40,3 @@ export function parseIntegerInRange(raw: unknown, min: number, max: number): num
   }
   return null;
 }
-
-export const checkoutInputSchema = z.object({
-  customerName: z.string().trim().min(1, "Full name is required.").max(120),
-  customerEmail: z.string().trim().email("Enter a valid email address.").max(254),
-  customerPhone: z
-    .string()
-    .trim()
-    .regex(/^[+\d\s()-]{7,20}$/, "Enter a valid phone number."),
-  addressLine: z.string().trim().min(3, "Address is required.").max(300),
-  city: z.string().trim().min(1, "City is required.").max(100),
-  pincode: z
-    .string()
-    .trim()
-    .regex(/^\d{6}$/, "Enter a valid 6-digit pincode."),
-  discountCode: z.string().trim().max(50).optional().default(""),
-});

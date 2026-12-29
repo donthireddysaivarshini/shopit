@@ -43,7 +43,9 @@ const SHOPPER = {
   addressLine: "12 MG Road",
   city: "Bengaluru",
   pincode: "560001",
+  state: "Karnataka",
   paymentMethod: "COD",
+  idempotencyKey: "5b0c7a56-3c0f-4d7e-9d43-0c3f0a4f1a11",
 };
 
 describe("C0 N-1: removed variants are not for sale", () => {
@@ -107,7 +109,7 @@ describe("C0 N-1: removed variants are not for sale", () => {
   it("still adds a variant that is for sale", async () => {
     const res = await addToCartAction("ignored", productId, form({ variantId: keptId, quantity: "2" }));
     expect(res.error).toBeNull();
-    expect(await getGuestCart(storeId)).toEqual([{ productId, variantId: keptId, quantity: 2 }]);
+    expect(await getGuestCart(storeId)).toMatchObject([{ productId, variantId: keptId, quantity: 2 }]);
   });
 
   it("does not change the quantity of a removed variant, but allows removing it", async () => {

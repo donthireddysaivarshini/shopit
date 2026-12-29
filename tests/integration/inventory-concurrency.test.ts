@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { visitStore } from "../lib/request-context";
@@ -131,6 +132,8 @@ describe("Phase 7 Concurrency, StockReservation Lifecycle & Restock (IT-02)", ()
       fd.set("addressLine", "1 MG Road");
       fd.set("city", "Bengaluru");
       fd.set("pincode", "560001");
+      fd.set("state", "Karnataka");
+      fd.set("idempotencyKey", randomUUID());
       fd.set("paymentMethod", "MOCK");
       return fd;
     };

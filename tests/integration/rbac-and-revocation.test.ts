@@ -34,7 +34,7 @@ import {
   updateStaffRoleAction,
 } from "@/lib/actions/staff-actions";
 import { createProductAction } from "@/lib/actions/product-actions";
-import { createDiscountAction } from "@/lib/actions/discount-actions";
+import { saveDiscountAction } from "@/lib/actions/discount-actions";
 import { updateOrderStatusAction } from "@/lib/actions/order-actions";
 
 describe("RBAC, staff invitations, and session revocation (IT-08, SEC-01)", () => {
@@ -171,7 +171,7 @@ describe("RBAC, staff invitations, and session revocation (IT-08, SEC-01)", () =
     discFd.set("code", "NOPE");
     discFd.set("type", "PERCENT");
     discFd.set("value", "10");
-    const discRes = await createDiscountAction(storeId, { error: null }, discFd);
+    const discRes = await saveDiscountAction(storeId, null, { error: null }, discFd);
     expect(discRes.error).toMatch(/permission/i);
 
     // Forbidden: create product

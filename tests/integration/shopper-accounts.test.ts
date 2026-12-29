@@ -20,7 +20,6 @@ vi.mock("next/headers", () => ({
 import { getShopperCookieName, createShopperToken, verifyShopperToken } from "@/lib/shopper-auth";
 import { mergeGuestCartIntoCustomer, getCustomerCartItems } from "@/lib/cart";
 import { mergeGuestWishlistIntoCustomer } from "@/lib/wishlist";
-import { previewCouponAction } from "@/lib/actions/shopper-actions";
 import { issueOtpChallenge, verifyOtpChallenge } from "@/lib/otp";
 
 describe("Phase 10 Shopper OTP Accounts, Cart & Wishlist Merge (Integration)", () => {
@@ -153,20 +152,5 @@ describe("Phase 10 Shopper OTP Accounts, Cart & Wishlist Merge (Integration)", (
     expect(mergedWishCount).toBe(1);
     const wishRows = await prisma.wishlistItem.findMany({ where: { storeId: storeAId, customerId: customerAId } });
     expect(wishRows.map((w) => w.productId)).toEqual([prodAId]);
-  });
-
-  it("previews valid, expired, and unknown coupons cleanly", async () => {
-    storeHost.name = `${suffix}-a`;
-    const product = await prisma.product.findUniqueOrThrow({ where: { id: prodAId } });
-    mockCookieJar.set(`shopit_cart_${storeAId}`, JSON.stringify([{ productId: prodAId, quantity: 2 }]));
-    // The discount follows the real bag, not a number from the browser.
-    const valid = await previewCouponAction("ignored", "save10");
-    expect(valid).toEqual({ valid: true, code: "SAVE10", discountInPaise: product.priceInPaise * 0.2, label: "10% off" });
-
-    const expired = await previewCouponAction("ignored", "OLD50");
-    expect(expired.valid).toBe(false);
-
-    const missing = await previewCouponAction("ignored", "NOPE");
-    expect(missing.valid).toBe(false);
   });
 });

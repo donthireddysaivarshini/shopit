@@ -8,6 +8,7 @@ import { setProductPhotosFromUrlsTx } from "@/lib/media";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
+import { countProductsWithoutGst } from "@/lib/gst/readiness";
 import { validateGstin, normalizeIndianPhone } from "@/lib/gstin";
 import { themeSchema } from "@/lib/theme";
 import { syncLegacyLook, themeTag } from "@/lib/themes/store-themes";
@@ -548,6 +549,7 @@ export async function publishStoreAction(
     policyCount,
     hasSupportContact: Boolean(profile?.supportEmail || profile?.whatsappNumber),
     hasShippingConfigured: Boolean(checklist.shipping),
+    productsWithoutGst: await countProductsWithoutGst(storeId),
   });
 
   if (!readiness.canGoLive) {

@@ -20,6 +20,7 @@ test.describe("Phase 13 Shipping, 1-Click Ship & Returns Queue", () => {
     await page.getByLabel("Address line").fill("55 Residency Road");
     await page.getByLabel("City").fill("Bengaluru");
     await page.getByLabel("Pincode").fill("560001");
+    await page.getByLabel("State", { exact: true }).selectOption("Karnataka");
     await page.getByRole("button", { name: /Create manual order/i }).click();
     await expect(page).toHaveURL(/\/orders\/ord_/, { timeout: 25000 });
 

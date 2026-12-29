@@ -1,341 +1,184 @@
 "use server";
 
-import { randomBytes } from "crypto";
 import { redirect } from "next/navigation";
-import { findOrCreateCustomerTx } from "@/lib/customers/identity";
+import { z } from "zod";
+import { clearCart, getCart, getCoupon, saveCoupon } from "@/lib/cart";
+import { addressFields, mobileField, stateCodeOf } from "@/lib/checkout/address";
+import { checkItems } from "@/lib/checkout/bag";
+import { quoteBag, toCheckoutQuote, type CheckoutQuote, type Quote } from "@/lib/checkout/quote";
+import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
+import { normalizeCustomerEmail } from "@/lib/customers/identity";
 import { prisma } from "@/lib/db";
-import { getCart, clearCart } from "@/lib/cart";
-import { OutOfStockError, reserveOrDeductStockTx } from "@/lib/inventory";
+import { DiscountGoneError } from "@/lib/discounts/redemptions";
+import { OutOfStockError } from "@/lib/inventory";
+import { formatPaise } from "@/lib/money";
+import { grantOrderAccess } from "@/lib/order-access";
+import { placeOrderTx, type OrderAddress } from "@/lib/orders/place-order";
+import { buildPaymentAdapter, getDecryptedPaymentIntegration } from "@/lib/payments/integrations";
+import type { PaymentProviderKey } from "@/lib/payments/types";
 import { createOneTimePayment } from "@/lib/phonepe/client";
 import { getOrigin, getWebhookOrigin } from "@/lib/request-origin";
-import { checkoutInputSchema } from "@/lib/validation";
+import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
-import { normalizeIndianPhone } from "@/lib/gstin";
-import { computeCheckoutTotals, evaluateCodEligibility } from "@/lib/payments/cod";
-import { buildPaymentAdapter, getDecryptedPaymentIntegration } from "@/lib/payments/integrations";
-import { evaluateDiscountRule } from "@/lib/discounts/evaluator";
-import type { PaymentProviderKey } from "@/lib/payments/types";
-import { resolveSellableLine } from "@/lib/catalog/sellable";
-import { grantOrderAccess } from "@/lib/order-access";
-import { getActionStore } from "@/lib/request-store";
+import { readCheckoutSettings } from "@/lib/store-settings";
 import { storefrontPath } from "@/lib/storefront-url";
 
-export type CheckoutState = { error: string | null };
+/** `refresh`: the bag or the total changed, so the page has to be loaded again before the next try. */
+export type CheckoutState = { error: string | null; refresh?: boolean };
 
-function generateOrderNumber(): string {
-  return `SO-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
-}
+const flag = z.string().optional().transform((v) => v === "on");
+const inputSchema = z.object({
+  idempotencyKey: z.uuid("Please reload this page and try again."),
+  customerName: z.string().trim().min(1, "Enter your full name.").max(120, "The name can have at most 120 characters."),
+  customerEmail: z.string().transform((raw, ctx) => {
+    const email = normalizeCustomerEmail(raw);
+    if (email) return email;
+    ctx.addIssue({ code: "custom", message: "Enter a valid email address." });
+    return z.NEVER;
+  }),
+  customerPhone: mobileField,
+  ...addressFields,
+  billingDiffers: flag,
+  customerNote: z.string().trim().max(500, "The note can have at most 500 characters.").default(""),
+  acceptsMarketing: flag,
+  saveAddress: flag,
+  paymentMethod: z.string().trim().toUpperCase().default(""),
+  expectedTotalInPaise: z.coerce.number().int().optional(),
+});
+const billingSchema = z.object({ recipientName: z.string().trim().min(1, "Enter the name for the bill.").max(120), ...addressFields });
 
-const ALLOWED_METHODS = new Set<PaymentProviderKey>(["PHONEPE", "RAZORPAY", "CASHFREE", "COD", "MOCK"]);
-
-export async function checkoutAction(
-  subdomainParam: string,
-  _prevState: CheckoutState,
-  formData: FormData
-): Promise<CheckoutState> {
+export async function checkoutAction(subdomainParam: string, _prev: CheckoutState, formData: FormData): Promise<CheckoutState> {
+  void _prev;
   const target = await getActionStore(subdomainParam);
-  if (!target) {
-    return { error: "This store is not currently accepting orders." };
-  }
-  if (target.isPreview) {
-    return { error: "This is a preview. Open your live store to place an order." };
-  }
+  if (!target) return { error: "This store is not currently accepting orders." };
+  if (target.isPreview) return { error: "This is a preview. Open your live store to place an order." };
   const { store, storeId } = target;
 
-  const parsed = checkoutInputSchema.safeParse({
-    customerName: formData.get("customerName") ?? "",
-    customerEmail: formData.get("customerEmail") ?? "",
-    customerPhone: formData.get("customerPhone") ?? "",
-    addressLine: formData.get("addressLine") ?? "",
-    city: formData.get("city") ?? "",
-    pincode: formData.get("pincode") ?? "",
-    discountCode: String(formData.get("discountCode") ?? "").trim().toUpperCase(),
-  });
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Please check your checkout details." };
+  const parsed = inputSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const data = parsed.data;
+  if (!(await allowAttempt(`checkout:${storeId}`, { limit: 30, windowSeconds: 600 }))) return { error: TOO_MANY };
+
+  const open = async (orderId: string, query = "") => {
+    await grantOrderAccess(storeId, orderId);
+    redirect(storefrontPath(subdomainParam, `/order/${orderId}/confirmation${query}`));
+  };
+  // The key is a secret of this browser, so the order it made may be opened (SF-CHK-07).
+  const byKey = { storeId_idempotencyKey: { storeId, idempotencyKey: data.idempotencyKey } };
+  const earlier = await prisma.order.findUnique({ where: byKey, select: { id: true } });
+  if (earlier) return open(earlier.id) as never;
+
+  const stateCode = stateCodeOf(data.state)!;
+  const shippingAddress: OrderAddress = {
+    recipientName: data.customerName, phone: data.customerPhone, addressLine: data.addressLine, addressLine2: data.addressLine2, landmark: data.landmark,
+    city: data.city, state: data.state, stateCode, pincode: data.pincode,
+  };
+  let billingAddress: OrderAddress | null = null;
+  if (data.billingDiffers) {
+    const billing = billingSchema.safeParse(Object.fromEntries([...formData].flatMap(([k, v]) => (k.startsWith("billing_") ? [[k.slice(8), v]] : []))));
+    if (!billing.success) return { error: `Billing address: ${billing.error.issues[0].message}` };
+    billingAddress = { ...billing.data, phone: data.customerPhone, stateCode: stateCodeOf(billing.data.state)! };
   }
 
-  const rawMethod = String(formData.get("paymentMethod") ?? "").toUpperCase() as PaymentProviderKey;
-  if (!ALLOWED_METHODS.has(rawMethod)) {
-    return { error: "Selected payment method is invalid." };
-  }
-  const paymentMethod: PaymentProviderKey = rawMethod;
-  if (paymentMethod === "MOCK" && process.env.NODE_ENV === "production") {
-    return { error: "Invalid payment method." };
-  }
-  if ((paymentMethod === "RAZORPAY" || paymentMethod === "CASHFREE") && process.env.PHASE_9_PAYMENTS_ENABLED !== "true") {
-    return { error: "Selected payment method is not available yet." };
+  const [items, code, shopper] = await Promise.all([getCart(storeId), getCoupon(storeId), getAuthenticatedShopper(storeId)]);
+  const bag = await checkItems(store, items);
+  if (items.length === 0) return { error: "Your bag is empty.", refresh: true };
+  // Never drop or lower a line silently: the shopper must see the changed bag before paying (SF-CHK-02).
+  if (bag.unavailable.length > 0) return { error: `${bag.unavailable[0].name}: ${bag.unavailable[0].message} Please review your bag.`, refresh: true };
+  if (bag.lines.some((l) => items.find((i) => i.productId === l.productId && (i.variantId ?? null) === l.variantId)?.quantity !== l.quantity)) {
+    return { error: bag.notices[0] ?? "Your bag has changed. Please review it.", refresh: true };
   }
 
-  const enabledIntegration = await prisma.merchantIntegration.findUnique({
-    where: { storeId_provider: { storeId, provider: paymentMethod } },
-    select: { isEnabled: true },
-  });
-  if (!enabledIntegration?.isEnabled) {
-    return { error: "Payments are not configured for the selected method." };
+  const buyer = { customerId: shopper?.id ?? null, email: data.customerEmail, phone: data.customerPhone, name: data.customerName };
+  const quote = await quoteBag(store, bag, { code, buyer, paymentMethod: data.paymentMethod, stateCode });
+  if (quote.blocked) return { error: quote.blocked };
+  if (code && quote.couponError) {
+    await saveCoupon(storeId, null);
+    return { error: `${quote.couponError} We removed the code ${code}. Please check the new total.`, refresh: true };
+  }
+  const { totals } = quote;
+  const isFree = totals.totalInPaise === 0;
+  const option = quote.paymentOptions.find((o) => o.provider === data.paymentMethod);
+  if (!isFree && !option) return { error: "Payments are not configured for the selected method." };
+  if (!isFree && option?.codEligible === false) return { error: option.codIneligibleReason ?? "Cash on delivery isn't available for this order." };
+  if (data.expectedTotalInPaise !== undefined && data.expectedTotalInPaise !== totals.totalInPaise) {
+    return { error: `The total is now ${formatPaise(totals.totalInPaise)}. Please check it and place your order again.`, refresh: true };
   }
 
-  const { customerName, customerEmail, customerPhone, addressLine, city, pincode, discountCode: discountCodeInput } =
-    parsed.data;
-
-  const cartItems = await getCart(storeId);
-  if (cartItems.length === 0) {
-    return { error: "Your cart is empty." };
-  }
-
-  const products = await prisma.product.findMany({
-    where: { id: { in: cartItems.map((item) => item.productId) }, storeId },
-    include: { variants: true },
-  });
-
-  // Never drop a line silently: the shopper must see the changed bag before paying (SF-CHK-02).
-  for (const item of cartItems) {
-    const line = resolveSellableLine(products.find((p) => p.id === item.productId), item.variantId);
-    if (!line.ok) {
-      return {
-        error:
-          line.issue === "CHOOSE_OPTIONS"
-            ? "Please choose an option for every item in your bag before you pay."
-            : "An item in your bag is no longer available. Please review your bag.",
-      };
-    }
-  }
-
-  const lines = cartItems
-    .map((item) => {
-      const product = products.find((p) => p.id === item.productId);
-      const line = resolveSellableLine(product, item.variantId);
-      if (!product || !line.ok) return null;
-      const { variant, unitPriceInPaise } = line;
-      const bypassCap = !product.trackInventory || product.continueSellingOutOfStock;
-      const availableInventory = variant ? variant.inventory : product.inventory;
-      const quantity = bypassCap ? item.quantity : Math.min(item.quantity, availableInventory);
-      if (quantity <= 0) return null;
-      return { product, variant, unitPriceInPaise, quantity };
-    })
-    .filter((line): line is NonNullable<typeof line> => line !== null);
-
-  if (lines.length === 0) {
-    return { error: "The items in your cart are no longer available." };
-  }
-
-  const subtotalInPaise = lines.reduce((sum, line) => sum + line.unitPriceInPaise * line.quantity, 0);
-
-  let discountCode: string | null = null;
-  let discountInPaise = 0;
-  let appliedDiscountId: string | null = null;
-  if (discountCodeInput) {
-    const discount = await prisma.discount.findUnique({
-      where: { storeId_code: { storeId, code: discountCodeInput } },
-    });
-    if (!discount) {
-      return { error: "That discount code isn't valid or has expired." };
-    }
-    const priorOrders = await prisma.order.count({
-      where: { storeId, customerPhone, status: { notIn: ["CANCELLED", "FAILED"] } },
-    });
-    const evalRes = evaluateDiscountRule({
-      discount,
-      subtotalInPaise,
-      customerOrderCount: priorOrders,
-    });
-    if (!evalRes.valid) {
-      return { error: evalRes.error };
-    }
-    discountInPaise = evalRes.discountInPaise;
-    discountCode = evalRes.code;
-    appliedDiscountId = discount.id;
-  } else {
-    const autoDiscounts = await prisma.discount.findMany({
-      where: { storeId, isAutomatic: true, isActive: true },
-    });
-    for (const d of autoDiscounts) {
-      const res = evaluateDiscountRule({ discount: d, subtotalInPaise });
-      if (res.valid && res.discountInPaise > discountInPaise) {
-        discountInPaise = res.discountInPaise;
-        discountCode = res.code;
-        appliedDiscountId = d.id;
-      }
-    }
-  }
-
-  // Validate COD rules if selected
-  let codFeeInPaise = 0;
-  if (paymentMethod === "COD") {
-    const codInteg = await prisma.merchantIntegration.findUnique({
-      where: { storeId_provider: { storeId, provider: "COD" } },
-    });
-    if (!codInteg || !codInteg.isEnabled) {
-      return { error: "Cash on Delivery is not enabled for this store." };
-    }
-    const eligibility = evaluateCodEligibility(subtotalInPaise, codInteg.settings);
-    if (!eligibility.eligible) {
-      return { error: eligibility.reason };
-    }
-    codFeeInPaise = eligibility.feeInPaise;
-  }
-
-  const totals = computeCheckoutTotals({
-    subtotalInPaise,
-    discountInPaise,
-    freeShippingThresholdInPaise: store.freeShippingThresholdInPaise,
-    flatShippingInPaise: store.flatShippingInPaise,
-    paymentMethod,
-    codFeeInPaise,
-  });
-
-  const isCod = paymentMethod === "COD";
-  const isZeroTotal = totals.totalInPaise === 0;
-  const shouldDeductNow = isZeroTotal || isCod;
-
-  const authenticatedShopper = await getAuthenticatedShopper(storeId);
-  const normalizedPhone = normalizeIndianPhone(customerPhone) ?? customerPhone.trim();
-
-  let orderId: string;
+  const paymentMethod = isFree ? data.paymentMethod || "MANUAL" : data.paymentMethod;
+  const isCod = !isFree && paymentMethod === "COD";
+  let placed: { id: string; repeated: boolean };
   try {
-    orderId = await prisma.$transaction(async (tx) => {
-      // Lock parent Product/Variant rows BEFORE inserting OrderItem/StockReservation
-      // to prevent Postgres 40P01 lock-upgrade deadlocks under concurrent checkout.
-      const preGeneratedOrderId = `ord_${randomBytes(10).toString("hex")}`;
-
-      await reserveOrDeductStockTx(tx, {
-        storeId,
-        orderId: preGeneratedOrderId,
-        lines: lines.map((l) => ({
-          productId: l.product.id,
-          variantId: l.variant?.id ?? null,
-          quantity: l.quantity,
-        })),
-        immediateDeduct: shouldDeductNow,
+    placed = await prisma.$transaction(async (tx) => {
+      // The second of two clicks waits here and then finds the order of the first (AC-CHK-02).
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`checkout:${storeId}:${data.idempotencyKey}`}, 0))`;
+      const again = await tx.order.findUnique({ where: byKey, select: { id: true } });
+      if (again) return { id: again.id, repeated: true };
+      const order = await placeOrderTx(tx, {
+        store, bag, quote, buyer, customer: shopper, shippingAddress, billingAddress, paymentMethod, source: "STOREFRONT",
+        status: isFree ? "PAID" : "PENDING_PAYMENT", paid: isFree, takeStockNow: isFree || isCod, idempotencyKey: data.idempotencyKey,
+        customerNote: readCheckoutSettings(store.settings).orderNotes ? data.customerNote || null : null,
+        message: isCod ? "Order placed via Cash on Delivery." : isFree ? "Zero-total order confirmed." : `Order initiated via ${paymentMethod}.`,
       });
-
-      // A guest is found by email and never signed in by it (AU-11).
-      const customer = authenticatedShopper ?? (await findOrCreateCustomerTx(tx, { storeId, email: customerEmail, phone: normalizedPhone, name: customerName }));
-      const customerId = customer.id;
-
-      const order = await tx.order.create({
-        data: {
-          id: preGeneratedOrderId,
-          storeId,
-          customerId,
-          orderNumber: generateOrderNumber(),
-          status: isZeroTotal ? "PAID" : "PENDING_PAYMENT",
-          paymentMethod,
-          paymentStatus: isZeroTotal ? "PAID" : "PENDING",
-          source: "STOREFRONT",
-          customerName,
-          customerEmail,
-          customerPhone,
-          shippingAddress: { addressLine, city, pincode },
-          subtotalInPaise,
-          discountCode,
-          discountInPaise,
-          shippingInPaise: totals.shippingInPaise,
-          codFeeInPaise: totals.codFeeInPaise,
-          totalInPaise: totals.totalInPaise,
-          items: {
-            create: lines.map((line) => ({
-              productId: line.product.id,
-              variantId: line.variant?.id,
-              variantLabelSnapshot: line.variant
-                ? line.variant.title || `${line.variant.optionName}: ${line.variant.optionValue}`
-                : null,
-              productNameSnapshot: line.product.name,
-              priceInPaiseSnapshot: line.unitPriceInPaise,
-              quantity: line.quantity,
-            })),
-          },
-        },
-      });
-
-      await tx.orderEvent.create({
-        data: {
-          orderId: order.id,
-          storeId,
-          type: "CREATED",
-          toStatus: order.status,
-          message: isCod
-            ? "Order placed via Cash on Delivery."
-            : isZeroTotal
-              ? "Zero-total order confirmed."
-              : `Order initiated via ${paymentMethod}.`,
-        },
-      });
-
-      await tx.payment.create({
-        data: {
-          storeId,
-          purpose: "STOREFRONT_ORDER",
-          provider: paymentMethod,
-          status: isZeroTotal ? "SUCCESS" : isCod ? "PENDING" : "INITIATED",
-          amountInPaise: order.totalInPaise,
-          merchantTransactionId: `ord_${order.id}`,
-          orderId: order.id,
-          verifiedAt: isZeroTotal ? new Date() : null,
-          rawResponse: isZeroTotal
-            ? { zeroAmountOrder: true }
-            : isCod
-              ? { cod: true, codFeeInPaise: totals.codFeeInPaise, shippingInPaise: totals.shippingInPaise }
-              : { shippingInPaise: totals.shippingInPaise },
-        },
-      });
-
-      if (appliedDiscountId) {
-        await tx.discount.update({
-          where: { id: appliedDiscountId },
-          data: { usageCount: { increment: 1 } },
-        });
+      // Consent is only ever given here, never taken back by leaving the box empty (SF-CHK-11).
+      if (data.acceptsMarketing) await tx.customer.updateMany({ where: { id: order.customerId, acceptsMarketing: false }, data: { acceptsMarketing: true, marketingConsentAt: new Date() } });
+      if (data.saveAddress && shopper) {
+        const own = await tx.customerAddress.findMany({ where: { storeId, customerId: shopper.id }, select: { addressLine: true, pincode: true } });
+        if (own.length < 10 && !own.some((a) => a.addressLine === data.addressLine && a.pincode === data.pincode)) {
+          await tx.customerAddress.create({ data: { ...shippingAddress, storeId, customerId: shopper.id, isDefault: own.length === 0 } });
+        }
       }
-
-      return order.id;
+      return { id: order.id, repeated: false };
     }, { maxWait: 15_000, timeout: 30_000 });
   } catch (err) {
-    if (err instanceof OutOfStockError || (err instanceof Error && err.message === "OUT_OF_STOCK")) {
-      return { error: "Some items in your cart are out of stock or reserved by another shopper." };
-    }
+    if (err instanceof OutOfStockError) return { error: "Some items in your bag are out of stock or held by another shopper.", refresh: true };
+    if (err instanceof DiscountGoneError) return { error: "The discount can't be used any more. Please check the new total.", refresh: true };
     throw err;
   }
-
-  await grantOrderAccess(storeId, orderId);
-
-  const origin = await getOrigin();
-  const confirmationUrl = `${origin}${storefrontPath(subdomainParam, `/order/${orderId}/confirmation`)}`;
-
-  if (isZeroTotal || isCod) {
+  if (placed.repeated) return open(placed.id) as never;
+  if (isFree || isCod) {
     await clearCart(storeId);
-    redirect(confirmationUrl);
+    return open(placed.id) as never;
   }
 
-  // Check if merchant configured BYO gateway credentials for this provider
-  const byoInteg = await getDecryptedPaymentIntegration(storeId, paymentMethod);
-  if (byoInteg && byoInteg.row.isEnabled && paymentMethod !== "MOCK") {
-    const adapter = buildPaymentAdapter(paymentMethod, byoInteg.credentials, byoInteg.row.isTestMode);
-    const created = await adapter.createOrder({
-      storeId,
-      orderId,
-      merchantTransactionId: `ord_${orderId}`,
-      amountInPaise: totals.totalInPaise,
-      customerName,
-      customerEmail,
-      customerPhone,
-      redirectUrl: confirmationUrl,
-      callbackUrl: `${getWebhookOrigin()}/api/webhooks/payments/${paymentMethod.toLowerCase()}/${storeId}`,
-    });
-    await prisma.payment.update({
-      where: { merchantTransactionId: `ord_${orderId}` },
-      data: { providerOrderId: created.providerOrderId },
-    });
-    redirect(created.redirectUrl);
-  }
-
-  // Legacy platform PhonePe MVP fallback (keeps all existing PhonePe MVP tests passing)
-  const result = await createOneTimePayment({
-    merchantTransactionId: `ord_${orderId}`,
-    amountInPaise: totals.totalInPaise,
-    redirectUrl: confirmationUrl,
-    callbackUrl: `${getWebhookOrigin()}/api/webhooks/phonepe/order`,
-    mobileNumber: customerPhone,
+  // The order exists; a provider that does not answer must not lose it (B-13).
+  const paymentUrl = await startPayment({ storeId, orderId: placed.id, provider: paymentMethod as PaymentProviderKey, param: subdomainParam, quote, buyer }).catch((err: unknown) => {
+    console.error(`[checkout] payment start failed for order ${placed.id}:`, err instanceof Error ? err.message : "unknown error");
+    return null;
   });
+  if (!paymentUrl) return open(placed.id, "?payment=not-started") as never;
+  await grantOrderAccess(storeId, placed.id);
+  redirect(paymentUrl);
+}
 
-  redirect(result.redirectUrl);
+async function startPayment(input: { storeId: string; orderId: string; provider: PaymentProviderKey; param: string; quote: Quote; buyer: { name: string; email: string; phone: string } }): Promise<string> {
+  const { storeId, orderId, provider, buyer } = input;
+  const amountInPaise = input.quote.totals.totalInPaise;
+  const merchantTransactionId = `ord_${orderId}`;
+  const redirectUrl = `${await getOrigin()}${storefrontPath(input.param, `/order/${orderId}/confirmation`)}`;
+  const own = await getDecryptedPaymentIntegration(storeId, provider);
+  if (own?.row.isEnabled && provider !== "MOCK") {
+    const created = await buildPaymentAdapter(provider, own.credentials, own.row.isTestMode).createOrder({
+      storeId, orderId, merchantTransactionId, amountInPaise, customerName: buyer.name, customerEmail: buyer.email, customerPhone: buyer.phone, redirectUrl,
+      callbackUrl: `${getWebhookOrigin()}/api/webhooks/payments/${provider.toLowerCase()}/${storeId}`,
+    });
+    await prisma.payment.update({ where: { merchantTransactionId }, data: { providerOrderId: created.providerOrderId } });
+    return created.redirectUrl;
+  }
+  const result = await createOneTimePayment({ merchantTransactionId, amountInPaise, redirectUrl, callbackUrl: `${getWebhookOrigin()}/api/webhooks/phonepe/order`, mobileNumber: buyer.phone });
+  return result.redirectUrl;
+}
+
+/** The totals for what the shopper has chosen so far. The page never adds up anything itself. */
+export async function quoteCheckoutAction(subdomainParam: string, input: { paymentMethod?: string; state?: string }): Promise<{ error: string } | { error: null; quote: CheckoutQuote }> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return { error: STORE_UNAVAILABLE };
+  const { store, storeId } = target;
+  const [items, code, shopper] = await Promise.all([getCart(storeId), getCoupon(storeId), getAuthenticatedShopper(storeId)]);
+  const quote = await quoteBag(store, await checkItems(store, items), {
+    code, paymentMethod: String(input.paymentMethod ?? ""), stateCode: stateCodeOf(String(input.state ?? "")),
+    // What a guest types is not used here: the answer would tell whether an email has ordered before.
+    buyer: { customerId: shopper?.id ?? null, email: shopper?.emailNormalized ?? null, phone: shopper?.phone ?? null },
+  });
+  return { error: null, quote: toCheckoutQuote(quote) };
 }

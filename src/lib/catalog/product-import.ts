@@ -1,3 +1,4 @@
+import { taxChoiceValue } from "@/lib/gst/tax-rules";
 import type { Prisma } from "@/generated/prisma/client";
 import { logActivity } from "@/lib/audit";
 import { refreshStoreCollections } from "@/lib/catalog/collections";
@@ -61,7 +62,7 @@ function savedFields(p: ExistingProduct): Record<string, string> {
     name: p.name, description: p.description, shortDescription: p.shortDescription ?? "", status: p.status, brand: p.brand ?? "",
     productType: p.productType ?? "", tags: p.tags.join(","), shippingReturnsNote: p.shippingReturnsNote ?? "", countryOfOrigin: p.countryOfOrigin ?? "",
     priceRupees: rupees(p.priceInPaise), mrpRupees: rupees(p.mrpInPaise), costRupees: rupees(p.costInPaise), sku: p.sku ?? "", barcode: p.barcode ?? "",
-    hsnCode: p.hsnCode ?? "", gstRatePercent: String(p.gstRatePercent), weightGrams: p.weightGrams === null ? "" : String(p.weightGrams),
+    hsnCode: p.hsnCode ?? "", gstRatePercent: taxChoiceValue(p), weightGrams: p.weightGrams === null ? "" : String(p.weightGrams),
     seoTitle: p.seoTitle ?? "", seoDescription: p.seoDescription ?? "", trackInventory: p.trackInventory ? "on" : "off",
     lowStockThreshold: String(p.lowStockThreshold), continueSellingOutOfStock: p.continueSellingOutOfStock ? "on" : "off",
     categoryId: p.categoryId ?? "", sizeChartId: p.sizeChartId ?? "",

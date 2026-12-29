@@ -1,3 +1,4 @@
+import { readTaxChoice } from "@/lib/gst/tax-rules";
 import { z } from "zod";
 import { MAX_VARIANT_COMBINATIONS } from "@/lib/catalog";
 import { MAX_PRODUCT_PHOTOS } from "@/lib/catalog/limits";
@@ -65,7 +66,8 @@ export type ProductInput = {
     sku: string | null;
     barcode: string | null;
     hsnCode: string | null;
-    gstRatePercent: number;
+    gstRatePercent: number | null;
+    taxClassKey: string | null;
     weightGrams: number | null;
     seoTitle: string | null;
     seoDescription: string | null;
@@ -202,8 +204,9 @@ export function readProductForm(formData: FormData): { input: ProductInput; erro
 
     const hsnCode = readText(formData, "hsnCode", "The HSN code", 8);
     if (hsnCode && !/^\d{4,8}$/.test(hsnCode)) throw new InputError("The HSN code has 4 to 8 digits.");
-    const gstRatePercent = Number(formData.get("gstRatePercent") ?? 18);
-    if (![0, 5, 12, 18, 28].includes(gstRatePercent)) throw new InputError("Choose one of the listed GST rates.");
+    // A rate, a tax class or empty for the default of the store.
+    const tax = readTaxChoice(String(formData.get("gstRatePercent") ?? ""));
+    if (!tax) throw new InputError("Choose one of the listed GST rates.");
 
     const tags = [...new Set(String(formData.get("tags") ?? "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean))];
     if (tags.length > 20 || tags.some((t) => t.length > 40)) throw new InputError("Use at most 20 tags of up to 40 characters.");
@@ -246,7 +249,7 @@ export function readProductForm(formData: FormData): { input: ProductInput; erro
           sku: readText(formData, "sku", "The SKU", 64),
           barcode: readText(formData, "barcode", "The barcode", 64),
           hsnCode,
-          gstRatePercent,
+          ...tax,
           weightGrams: readNumber(formData, "weightGrams", "The weight", { max: 1_000_000, whole: true }),
           seoTitle: readText(formData, "seoTitle", "The search title", 120),
           seoDescription: readText(formData, "seoDescription", "The search description", 320, true),

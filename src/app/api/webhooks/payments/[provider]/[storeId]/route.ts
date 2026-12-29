@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { releaseDiscountTx, restoreRedemptionTx } from "@/lib/discounts/redemptions";
 import { convertReservationsAndDeductStockTx, releaseOrderReservationsTx } from "@/lib/inventory";
 import { buildPaymentAdapter, getDecryptedPaymentIntegration } from "@/lib/payments/integrations";
 import type { PaymentProviderKey } from "@/lib/payments/types";
@@ -124,6 +125,7 @@ export async function POST(
         });
         if (orderUpdate.count > 0) {
           await convertReservationsAndDeductStockTx(tx, payment.orderId!);
+        await restoreRedemptionTx(tx, payment.orderId!);
           await tx.orderEvent.create({
             data: {
               orderId: payment.orderId!,
@@ -141,6 +143,7 @@ export async function POST(
           data: { status: "FAILED", paymentStatus: "FAILED" },
         });
         await releaseOrderReservationsTx(tx, payment.orderId!);
+        await releaseDiscountTx(tx, payment.orderId!);
         if (failUpdate.count > 0) {
           await tx.orderEvent.create({
             data: {

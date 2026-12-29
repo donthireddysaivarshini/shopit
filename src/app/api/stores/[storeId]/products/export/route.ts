@@ -1,3 +1,4 @@
+import { taxChoiceValue } from "@/lib/gst/tax-rules";
 import { NextResponse } from "next/server";
 import { escapeCsvCell } from "@/lib/catalog";
 import { IMPORT_COLUMNS } from "@/lib/catalog/product-import";
@@ -33,7 +34,7 @@ async function* csvRows(storeId: string): AsyncGenerator<string> {
         const row: Partial<Record<(typeof IMPORT_COLUMNS)[number], string | number | null>> = {
           ...(first && {
             name: p.name, description: p.description, shortDescription: p.shortDescription, status: p.status, categorySlug: p.category?.slug,
-            brand: p.brand, productType: p.productType, tags: p.tags.join(", "), hsnCode: p.hsnCode, gstRatePercent: p.gstRatePercent,
+            brand: p.brand, productType: p.productType, tags: p.tags.join(", "), hsnCode: p.hsnCode, gstRatePercent: taxChoiceValue(p),
             countryOfOrigin: p.countryOfOrigin, imageUrls: p.media.map((m) => m.media.url).join(" | "),
           }),
           slug: p.slug,

@@ -1,0 +1,78 @@
+"use client";
+
+import { startTransition, useActionState, useTransition, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Input, Label } from "@/components/ui/input";
+import { addShippingRuleAction, deleteShippingRuleAction, updateCheckoutSettingsAction, type SettingsState } from "@/lib/actions/checkout-settings-actions";
+import { formatPaise } from "@/lib/money";
+
+const start: SettingsState = { error: null };
+
+function KeptForm({ action, submit, children }: { action: (state: SettingsState, data: FormData) => Promise<SettingsState>; submit: string; children: ReactNode }) {
+  const [state, run, pending] = useActionState(action, start);
+  return (
+    <form className="grid gap-4 sm:grid-cols-2" onSubmit={(event) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      startTransition(() => run(data));
+    }}>
+      {children}
+      <div className="flex items-center gap-3 sm:col-span-2">
+        <Button type="submit" disabled={pending}>{pending ? "Saving..." : submit}</Button>
+        {state.error ? <p role="alert" className="text-sm">{state.error}</p> : <p role="status" className="text-sm">{state.success}</p>}
+      </div>
+    </form>
+  );
+}
+
+export function CheckoutSettingsForm({ storeId, values }: { storeId: string; values: { orderPrefix: string; orderNotes: boolean; minOrderInPaise: number; maxPerItem: number } }) {
+  return (
+    <KeptForm action={updateCheckoutSettingsAction.bind(null, storeId)} submit="Save checkout">
+      <div>
+        <Label htmlFor="orderPrefix">Order numbers start with</Label>
+        <Input id="orderPrefix" name="orderPrefix" defaultValue={values.orderPrefix} required maxLength={7} className="uppercase" />
+        <p className="mt-1 text-xs text-neutral-600">For example {values.orderPrefix}10042. Earlier orders keep their number.</p>
+      </div>
+      <div>
+        <Label htmlFor="minOrderRupees">Smallest order (₹)</Label>
+        <Input id="minOrderRupees" name="minOrderRupees" type="number" min="0" step="0.01" required defaultValue={values.minOrderInPaise / 100} />
+      </div>
+      <div>
+        <Label htmlFor="maxPerItem">Most of one item in an order</Label>
+        <Input id="maxPerItem" name="maxPerItem" type="number" min="1" max="99" required defaultValue={values.maxPerItem} />
+      </div>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="orderNotes" defaultChecked={values.orderNotes} /> Shoppers can write a note</label>
+    </KeptForm>
+  );
+}
+
+export type ShippingRuleRow = { id: string; name: string; minOrderInPaise: number; maxOrderInPaise: number | null; chargeInPaise: number; codAllowed: boolean };
+
+export function ShippingRules({ storeId, rules }: { storeId: string; rules: ShippingRuleRow[] }) {
+  const [pending, begin] = useTransition();
+  return (
+    <div className="space-y-4">
+      <div>
+        <h3 className="text-sm font-semibold">Charges by order amount</h3>
+        <p className="text-sm text-neutral-600">The first rule that fits the order is used, before the free and flat charges above.</p>
+      </div>
+      <ul className="divide-y divide-neutral-200">
+        {rules.map((r) => (
+          <li key={r.id} className="flex items-center justify-between gap-4 py-2 text-sm">
+            <span>
+              <strong>{r.name}</strong>: {formatPaise(r.minOrderInPaise)} {r.maxOrderInPaise === null ? "and more" : `to ${formatPaise(r.maxOrderInPaise)}`}, {r.chargeInPaise === 0 ? "free" : formatPaise(r.chargeInPaise)}{!r.codAllowed && ", no cash on delivery"}
+            </span>
+            <button type="button" disabled={pending} className="underline" aria-label={`Delete ${r.name}`} onClick={() => confirm(`Delete the rule "${r.name}"?`) && begin(() => deleteShippingRuleAction(storeId, r.id))}>Delete</button>
+          </li>
+        ))}
+      </ul>
+      <KeptForm key={rules.length} action={addShippingRuleAction.bind(null, storeId)} submit="Add rule">
+        <div className="sm:col-span-2"><Label htmlFor="rule-name">Name</Label><Input id="rule-name" name="name" required maxLength={60} placeholder="Heavy orders" /></div>
+        <div><Label htmlFor="rule-min">Orders from (₹)</Label><Input id="rule-min" name="minOrderRupees" type="number" min="0" step="0.01" required defaultValue="0" /></div>
+        <div><Label htmlFor="rule-max">Orders up to (₹, optional)</Label><Input id="rule-max" name="maxOrderRupees" type="number" min="0" step="0.01" /></div>
+        <div><Label htmlFor="rule-charge">Delivery charge (₹)</Label><Input id="rule-charge" name="chargeRupees" type="number" min="0" step="0.01" required /></div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="codAllowed" defaultChecked /> Cash on delivery allowed</label>
+      </KeptForm>
+    </div>
+  );
+}

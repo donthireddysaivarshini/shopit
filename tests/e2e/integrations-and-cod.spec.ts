@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { storeUrl } from "./helpers";
+import { fillCheckout, storeUrl } from "./helpers";
 
 test.describe("Phase 11 Integrations Hub & COD Checkout", () => {
   test("merchant enables COD with fee -> shopper places COD order -> confirmation renders COD copy", async ({
@@ -41,15 +41,10 @@ test.describe("Phase 11 Integrations Hub & COD Checkout", () => {
     await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 15000 });
 
     await page.goto(storeUrl("demo", "/checkout"));
-    await page.getByLabel("Full name").fill("COD Shopper");
-    await page.getByLabel("Email").fill("cod@example.com");
-    await page.getByLabel("Phone").fill("9876543211");
-    await page.getByLabel("Address").fill("100 Indiranagar");
-    await page.getByLabel("City").fill("Bengaluru");
-    await page.getByLabel("Pincode").fill("560038");
+    await fillCheckout(page, "COD Shopper", "cod@example.com");
 
     await page.getByLabel(/Cash on Delivery \(COD\)/i).check();
-    await expect(page.getByText("COD fee", { exact: true })).toBeVisible();
+    await expect(page.getByText("Cash on delivery fee", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: /Place COD order/i }).click();
 
     await expect(page).toHaveURL(/\/confirmation/, { timeout: 25000 });

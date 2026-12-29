@@ -24,7 +24,7 @@ describe("Order access", () => {
   let order: { id: string; storeId: string; customerId: string | null; accessVersion: number };
   let ownerId: string;
 
-  const ctx = (subdomain: string, orderId = order.id) => ({ params: Promise.resolve({ subdomain, orderId }) });
+  const ctx = (subdomain: string, orderId = order.id) => ({ params: Promise.resolve({ subdomain, orderId }), searchParams: Promise.resolve({}) });
   const req = (query = "") => new Request(`http://demo.localhost:3000/x${query}`);
 
   beforeAll(async () => {

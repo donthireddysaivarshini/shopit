@@ -6,7 +6,8 @@ import { prisma } from "@/lib/db";
  * the row and writes a StockMovement in the same transaction, so stock always equals its history.
  * Reservations are holds, not movements.
  */
-export const STOCK_RESERVATION_TTL_MS = 10 * 60 * 1000;
+/** The time to pay (PAYMENT_AND_ORDER_WORKFLOWS §8.4). */
+export const STOCK_RESERVATION_TTL_MS = 30 * 60 * 1000;
 
 type Tx = Prisma.TransactionClient;
 

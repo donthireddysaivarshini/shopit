@@ -164,7 +164,7 @@ export function ProductMain({
         router.refresh();
       } else if (then === "checkout") router.push(paths.checkout);
       else {
-        showMessage({ text: "Added to bag", link: { href: paths.cart, label: "View bag" } });
+        showMessage({ text: ("notice" in result && result.notice) || "Added to bag", link: { href: paths.cart, label: "View bag" } });
         router.refresh();
       }
     });

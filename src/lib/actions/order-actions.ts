@@ -1,26 +1,27 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { findOrCreateCustomerTx } from "@/lib/customers/identity";
+import { addressFields, mobileField, stateCodeOf } from "@/lib/checkout/address";
+import { checkItems } from "@/lib/checkout/bag";
+import { quoteBag } from "@/lib/checkout/quote";
 import { prisma } from "@/lib/db";
+import { releaseDiscountTx } from "@/lib/discounts/redemptions";
+import { rupeesToPaise } from "@/lib/money";
+import { placeOrderTx } from "@/lib/orders/place-order";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import {
   convertReservationsAndDeductStockTx,
   OutOfStockError,
-  reserveOrDeductStockTx,
   returnOrderStockTx,
 } from "@/lib/inventory";
-import { resolveSellableLine, SELLABLE_MESSAGES } from "@/lib/catalog/sellable";
 import {
   canTransitionOrderStatus,
   requiredPermissionForOrderTransition,
   type OrderStatusKey,
 } from "@/lib/orders";
-import { normalizeIndianPhone } from "@/lib/gstin";
 import type { OrderStatus } from "@/generated/prisma/client";
 
 export type OrderFormState = { error: string | null; success?: string | null };
@@ -47,6 +48,7 @@ export async function updateOrderStatusAction(
     let didRestock = false;
     if (status === "CANCELLED") {
       const { restockedUnits } = await returnOrderStockTx(tx, { orderId, reason: "ORDER_CANCELLED", actorUserId: user.id });
+      await releaseDiscountTx(tx, orderId);
       if (restockedUnits > 0) {
         didRestock = true;
         await tx.orderEvent.create({
@@ -149,6 +151,7 @@ export async function updateOrderStatusV2Action(
 
       if (nextStatus === "CANCELLED") {
         const { restockedUnits } = await returnOrderStockTx(tx, { orderId, reason: "ORDER_CANCELLED", actorUserId: actorId });
+        await releaseDiscountTx(tx, orderId);
         if (restockedUnits > 0) {
           await tx.orderEvent.create({
             data: {
@@ -249,157 +252,61 @@ const manualOrderSchema = z.object({
   paymentMethod: z.enum(["COD", "MANUAL", "PHONEPE", "RAZORPAY"]).default("COD"),
   paymentStatus: z.enum(["PENDING", "PAID"]).default("PENDING"),
   customerName: z.string().trim().min(1, "Customer name is required.").max(120),
-  customerEmail: z.string().trim().email("Valid email required.").max(254),
-  customerPhone: z.string().trim().regex(/^[+\d\s()-]{7,20}$/, "Valid phone required."),
-  addressLine: z.string().trim().min(3, "Address is required.").max(300),
-  city: z.string().trim().min(1, "City is required.").max(100),
-  pincode: z.string().trim().regex(/^\d{6}$/, "Valid 6-digit pincode required."),
+  customerEmail: z.string().trim().toLowerCase().pipe(z.email("Valid email required.").max(254)),
+  customerPhone: mobileField,
+  ...addressFields,
+  shippingRupees: z.coerce.number().min(0).max(100_000).optional(),
   notes: z.string().trim().max(500).optional().default(""),
 });
 
-export async function createManualOrderAction(
-  storeId: string,
-  _prev: OrderFormState,
-  formData: FormData
-): Promise<OrderFormState> {
-  let actorId: string;
+/** An order taken by phone or WhatsApp: same calculator and same stock rules as the checkout (§9.3). */
+export async function createManualOrderAction(storeId: string, _prev: OrderFormState, formData: FormData): Promise<OrderFormState> {
+  void _prev;
+  let ctx: Awaited<ReturnType<typeof requireStorePermission>>;
   try {
-    const ctx = await requireStorePermission(storeId, "ORDERS_FULFILL");
-    actorId = ctx.user.id;
+    ctx = await requireStorePermission(storeId, "ORDERS_FULFILL");
   } catch (err) {
     if (err instanceof ForbiddenError) return { error: err.message };
     throw err;
   }
-
-  const parsed = manualOrderSchema.safeParse({
-    productId: formData.get("productId") ?? "",
-    variantId: formData.get("variantId") ?? "",
-    quantity: formData.get("quantity") ?? 1,
-    source: formData.get("source") ?? "MANUAL",
-    paymentMethod: formData.get("paymentMethod") ?? "COD",
-    paymentStatus: formData.get("paymentStatus") ?? "PENDING",
-    customerName: formData.get("customerName") ?? "",
-    customerEmail: formData.get("customerEmail") ?? "",
-    customerPhone: formData.get("customerPhone") ?? "",
-    addressLine: formData.get("addressLine") ?? "",
-    city: formData.get("city") ?? "",
-    pincode: formData.get("pincode") ?? "",
-    notes: formData.get("notes") ?? "",
-  });
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Check manual order fields." };
-  }
-
+  const parsed = manualOrderSchema.safeParse(Object.fromEntries([...formData].filter(([, v]) => v !== "")));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check manual order fields." };
   const data = parsed.data;
-  const product = await prisma.product.findFirst({
-    where: { id: data.productId, storeId, deletedAt: null },
-    include: { variants: true },
+  const store = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+
+  // Staff may sell a product that is hidden from the storefront and more than a shopper may take, but never a removed variant.
+  const bag = await checkItems(store, [{ productId: data.productId, variantId: data.variantId || undefined, quantity: data.quantity }], { forStaff: true });
+  if (bag.unavailable[0]) return { error: bag.unavailable[0].message };
+  if (bag.lines[0].quantity < data.quantity) return { error: "Insufficient stock for the selected product/variant." };
+
+  const stateCode = stateCodeOf(data.state)!;
+  const buyer = { customerId: null, email: data.customerEmail, phone: data.customerPhone, name: data.customerName };
+  const quote = await quoteBag(store, bag, {
+    code: null, buyer, paymentMethod: null, stateCode, useAutomaticDiscounts: false,
+    shipping: { flatInPaise: data.shippingRupees === undefined ? 0 : rupeesToPaise(data.shippingRupees), freeFromInPaise: 0, rules: [] },
   });
-  if (!product) {
-    return { error: "Selected product not found in this store." };
-  }
-
-  // Staff may sell a product that is hidden from the storefront, but never a removed variant.
-  const line = resolveSellableLine({ ...product, isActive: true }, data.variantId || null);
-  if (!line.ok) {
-    return { error: SELLABLE_MESSAGES[line.issue] };
-  }
-  const { variant, unitPriceInPaise: unitPrice } = line;
-  const subtotalInPaise = unitPrice * data.quantity;
-  const normalizedPhone = normalizeIndianPhone(data.customerPhone) ?? data.customerPhone.trim();
-  const orderNumber = `SO-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
   const isPaid = data.paymentStatus === "PAID";
-
-  let orderId: string;
+  let placed: { id: string; orderNumber: string };
   try {
-    orderId = await prisma.$transaction(async (tx) => {
-      const preGeneratedOrderId = `ord_${randomBytes(10).toString("hex")}`;
-
-      await reserveOrDeductStockTx(tx, {
-        storeId,
-        orderId: preGeneratedOrderId,
-        lines: [{ productId: product.id, variantId: variant?.id ?? null, quantity: data.quantity }],
-        immediateDeduct: true,
-      });
-
-      const customer = await findOrCreateCustomerTx(tx, { storeId, email: data.customerEmail, phone: normalizedPhone, name: data.customerName });
-
-      const order = await tx.order.create({
-        data: {
-          id: preGeneratedOrderId,
-          storeId,
-          customerId: customer.id,
-          orderNumber,
-          status: isPaid ? "CONFIRMED" : "PENDING_PAYMENT",
-          paymentMethod: data.paymentMethod,
-          paymentStatus: isPaid ? "PAID" : "PENDING",
-          source: data.source,
-          customerName: data.customerName,
-          customerEmail: data.customerEmail,
-          customerPhone: data.customerPhone,
-          shippingAddress: { addressLine: data.addressLine, city: data.city, pincode: data.pincode },
-          subtotalInPaise,
-          totalInPaise: subtotalInPaise,
-          notes: data.notes || null,
-          items: {
-            create: {
-              productId: product.id,
-              variantId: variant?.id,
-              variantLabelSnapshot: variant
-                ? variant.title || `${variant.optionName}: ${variant.optionValue}`
-                : null,
-              productNameSnapshot: product.name,
-              priceInPaiseSnapshot: unitPrice,
-              quantity: data.quantity,
-            },
-          },
-        },
-      });
-
-      await tx.payment.create({
-        data: {
-          storeId,
-          orderId: order.id,
-          purpose: "STOREFRONT_ORDER",
-          provider: data.paymentMethod,
-          status: isPaid ? "SUCCESS" : "PENDING",
-          amountInPaise: subtotalInPaise,
-          merchantTransactionId: `ord_${order.id}`,
-          verifiedAt: isPaid ? new Date() : null,
-          rawResponse: { manualOrder: true, source: data.source },
-        },
-      });
-
-      await tx.orderEvent.create({
-        data: {
-          orderId: order.id,
-          storeId,
-          type: "CREATED",
-          toStatus: order.status,
-          message: `Manual ${data.source.toLowerCase()} order created (${data.paymentMethod})`,
-          actorUserId: actorId,
-        },
-      });
-
-      return order.id;
-    }, { maxWait: 15_000, timeout: 30_000 });
+    placed = await prisma.$transaction(
+      (tx) =>
+        placeOrderTx(tx, {
+          store, bag, quote, buyer, customer: null, billingAddress: null, paymentMethod: data.paymentMethod, source: data.source, status: isPaid ? "CONFIRMED" : "PENDING_PAYMENT", paid: isPaid, takeStockNow: true,
+          shippingAddress: { recipientName: data.customerName, phone: data.customerPhone, addressLine: data.addressLine, addressLine2: data.addressLine2, landmark: data.landmark, city: data.city, state: data.state, stateCode, pincode: data.pincode },
+          notes: data.notes || null, actorUserId: ctx.user.id, message: `Manual ${data.source.toLowerCase()} order created (${data.paymentMethod})`,
+        }),
+      { maxWait: 15_000, timeout: 30_000 }
+    );
   } catch (err) {
-    if (err instanceof OutOfStockError) {
-      return { error: "Insufficient stock for the selected product/variant." };
-    }
+    if (err instanceof OutOfStockError) return { error: "Insufficient stock for the selected product/variant." };
     throw err;
   }
 
   await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "MANUAL_ORDER_CREATED",
-    entityType: "Order",
-    entityId: orderId,
-    metadata: { orderNumber, source: data.source, paymentMethod: data.paymentMethod },
+    storeId, actorUserId: ctx.user.id, action: "MANUAL_ORDER_CREATED", entityType: "Order", entityId: placed.id,
+    metadata: { orderNumber: placed.orderNumber, source: data.source, paymentMethod: data.paymentMethod },
   });
-
   revalidatePath(`/dashboard/stores/${storeId}/orders`);
   revalidatePath(`/dashboard/stores/${storeId}/inventory`);
-  redirect(`/dashboard/stores/${storeId}/orders/${orderId}`);
+  redirect(`/dashboard/stores/${storeId}/orders/${placed.id}`);
 }
