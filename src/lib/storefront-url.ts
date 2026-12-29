@@ -1,5 +1,5 @@
 import { getStoreRootDomain, isLocalHostname, rootDomainWithPort, storeRootDomainWithPort } from "@/lib/hosts";
-import { isPreviewParam, previewPath, previewStoreId } from "@/lib/preview";
+import { isPreviewParam, isSharedPreviewParam, previewPath, previewStoreId } from "@/lib/preview";
 
 function protocolFor(domain: string): "http" | "https" {
   return isLocalHostname(domain.split(":")[0]) ? "http" : "https";
@@ -40,7 +40,8 @@ export function getMarketingOrigin(): string {
  */
 export function storefrontPath(subdomainParam: string, path = "/"): string {
   const clean = path.startsWith("/") ? path : `/${path}`;
-  return isPreviewParam(subdomainParam) ? previewPath(previewStoreId(subdomainParam), clean) : clean;
+  // A private link shows the draft on the store's own host, with its usual addresses.
+  return isPreviewParam(subdomainParam) && !isSharedPreviewParam(subdomainParam) ? previewPath(previewStoreId(subdomainParam), clean) : clean;
 }
 
 /** Link typed in by a merchant: outside addresses stay, inside ones go through storefrontPath. */

@@ -2,8 +2,11 @@ import { NextResponse } from "next/server";
 import type { NextFetchEvent, NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { classifyHost, isStoreHost } from "@/lib/hosts";
+import { toSharedPreviewParam } from "@/lib/preview";
+import { isValidPreviewKey, PREVIEW_COOKIE, PREVIEW_LINK_SECONDS } from "@/lib/preview-key";
 import { decideRoute } from "@/lib/routing";
 import { buildSecurityHeadersForHost } from "@/lib/security-headers";
+import { getStoreByParam } from "@/lib/store-resolution";
 import { checkStorefrontGate } from "@/lib/storefront-gate";
 import { getAppOrigin, getMarketingOrigin, originFromHost } from "@/lib/storefront-url";
 
@@ -47,6 +50,16 @@ async function handle(req: NextRequest, signedIn: boolean): Promise<Response> {
 
     case "rewrite": {
       if (decision.store) {
+        const preview = await privatePreview(req, decision.store);
+        if (preview instanceof Response) return respond(preview);
+        if (preview) {
+          const target = req.nextUrl.clone();
+          target.pathname = decision.path.replace(`/${decision.store}`, `/${preview}`);
+          const response = respond(NextResponse.rewrite(target));
+          response.headers.set("X-Robots-Tag", "noindex");
+          response.headers.set("Cache-Control", "private, no-store");
+          return response;
+        }
         const closed = await checkStorefrontGate(decision.store);
         if (closed) return respond(closed);
       }
@@ -58,6 +71,27 @@ async function handle(req: NextRequest, signedIn: boolean): Promise<Response> {
     default:
       return respond(NextResponse.next());
   }
+}
+
+/**
+ * Private preview links (ADR-013 B). "?preview=<key>" becomes a cookie of this host and a clean address;
+ * "?preview=exit" removes it. Returns the internal store parameter while the cookie is valid.
+ */
+async function privatePreview(req: NextRequest, storeParam: string): Promise<Response | string | null> {
+  const given = req.nextUrl.searchParams.get("preview");
+  const key = given ?? req.cookies.get(PREVIEW_COOKIE)?.value;
+  if (!key) return null;
+
+  const store = await getStoreByParam(storeParam);
+  const valid = store !== null && isValidPreviewKey(key, store);
+  if (given === null) return valid ? toSharedPreviewParam(store.id) : null;
+
+  const clean = new URL(req.nextUrl.pathname, originFromHost(req.headers.get("host") ?? ""));
+  if (given !== "exit" && !valid) return new NextResponse("This preview link has ended. Ask for a new one.", { status: 410, headers: { "X-Robots-Tag": "noindex" } });
+  const response = NextResponse.redirect(clean, 307);
+  if (valid) response.cookies.set(PREVIEW_COOKIE, key, { httpOnly: true, sameSite: "lax", secure: clean.protocol === "https:", path: "/", maxAge: PREVIEW_LINK_SECONDS });
+  else response.cookies.delete(PREVIEW_COOKIE);
+  return response;
 }
 
 /**

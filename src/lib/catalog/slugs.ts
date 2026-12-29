@@ -4,7 +4,7 @@ import type { Prisma } from "@/generated/prisma/client";
 export async function redirectSlugTx(
   tx: Prisma.TransactionClient,
   storeId: string,
-  entityType: "PRODUCT" | "CATEGORY" | "COLLECTION",
+  entityType: "PRODUCT" | "CATEGORY" | "COLLECTION" | "PAGE",
   oldSlug: string,
   newSlug: string
 ): Promise<void> {

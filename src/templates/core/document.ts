@@ -145,7 +145,7 @@ export function checkDocument(
   { publishing = false } = {}
 ): { document: ThemeDocument; problems: [] } | { document: null; problems: ThemeProblem[] } {
   const problems: ThemeProblem[] = [];
-  if (Buffer.byteLength(JSON.stringify(input ?? null)) > MAX_DOCUMENT_BYTES) {
+  if (new TextEncoder().encode(JSON.stringify(input ?? null)).length > MAX_DOCUMENT_BYTES) {
     return { document: null, problems: [{ place: "settings", message: "The store design is too large. Remove some sections or text." }] };
   }
   const shape = documentShape.safeParse(input);

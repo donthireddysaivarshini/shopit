@@ -353,15 +353,20 @@ model StoreProfile {
 }
 
 model PolicyPage {
-  id          String   @id @default(cuid())
-  storeId     String
-  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  slug        String
-  title       String
-  contentMd   String
-  isPublished Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id             String   @id @default(cuid())
+  storeId        String
+  store          Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  slug           String
+  title          String
+  contentMd      String
+  isPublished    Boolean  @default(true)
+  policyType     String? // "SHIPPING" | "RETURNS_REFUNDS" | "PRIVACY" | "TERMS" | "CANCELLATION"
+  seoTitle       String?
+  seoDescription String?
+  /// True once the merchant wrote or changed the text; it is then never replaced without asking.
+  isCustomised   Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   @@unique([storeId, slug])
 }
@@ -655,8 +660,10 @@ model Menu {
   id        String     @id @default(cuid())
   storeId   String
   store     Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  /// "main-menu" and "footer-menu" exist in every store; merchants can add others.
   handle    String
-  title     String
+  name      String
+  isSystem  Boolean    @default(false)
   items     MenuItem[]
   createdAt DateTime   @default(now())
   updatedAt DateTime   @default(now()) @updatedAt
@@ -665,38 +672,45 @@ model Menu {
 }
 
 model MenuItem {
-  id        String     @id @default(cuid())
-  storeId   String
-  store     Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  menuId    String?
-  menu      Menu?      @relation(fields: [menuId], references: [id], onDelete: Cascade)
-  parentId  String?
-  parent    MenuItem?  @relation("MenuItemTree", fields: [parentId], references: [id], onDelete: Cascade)
-  children  MenuItem[] @relation("MenuItemTree")
-  linkType  String     @default("CUSTOM")
-  targetId  String?
-  location  String     @default("HEADER") // "HEADER" | "FOOTER"
-  label     String
-  url       String
-  sortOrder Int        @default(0)
-  createdAt DateTime   @default(now())
+  id           String     @id @default(cuid())
+  storeId      String
+  store        Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  menuId       String
+  menu         Menu       @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  parentId     String?
+  parent       MenuItem?  @relation("MenuItemTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children     MenuItem[] @relation("MenuItemTree")
+  linkKind     String     @default("URL") // "HOME" | "ALL_PRODUCTS" | "COLLECTION" | "CATEGORY" | "PRODUCT" | "PAGE" | "POLICY" | "SEARCH" | "CONTACT" | "URL"
+  /// Id of the collection, category, product, page or policy.
+  linkRefId    String?
+  /// Only for "URL".
+  url          String?
+  openInNewTab Boolean    @default(false)
+  /// Before menus existed; not read any more.
+  location     String     @default("HEADER")
+  label        String
+  sortOrder    Int        @default(0)
+  createdAt    DateTime   @default(now())
 
   @@index([storeId, location, sortOrder])
+  @@index([menuId, parentId, sortOrder])
 }
 
 model Page {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   storeId        String
-  store          Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store          Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
   slug           String
   title          String
   contentMd      String
-  isPublished    Boolean  @default(true)
-  status         String   @default("PUBLISHED") // "DRAFT" | "PUBLISHED"
+  isPublished    Boolean   @default(true)
+  status         String    @default("PUBLISHED") // "DRAFT" | "PUBLISHED"
+  isSystem       Boolean   @default(false)
+  publishedAt    DateTime?
   seoTitle       String?
   seoDescription String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@unique([storeId, slug])
 }

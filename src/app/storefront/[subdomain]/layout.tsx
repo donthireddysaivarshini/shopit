@@ -9,7 +9,8 @@ import { getTemplateComponents } from "@/lib/template-registry";
 import { parseStoreTheme, themeCssVars } from "@/lib/theme";
 import { FashionShell } from "@/components/storefront/fashion-shell";
 import { isSectioned } from "@/lib/themes/page";
-import { isPreviewParam } from "@/lib/preview";
+import { loadMenus } from "@/lib/navigation";
+import { isPreviewParam, isSharedPreviewParam } from "@/lib/preview";
 
 export async function generateMetadata({ params }: { params: Promise<{ subdomain: string }> }): Promise<Metadata> {
   return storeMetadata((await params).subdomain);
@@ -32,8 +33,15 @@ export default async function StorefrontLayout({
 
   const notice = isPreview && (
         <div role="status" className="bg-black px-4 py-2 text-center text-xs font-semibold text-white">
-          Preview with your unpublished changes. Only your team can see this page, and orders are turned off.
+          Preview with unpublished changes. {isSharedPreviewParam(subdomain) ? "Only people with this private link can see this page, and orders are turned off." : "Only your team can see this page, and orders are turned off."}
           {store.status !== "ACTIVE" && " Your store is not live yet."}
+          {isSharedPreviewParam(subdomain) && (
+            <>
+              {" "}
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- the proxy ends the preview; a client transition would skip it */}
+              <a href="/?preview=exit" className="underline">Leave the preview</a>
+            </>
+          )}
           {store.maintenanceMode && " Maintenance mode is on: shoppers see a notice."}
         </div>
       );
@@ -50,24 +58,23 @@ export default async function StorefrontLayout({
   const theme = parseStoreTheme(store.theme);
   const { Layout } = getTemplateComponents(store.template.key);
 
-  const [policies, menuItems, profile] = await Promise.all([
+  const [policies, menus, profile] = await Promise.all([
     prisma.policyPage.findMany({
       where: { storeId: store.id, isPublished: true },
       select: { slug: true, title: true },
       orderBy: { slug: "asc" },
     }),
-    prisma.menuItem.findMany({
-      where: { storeId: store.id },
-      orderBy: { sortOrder: "asc" },
-    }),
+    loadMenus(store.id, ["main-menu", "footer-menu"], subdomain),
     prisma.storeProfile.findUnique({
       where: { storeId: store.id },
       select: { whatsappNumber: true },
     }),
   ]);
 
-  const headerLinks = menuItems.filter((m) => m.location === "HEADER");
-  const footerLinks = menuItems.filter((m) => m.location === "FOOTER");
+  // These templates show one level; links below a link follow it.
+  const flat = (handle: string) => (menus.get(handle) ?? []).flatMap((item) => [item, ...item.children]);
+  const headerLinks = flat("main-menu");
+  const footerLinks = flat("footer-menu");
   const whatsappDigits = profile?.whatsappNumber?.replace(/\D/g, "") ?? "";
 
   return (
@@ -96,7 +103,7 @@ export default async function StorefrontLayout({
         >
           <div className="mx-auto flex max-w-5xl flex-wrap justify-center gap-5">
             {headerLinks.map((item) => (
-              <Link key={item.id} href={merchantHref(subdomain, item.url)} className="hover:text-neutral-900 hover:underline">
+              <Link key={item.id} href={item.href} className="hover:text-neutral-900 hover:underline">
                 {item.label}
               </Link>
             ))}
@@ -112,7 +119,7 @@ export default async function StorefrontLayout({
         <div className="border-t border-neutral-100 bg-neutral-50/70 px-6 py-4 text-center text-xs text-neutral-500">
           <div className="mx-auto flex max-w-5xl flex-wrap justify-center gap-4">
             {footerLinks.map((item) => (
-              <Link key={item.id} href={merchantHref(subdomain, item.url)} className="hover:text-neutral-900 hover:underline">
+              <Link key={item.id} href={item.href} className="hover:text-neutral-900 hover:underline">
                 {item.label}
               </Link>
             ))}

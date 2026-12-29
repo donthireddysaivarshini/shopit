@@ -1,4 +1,5 @@
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
+import { isPreviewParam } from "@/lib/preview";
 import { storefrontPath } from "@/lib/storefront-url";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
@@ -20,7 +21,7 @@ export async function generateMetadata({
     ? await prisma.page.findFirst({ where: { storeId: store.id, slug, isPublished: true } })
     : null;
   if (!page) return {};
-  return pageMetadata({ title: page.title, description: plainExcerpt(page.contentMd), path: `/pages/${page.slug}` });
+  return pageMetadata({ title: page.seoTitle || page.title, description: page.seoDescription || plainExcerpt(page.contentMd), path: `/pages/${page.slug}` });
 }
 
 export default async function StorefrontCmsPage({
@@ -35,7 +36,12 @@ export default async function StorefrontCmsPage({
   const page = await prisma.page.findUnique({
     where: { storeId_slug: { storeId: store.id, slug } },
   });
-  if (!page || !page.isPublished) notFound();
+  // The team sees drafts in the preview.
+  if (!page || (!page.isPublished && !isPreviewParam(subdomain))) {
+    const moved = page ? null : await prisma.slugRedirect.findUnique({ where: { storeId_entityType_oldSlug: { storeId: store.id, entityType: "PAGE", oldSlug: slug } } });
+    if (moved) permanentRedirect(storefrontPath(subdomain, `/pages/${moved.newSlug}`));
+    notFound();
+  }
 
   if (isSectioned(store)) {
     return <FashionTextPage store={store} param={subdomain} place="page" title={page.title} text={page.contentMd} updatedAt={page.updatedAt} path={storefrontPath(subdomain, `/pages/${page.slug}`)} />;

@@ -7,7 +7,6 @@ import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { themeSchema } from "@/lib/theme";
 import { syncLegacyLook, themeTag } from "@/lib/themes/store-themes";
-import { slugify } from "@/lib/store-resolution";
 import { isSafeHttpUrl } from "@/lib/validation";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
@@ -131,89 +130,6 @@ export async function deleteThemeSectionAction(storeId: string, sectionId: strin
   await requireStorePermission(storeId, "THEME_WRITE");
   await prisma.themeSection.deleteMany({ where: { id: sectionId, storeId } });
   revalidatePath(`/dashboard/stores/${storeId}/customize`);
-}
-
-export async function upsertPageAction(
-  storeId: string,
-  _prevState: ContentActionState,
-  formData: FormData
-): Promise<ContentActionState> {
-  void _prevState;
-  let actorId: string;
-  try {
-    const ctx = await requireStorePermission(storeId, "THEME_WRITE");
-    actorId = ctx.user.id;
-  } catch (err) {
-    if (err instanceof ForbiddenError) return { error: err.message, success: null };
-    throw err;
-  }
-
-  const title = String(formData.get("title") ?? "").trim();
-  const slugInput = String(formData.get("slug") ?? title);
-  const slug = slugify(slugInput);
-  const contentMd = String(formData.get("contentMd") ?? "").trim();
-
-  if (!title || !slug || !contentMd) {
-    return { error: "Page title, URL slug, and content are required.", success: null };
-  }
-
-  const saved = await prisma.page.upsert({
-    where: { storeId_slug: { storeId, slug } },
-    create: { storeId, slug, title, contentMd, isPublished: true },
-    update: { title, contentMd, isPublished: true },
-  });
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "CMS_PAGE_SAVED",
-    entityType: "Page",
-    entityId: saved.id,
-    metadata: { slug },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/pages`);
-  return { error: null, success: `Saved page "/pages/${slug}".` };
-}
-
-export async function deletePageAction(storeId: string, pageId: string): Promise<void> {
-  await requireStorePermission(storeId, "THEME_WRITE");
-  await prisma.page.deleteMany({ where: { id: pageId, storeId } });
-  revalidatePath(`/dashboard/stores/${storeId}/pages`);
-}
-
-export async function addMenuItemAction(
-  storeId: string,
-  _prevState: ContentActionState,
-  formData: FormData
-): Promise<ContentActionState> {
-  void _prevState;
-  try {
-    await requireStorePermission(storeId, "THEME_WRITE");
-  } catch (err) {
-    if (err instanceof ForbiddenError) return { error: err.message, success: null };
-    throw err;
-  }
-
-  const label = String(formData.get("label") ?? "").trim().slice(0, 40);
-  const url = String(formData.get("url") ?? "").trim();
-  const location = String(formData.get("location") ?? "HEADER") === "FOOTER" ? "FOOTER" : "HEADER";
-
-  if (!label || (!url.startsWith("/") && !isSafeHttpUrl(url))) {
-    return { error: "Enter a label and a relative path (/pages/about) or http(s) URL.", success: null };
-  }
-
-  const count = await prisma.menuItem.count({ where: { storeId, location } });
-  await prisma.menuItem.create({ data: { storeId, location, label, url, sortOrder: count } });
-
-  revalidatePath(`/dashboard/stores/${storeId}/pages`);
-  return { error: null, success: `Added "${label}" to ${location.toLowerCase()} menu.` };
-}
-
-export async function deleteMenuItemAction(storeId: string, menuItemId: string): Promise<void> {
-  await requireStorePermission(storeId, "THEME_WRITE");
-  await prisma.menuItem.deleteMany({ where: { id: menuItemId, storeId } });
-  revalidatePath(`/dashboard/stores/${storeId}/pages`);
 }
 
 export async function toggleReviewApprovalAction(storeId: string, reviewId: string, isApproved: boolean): Promise<void> {

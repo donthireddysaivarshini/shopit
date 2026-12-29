@@ -20,7 +20,7 @@ export async function generateMetadata({
     ? await prisma.policyPage.findFirst({ where: { storeId: store.id, slug, isPublished: true } })
     : null;
   if (!policy) return {};
-  return pageMetadata({ title: policy.title, description: plainExcerpt(policy.contentMd), path: `/policies/${policy.slug}` });
+  return pageMetadata({ title: policy.seoTitle || policy.title, description: policy.seoDescription || plainExcerpt(policy.contentMd), path: `/policies/${policy.slug}` });
 }
 
 export default async function StorefrontPolicyPage({

@@ -1,21 +1,18 @@
 /**
- * Merchant preview (ADR-013): /preview/<storeId>/... on the dashboard host shows the store
- * with its unpublished draft. The internal store parameter is only honoured after
- * getStoreByParam has checked that the signed-in user is a member of the store.
+ * Two ways to see a store with its unpublished draft (ADR-013):
+ * A. /preview/<storeId>/... on the dashboard host, for signed-in members of the store.
+ * B. A private link to the store's own host. Its signed key becomes a cookie there; it ends after
+ *    24 hours, or at once when the merchant revokes all links.
+ * The internal store parameters are honoured only after getStoreByParam has checked the member or the cookie.
  */
-const PREVIEW_PARAM_PREFIX = "__preview__";
+const MEMBER_PREFIX = "__preview__";
+const SHARED_PREFIX = "__shared__";
 
-export function toPreviewParam(storeId: string): string {
-  return `${PREVIEW_PARAM_PREFIX}${storeId}`;
-}
-
-export function isPreviewParam(param: string): boolean {
-  return param.startsWith(PREVIEW_PARAM_PREFIX);
-}
-
-export function previewStoreId(param: string): string {
-  return param.slice(PREVIEW_PARAM_PREFIX.length);
-}
+export const toPreviewParam = (storeId: string): string => `${MEMBER_PREFIX}${storeId}`;
+export const toSharedPreviewParam = (storeId: string): string => `${SHARED_PREFIX}${storeId}`;
+export const isSharedPreviewParam = (param: string): boolean => param.startsWith(SHARED_PREFIX);
+export const isPreviewParam = (param: string): boolean => param.startsWith(MEMBER_PREFIX) || isSharedPreviewParam(param);
+export const previewStoreId = (param: string): string => param.slice(isSharedPreviewParam(param) ? SHARED_PREFIX.length : MEMBER_PREFIX.length);
 
 /** Dashboard-host path of the preview of one storefront page. */
 export function previewPath(storeId: string, path = "/"): string {

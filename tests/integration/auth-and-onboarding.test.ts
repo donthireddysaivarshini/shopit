@@ -192,7 +192,7 @@ describe("Phase 4 Auth v2 & Onboarding Wizard (Integration)", () => {
     polFd.set("whatsappNumber", "9876543210");
     const polRes = await generateOnboardingPoliciesAction(storeId, { error: null, success: null }, polFd);
     expect(polRes.error).toBeNull();
-    expect(await prisma.policyPage.count({ where: { storeId, isPublished: true } })).toBe(4);
+    expect(await prisma.policyPage.count({ where: { storeId, isPublished: true } })).toBe(5);
 
     const shipFd = new FormData();
     shipFd.set("originPincode", "411001");

@@ -4,6 +4,7 @@ import { hasStorePermission } from "@/lib/rbac";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
 import { getEdgeCname } from "@/lib/domains";
+import { MaintenanceForm } from "@/components/dashboard/maintenance-form";
 import { StoreNameForm } from "@/components/dashboard/store-name-form";
 import { DomainForm, type DomainRow } from "@/components/dashboard/domain-form";
 import { StoreCustomFieldsForm } from "@/components/dashboard/store-custom-fields-form";
@@ -57,6 +58,13 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
           Subdomain: <span className="font-mono">{storefrontHostLabel(store.subdomain)}</span>
         </p>
       </section>
+
+      {hasStorePermission(role, "THEME_WRITE") && (
+        <section className="rounded-2xl border border-neutral-200 bg-white p-6">
+          <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Opening</h2>
+          <MaintenanceForm storeId={storeId} on={store.maintenanceMode} message={store.maintenanceMessage ?? ""} />
+        </section>
+      )}
 
       <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Custom domains &amp; SSL</h2>

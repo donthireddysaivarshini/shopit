@@ -2,7 +2,9 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { createSystemMenusTx } from "@/lib/navigation";
 import { ensureStoreThemeTx } from "@/lib/themes/store-themes";
 import { createSystemCollectionsTx } from "@/lib/catalog/collections";
 import { ForbiddenError, requireUser, requireStorePermission } from "@/lib/dal";
@@ -59,6 +61,7 @@ export async function createStoreAction(_prevState: FormState, formData: FormDat
     });
     await tx.domain.create({ data: subdomainDomainRow(created) });
     await createSystemCollectionsTx(tx, created.id);
+    await createSystemMenusTx(tx, created.id);
     await ensureStoreThemeTx(tx, created.id, template.key);
     if (template.key === "fashion") {
       // Shown as "Fabric & care" on the product page; ordinary fields the merchant can change or delete.
@@ -298,4 +301,26 @@ export async function cancelStoreDeletionAction(storeId: string): Promise<void> 
   if (reopened.count === 0) return;
   await logActivity({ storeId, actorUserId: user.id!, action: "STORE_REOPENED", entityType: "Store", entityId: storeId });
   revalidatePath(`/dashboard/stores/${storeId}`, "layout");
+}
+
+const preferencesSchema = z.object({
+  maintenanceMode: z.enum(["on", "off"]).transform((v) => v === "on"),
+  maintenanceMessage: z.string().trim().max(300, "The message can have at most 300 characters.").default("").transform((v) => v || null),
+});
+
+/** Closing for a short time is a switch of the store, not a part of its design. */
+export async function updateStorePreferencesAction(storeId: string, _prev: FormState & { success?: string }, formData: FormData): Promise<FormState & { success?: string }> {
+  void _prev;
+  try {
+    const { user } = await requireStorePermission(storeId, "THEME_WRITE");
+    const parsed = preferencesSchema.safeParse(Object.fromEntries(formData));
+    if (!parsed.success) return { error: parsed.error.issues[0].message };
+    await prisma.store.update({ where: { id: storeId }, data: parsed.data });
+    await logActivity({ storeId, actorUserId: user.id, action: parsed.data.maintenanceMode ? "MAINTENANCE_ON" : "MAINTENANCE_OFF", entityType: "Store", entityId: storeId });
+    revalidatePath(`/dashboard/stores/${storeId}`, "layout");
+    return { error: null, success: parsed.data.maintenanceMode ? "Your store is closed for shoppers now." : "Your store is open." };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message };
+    throw err;
+  }
 }

@@ -50,8 +50,8 @@ test.describe("Phase 4 Marketing Site, Pricing, Legal Pages & Onboarding Wizard"
 
     // Step 5: Generate storefront policies
     await page.getByRole("button", { name: "5. Policies" }).click();
-    await page.getByRole("button", { name: /Save & generate 4 storefront policies/i }).click();
-    await expect(page.getByText(/4 storefront policies published/i)).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: /Save & generate 5 storefront policies/i }).click();
+    await expect(page.getByText(/store policies published/i)).toBeVisible({ timeout: 15_000 });
 
     // Step 8: Go Live!
     await page.getByRole("button", { name: "8. Launch" }).click();

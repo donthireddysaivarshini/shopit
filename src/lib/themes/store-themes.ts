@@ -23,7 +23,9 @@ export class ThemeError extends Error {
   constructor(
     readonly code: "CONFLICT" | "VALIDATION_FAILED" | "INVALID_STATE" | "NOT_FOUND",
     message: string,
-    readonly problems: ThemeProblem[] = []
+    readonly problems: ThemeProblem[] = [],
+    /** For a conflict: the state that is saved now. */
+    readonly revision?: number
   ) {
     super(message);
   }
@@ -188,7 +190,7 @@ export async function saveThemeDraft(actor: Actor, input: unknown, baseRevision:
   if (!document) throw new ThemeError("VALIDATION_FAILED", problems[0].message, problems);
   return prisma.$transaction(async (tx) => {
     const { draft } = await lockTheme(tx, actor);
-    if (draft.revision !== baseRevision) throw new ThemeError("CONFLICT", "Someone else changed the design after you opened it.");
+    if (draft.revision !== baseRevision) throw new ThemeError("CONFLICT", "Someone else changed the design after you opened it.", [], draft.revision);
     return tx.storeTheme.update({
       where: { id: draft.id },
       data: { document: asJson(document), schemaVersion: manifest.schemaVersion, revision: { increment: 1 }, updatedByUserId: actor.userId },
@@ -249,15 +251,18 @@ export async function publishTheme(actor: Actor): Promise<{ publishedAt: Date; v
   });
 }
 
-export async function discardThemeDraft(actor: Actor): Promise<{ revision: number }> {
-  return prisma.$transaction(async (tx) => {
+type DraftState = { revision: number; document: ThemeDocument };
+
+export async function discardThemeDraft(actor: Actor): Promise<DraftState> {
+  const manifest = manifestOrFail(actor.templateKey);
+  const saved = await prisma.$transaction(async (tx) => {
     const { draft, published } = await lockTheme(tx, actor);
     return tx.storeTheme.update({
       where: { id: draft.id },
       data: { document: published.document as Prisma.InputJsonValue, schemaVersion: published.schemaVersion, revision: { increment: 1 }, updatedByUserId: actor.userId },
-      select: { revision: true },
     });
   });
+  return { revision: saved.revision, document: readDocument(manifest, saved.document) };
 }
 
 export async function saveThemeVersion(actor: Actor, label: string): Promise<{ versionId: string }> {
@@ -275,9 +280,10 @@ export async function saveThemeVersion(actor: Actor, label: string): Promise<{ v
 }
 
 /** Puts an earlier design into the draft. Shoppers see it only after publishing. */
-export async function restoreThemeVersion(actor: Actor, versionId: string): Promise<{ revision: number }> {
+export async function restoreThemeVersion(actor: Actor, versionId: string): Promise<DraftState> {
   const { storeId, templateKey, userId } = actor;
-  return prisma.$transaction(async (tx) => {
+  const manifest = manifestOrFail(templateKey);
+  const saved = await prisma.$transaction(async (tx) => {
     const { draft } = await lockTheme(tx, actor);
     const version = await tx.themeVersion.findFirst({ where: { id: versionId, storeId, templateKey } });
     if (!version) throw new ThemeError("NOT_FOUND", "This version no longer exists.");
@@ -287,7 +293,18 @@ export async function restoreThemeVersion(actor: Actor, versionId: string): Prom
     return tx.storeTheme.update({
       where: { id: draft.id },
       data: { document: version.document as Prisma.InputJsonValue, schemaVersion: version.schemaVersion, revision: { increment: 1 }, updatedByUserId: userId },
-      select: { revision: true },
     });
   });
+  return { revision: saved.revision, document: readDocument(manifest, saved.document) };
 }
+
+export async function deleteThemeVersion({ storeId, templateKey }: Actor, versionId: string): Promise<void> {
+  await prisma.themeVersion.deleteMany({ where: { id: versionId, storeId, templateKey } });
+}
+
+export async function listThemeVersions(storeId: string, templateKey: string) {
+  const versions = await prisma.themeVersion.findMany({ where: { storeId, templateKey }, orderBy: { createdAt: "desc" }, select: { id: true, label: true, source: true, createdAt: true, createdByUserId: true } });
+  const people = await prisma.user.findMany({ where: { id: { in: versions.flatMap((v) => v.createdByUserId ?? []) } }, select: { id: true, name: true } });
+  return versions.map((v) => ({ id: v.id, label: v.label, source: v.source, createdAt: v.createdAt.toISOString(), by: people.find((p) => p.id === v.createdByUserId)?.name ?? null }));
+}
+export type ThemeVersionInfo = Awaited<ReturnType<typeof listThemeVersions>>[number];

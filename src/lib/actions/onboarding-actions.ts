@@ -425,22 +425,10 @@ export async function generateOnboardingPoliciesAction(
       },
     });
 
-    for (const pol of generated) {
-      await tx.policyPage.upsert({
-        where: { storeId_slug: { storeId, slug: pol.slug } },
-        create: {
-          storeId,
-          slug: pol.slug,
-          title: pol.title,
-          contentMd: pol.contentMd,
-          isPublished: true,
-        },
-        update: {
-          title: pol.title,
-          contentMd: pol.contentMd,
-          isPublished: true,
-        },
-      });
+    const written = await tx.policyPage.findMany({ where: { storeId, isCustomised: true }, select: { slug: true } });
+    for (const { slug, type, title, contentMd } of generated.filter((g) => !written.some((w) => w.slug === g.slug))) {
+      const data = { policyType: type, title, contentMd, isPublished: true };
+      await tx.policyPage.upsert({ where: { storeId_slug: { storeId, slug } }, create: { ...data, storeId, slug }, update: data });
     }
   });
 
@@ -453,7 +441,7 @@ export async function generateOnboardingPoliciesAction(
   });
 
   revalidatePath(`/dashboard/stores/${storeId}/onboarding`);
-  return { error: null, success: "Support contact saved & 4 storefront policies published." };
+  return { error: null, success: "Support contact saved and your store policies published. Text you wrote yourself was not changed." };
 }
 
 export async function saveOnboardingShippingAction(

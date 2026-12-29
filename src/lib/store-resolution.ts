@@ -1,7 +1,8 @@
 import { cache } from "react";
 import { prisma } from "@/lib/db";
 import { cacheVerifiedDomainMapping, getCachedDomainSubdomain } from "@/lib/domains";
-import { isPreviewParam, previewStoreId } from "@/lib/preview";
+import { isPreviewParam, isSharedPreviewParam, previewStoreId } from "@/lib/preview";
+import { isValidPreviewKey, PREVIEW_COOKIE } from "@/lib/preview-key";
 
 const CUSTOM_DOMAIN_PREFIX = "__customdomain__";
 
@@ -12,16 +13,22 @@ export function parseStoreParam(param: string): { type: "subdomain" | "customDom
   return { type: "subdomain", value: param.toLowerCase() };
 }
 
-/** The store with its unpublished draft applied, for active members only. */
-async function getPreviewStore(storeId: string) {
-  // Loaded on demand: public store pages never need the merchant session.
-  const { auth } = await import("@/lib/auth");
-  const session = await auth();
-  if (!session?.user?.id) return null;
-  const store = await prisma.store.findFirst({
-    where: { id: storeId, members: { some: { userId: session.user.id, isActive: true } } },
-    include: { template: true, subscription: { include: { plan: true } } },
-  });
+/** The store with its unpublished draft applied, for active members or holders of a private link. */
+async function getPreviewStore(param: string) {
+  const storeId = previewStoreId(param);
+  let where: { id: string; members?: { some: { userId: string; isActive: boolean } } } = { id: storeId };
+  if (!isSharedPreviewParam(param)) {
+    // Loaded on demand: public store pages never need the merchant session.
+    const { auth } = await import("@/lib/auth");
+    const session = await auth();
+    if (!session?.user?.id) return null;
+    where = { id: storeId, members: { some: { userId: session.user.id, isActive: true } } };
+  }
+  const store = await prisma.store.findFirst({ where, include: { template: true, subscription: { include: { plan: true } } } });
+  if (store && isSharedPreviewParam(param)) {
+    const { cookies } = await import("next/headers");
+    if (!isValidPreviewKey((await cookies()).get(PREVIEW_COOKIE)?.value, store)) return null;
+  }
   if (!store) return null;
   const draftTemplate =
     store.draftTemplateId && store.draftTemplateId !== store.templateId
@@ -32,7 +39,7 @@ async function getPreviewStore(storeId: string) {
 
 // Deduped per-request: layout.tsx and page.tsx both resolve the same store param.
 export const getStoreByParam = cache(async (param: string) => {
-  if (isPreviewParam(param)) return getPreviewStore(previewStoreId(param));
+  if (isPreviewParam(param)) return getPreviewStore(param);
 
   const { type, value } = parseStoreParam(param);
   if (type === "subdomain") {

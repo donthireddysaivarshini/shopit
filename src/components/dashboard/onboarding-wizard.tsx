@@ -688,7 +688,7 @@ export function OnboardingWizard({
 
           <div className="flex items-center justify-between pt-2">
             <Button type="submit" disabled={savingPol}>
-              {savingPol ? "Generating..." : "Save & generate 4 storefront policies"}
+              {savingPol ? "Generating..." : "Save & generate 5 storefront policies"}
             </Button>
             <Button type="button" variant="secondary" onClick={() => setStep(6)}>
               Next: Shipping →

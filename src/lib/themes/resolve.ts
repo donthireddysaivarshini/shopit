@@ -2,10 +2,11 @@ import type { Prisma } from "@/generated/prisma/client";
 import { findProductCards, toResolvedImage } from "@/lib/catalog/product-cards";
 import { prisma } from "@/lib/db";
 import { formatPaise } from "@/lib/money";
-import { merchantHref, storefrontPath } from "@/lib/storefront-url";
+import { loadMenus } from "@/lib/navigation";
+import { storefrontPath } from "@/lib/storefront-url";
 import { placeList } from "@/templates/core/document";
 import type { BlockDef, PlaceKey, ProductQuery, ResolvedBlock, ResolvedSection, StoredSettings, TemplateManifest, ThemeDocument } from "@/templates/core/define";
-import { buildMenuTree, type FlatMenuItem, type MenuTreeNode } from "@/templates/core/menu-tree";
+import { buildMenuTree, type MenuTreeNode } from "@/templates/core/menu-tree";
 import type { ImageValue, LinkValue, MenuNode, ProductCardData, ResolvedCategory, ResolvedCollection, ResolvedImage, ResolvedLink, SettingDef } from "@/templates/core/settings";
 
 /**
@@ -79,7 +80,7 @@ export async function resolvePlaces<P extends PlaceKey>(
 
   // 2. Load, one query for each kind
   const some = <T>(set: Set<string>, load: (list: string[]) => Promise<T[]>): Promise<T[]> => (set.size > 0 ? load([...set]) : Promise.resolve([]));
-  const [collections, categories, defaultCategories, productLinks, pages, policies, menuItems] = await Promise.all([
+  const [collections, categories, defaultCategories, productLinks, pages, policies, menus] = await Promise.all([
     some(ids.collections, (list) =>
       prisma.collection.findMany({
         where: { storeId, isActive: true, OR: [{ id: { in: list } }, { slug: { in: list.filter((k) => k.startsWith(HANDLE)).map((k) => k.slice(HANDLE.length)) } }] },
@@ -92,7 +93,7 @@ export async function resolvePlaces<P extends PlaceKey>(
     some(ids.products, (list) => findProductCards(storeId, subdomainParam, { where: { id: { in: list } }, take: list.length })),
     some(ids.pages, (list) => prisma.page.findMany({ where: { storeId, isPublished: true, status: "PUBLISHED", id: { in: list } }, select: { id: true, slug: true } })),
     some(ids.policies, (list) => prisma.policyPage.findMany({ where: { storeId, isPublished: true, id: { in: list } }, select: { id: true, slug: true } })),
-    ids.menus.size > 0 ? prisma.menuItem.findMany({ where: { storeId }, include: { menu: { select: { handle: true } } } }) : [],
+    loadMenus(storeId, [...ids.menus], subdomainParam),
   ]);
   for (const row of [...collections, ...categories, ...defaultCategories]) if (row.imageMediaId) ids.media.add(row.imageMediaId);
   const collectionByKey = new Map(collections.flatMap((c) => collectionKey(c, ids.collections).map((key) => [key, c])));
@@ -120,7 +121,7 @@ export async function resolvePlaces<P extends PlaceKey>(
         return [key, await findProductCards(storeId, subdomainParam, { where, orderBy, take: query.limit })];
       })
     ),
-    ids.menus.has("main-menu") && !menuItems.some((m) => (m.menu ? m.menu.handle === "main-menu" : m.location === "HEADER"))
+    ids.menus.has("main-menu") && !menus.get("main-menu")?.length
       ? prisma.category.findMany({ where: { storeId, isVisible: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true, slug: true, parentId: true } })
       : [],
   ]);
@@ -160,17 +161,11 @@ export async function resolvePlaces<P extends PlaceKey>(
     }
   };
   const toMenu = (handle: string): MenuNode[] => {
-    const place = handle === "main-menu" ? "HEADER" : handle === "footer-menu" ? "FOOTER" : null;
-    const own = menuItems.filter((m) => (m.menu ? m.menu.handle === handle : m.location === place));
+    const own = menus.get(handle) ?? [];
+    if (own.length > 0 || handle !== "main-menu") return own;
     // Without a menu the shop still needs a way in: its categories.
-    const items: FlatMenuItem[] =
-      own.length > 0 || handle !== "main-menu"
-        ? own
-        : menuCategories.map((c, sortOrder) => ({ id: c.id, parentId: c.parentId, label: c.name, url: `/category/${c.slug}`, sortOrder }));
-    const node = (item: MenuTreeNode): MenuNode => {
-      const href = merchantHref(subdomainParam, item.url);
-      return { id: item.id, label: item.label, href, newTab: /^https?:/i.test(href), children: item.children.map(node) };
-    };
+    const items = menuCategories.map((c, sortOrder) => ({ id: c.id, parentId: c.parentId, label: c.name, url: path(`/category/${c.slug}`), sortOrder }));
+    const node = (item: MenuTreeNode): MenuNode => ({ id: item.id, label: item.label, href: item.url, newTab: false, children: item.children.map(node) });
     return buildMenuTree(items, 2).map(node);
   };
   const fill = (text: string) =>

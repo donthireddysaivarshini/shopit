@@ -3,7 +3,7 @@ import { Heart, Search, ShoppingBag, User } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { SectionOf } from "../core/define";
-import type { MenuNode } from "../core/settings";
+import { FONT_KEYS, type MenuNode } from "../core/settings";
 import { globalStyle, schemeStyle } from "./css";
 import { fontClasses } from "./fonts";
 import type { FashionGlobals } from "./manifest";
@@ -29,13 +29,13 @@ export type FrameData = {
   mustShowPoweredBy: boolean;
 };
 
-export function PageRoot({ globals, shop, children }: { globals: FashionGlobals; shop: { param: string; storeId: string; wishlist: string[] }; children: ReactNode }) {
+export function PageRoot({ globals, shop, editing, children }: { globals: FashionGlobals; /** Inside the editor every font can be chosen without loading the page again. */ editing: boolean; shop: { param: string; storeId: string; wishlist: string[] }; children: ReactNode }) {
   const t = globals.typography;
   return (
     <div
       data-template="fashion"
       data-animations={globals.layout.animations ? "on" : "off"}
-      className={clsx("flex min-h-screen flex-col bg-(--c-bg) font-(family-name:--font-body) text-(length:--fs-base) tracking-normal text-(--c-text)", fontClasses([t.headingFont, t.bodyFont, t.logoFont, t.quoteFont]))}
+      className={clsx("flex min-h-screen flex-col bg-(--c-bg) font-(family-name:--font-body) text-(length:--fs-base) tracking-normal text-(--c-text)", fontClasses(editing ? [...FONT_KEYS] : [t.headingFont, t.bodyFont, t.logoFont, t.quoteFont]))}
       style={globalStyle(globals)}
     >
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-(--c-bg) focus:p-3 focus:text-(--c-text)">

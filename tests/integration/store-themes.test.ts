@@ -137,8 +137,8 @@ describe("Phase 4: store designs", () => {
 
   it("refuses a save based on an older state, and saves nothing of an invalid design", async () => {
     const { document, revision } = await draft(a);
-    expect(await saveThemeDraftAction(a, document, revision)).toEqual({ ok: true, revision: revision + 1 });
-    expect(await saveThemeDraftAction(a, document, revision)).toMatchObject({ ok: false, code: "CONFLICT" });
+    expect(await saveThemeDraftAction(a, document, revision)).toMatchObject({ ok: true, revision: revision + 1 });
+    expect(await saveThemeDraftAction(a, document, revision)).toMatchObject({ ok: false, code: "CONFLICT", revision: revision + 1 });
     const parallel = await Promise.all([saveThemeDraftAction(a, document, revision + 1), saveThemeDraftAction(a, document, revision + 1)]);
     expect(parallel.filter((r) => r.ok)).toHaveLength(1);
     document.settings.colors.primary = "url(x)";
@@ -154,7 +154,7 @@ describe("Phase 4: store designs", () => {
     expect(named).toMatchObject({ ok: true });
     await change(a, (d) => d.templates.home.order.reverse());
     if (!named.ok) return;
-    expect(await restoreThemeVersionAction(a, named.versionId)).toMatchObject({ ok: true });
+    expect(await restoreThemeVersionAction(a, named.versionId)).toMatchObject({ ok: true, document: first });
     expect((await draft(a)).document).toEqual(first);
     expect(await prisma.themeVersion.count({ where: { storeId: a, source: "PRE_RESTORE" } })).toBe(1);
 

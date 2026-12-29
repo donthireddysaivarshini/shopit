@@ -4,8 +4,11 @@ import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
 import { logActivity } from "@/lib/audit";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
+import { prisma } from "@/lib/db";
 import {
+  deleteThemeVersion,
   discardThemeDraft,
+  ensureStoreThemeTx,
   publishTheme,
   restoreThemeVersion,
   saveThemeDraft,
@@ -18,7 +21,7 @@ import type { ThemeProblem } from "@/templates/core/document";
 /** Actions of the theme editor (THEME_CUSTOMIZATION_ARCHITECTURE §12). They always work on the store's current template. */
 export type ThemeActionResult<T extends object = object> =
   | ({ ok: true } & T)
-  | { ok: false; code: ThemeError["code"] | "FORBIDDEN"; error: string; problems: ThemeProblem[] };
+  | { ok: false; code: ThemeError["code"] | "FORBIDDEN"; error: string; problems: ThemeProblem[]; /** For a conflict: the number of the state that is saved now. */ revision?: number };
 
 async function run<T extends object>(storeId: string, work: (actor: { storeId: string; templateKey: string; userId: string }) => Promise<T>): Promise<ThemeActionResult<T>> {
   try {
@@ -26,7 +29,7 @@ async function run<T extends object>(storeId: string, work: (actor: { storeId: s
     return { ok: true, ...(await work({ storeId, templateKey: store.template.key, userId: user.id })) };
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, code: "FORBIDDEN", error: err.message, problems: [] };
-    if (err instanceof ThemeError) return { ok: false, code: err.code, error: err.message, problems: err.problems };
+    if (err instanceof ThemeError) return { ok: false, code: err.code, error: err.message, problems: err.problems, revision: err.revision };
     throw err;
   }
 }
@@ -66,5 +69,28 @@ export async function restoreThemeVersionAction(storeId: string, versionId: stri
     const result = await restoreThemeVersion(actor, String(versionId));
     await logActivity({ storeId, actorUserId: actor.userId, action: "THEME_VERSION_RESTORED", entityType: "ThemeVersion", entityId: versionId });
     return result;
+  });
+}
+
+export async function deleteThemeVersionAction(storeId: string, versionId: string) {
+  return run(storeId, async (actor) => {
+    await deleteThemeVersion(actor, String(versionId));
+    return {};
+  });
+}
+
+/** Each template keeps its own design, so changing back finds everything as it was. */
+export async function changeStoreTemplateAction(storeId: string, templateKey: string) {
+  return run(storeId, async ({ userId }) => {
+    const template = await prisma.template.findFirst({ where: { key: String(templateKey), isEnabled: true } });
+    if (!template) throw new ThemeError("NOT_FOUND", "This template is not available.");
+    await prisma.$transaction(async (tx) => {
+      await tx.store.update({ where: { id: storeId }, data: { templateId: template.id, draftTemplateId: null } });
+      await ensureStoreThemeTx(tx, storeId, template.key);
+    });
+    updateTag(themeTag(storeId));
+    await logActivity({ storeId, actorUserId: userId, action: "TEMPLATE_CHANGED", entityType: "Store", entityId: storeId, metadata: { templateKey: template.key } });
+    revalidatePath(`/dashboard/stores/${storeId}`, "layout");
+    return {};
   });
 }

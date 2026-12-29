@@ -25,7 +25,7 @@ export default async function CollectionsPage({ params }: { params: Promise<{ st
     }),
     prisma.sizeChart.findMany({ where: { storeId }, include: { _count: { select: { products: { where: live } } } }, orderBy: { createdAt: "desc" } }),
     getOptionPresets(storeId),
-    prisma.menuItem.findMany({ where: { storeId }, select: { label: true, url: true } }),
+    prisma.menuItem.findMany({ where: { storeId }, select: { label: true, linkKind: true, linkRefId: true } }),
   ]);
   const library = await getPhotoLibrary(storeId, sizeCharts.map((c) => c.imageMediaId));
 
@@ -60,7 +60,7 @@ export default async function CollectionsPage({ params }: { params: Promise<{ st
                   storeId={storeId}
                   collectionId={c.id}
                   name={c.name}
-                  usedIn={menuItems.filter((m) => m.url.endsWith(`/collections/${c.slug}`)).map((m) => `menu "${m.label}"`)}
+                  usedIn={menuItems.filter((m) => m.linkKind === "COLLECTION" && m.linkRefId === c.id).map((m) => `menu "${m.label}"`)}
                 />
               )}
             </li>

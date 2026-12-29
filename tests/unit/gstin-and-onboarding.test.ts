@@ -38,7 +38,7 @@ describe("Indian GSTIN, Phone, Policy & Readiness (UT-06)", () => {
     expect(normalizeIndianPhone("98765")).toBeNull();
   });
 
-  it("generates all 4 storefront policy templates with merchant details", () => {
+  it("generates all 5 storefront policy templates with merchant details", () => {
     const policies = generateDefaultPolicies({
       storeName: "Malabar Roasters",
       businessLegalName: "Malabar Coffee Pvt Ltd",
@@ -46,10 +46,11 @@ describe("Indian GSTIN, Phone, Policy & Readiness (UT-06)", () => {
       supportPhone: "+919876543210",
       cityState: "Kerala",
     });
-    expect(policies).toHaveLength(4);
+    expect(policies).toHaveLength(5);
     expect(policies.map((p) => p.slug)).toEqual([
       "refund-policy",
       "shipping-policy",
+      "cancellation-policy",
       "privacy-policy",
       "terms-of-service",
     ]);

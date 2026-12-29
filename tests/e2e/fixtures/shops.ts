@@ -70,6 +70,7 @@ async function main() {
   const { readProductForm } = await import("@/lib/catalog/product-input");
   const { createProduct } = await import("@/lib/catalog/product-service");
   const { createSystemCollectionsTx, refreshStoreCollections } = await import("@/lib/catalog/collections");
+  const { createSystemMenusTx } = await import("@/lib/navigation");
   const { getThemeForEditing, publishTheme, saveThemeDraft } = await import("@/lib/themes/store-themes");
   const template = await prisma.template.findUniqueOrThrow({ where: { key: "fashion" } });
   const result: Record<string, { subdomain: string; name: string; storeId: string }> = {};
@@ -124,8 +125,14 @@ async function main() {
     }
     await refreshStoreCollections(storeId);
     const page = await prisma.page.findFirstOrThrow({ where: { storeId } });
+    await prisma.$transaction((tx) => createSystemMenusTx(tx, storeId));
+    const menus = new Map((await prisma.menu.findMany({ where: { storeId } })).map((m) => [m.handle, m.id]));
     await prisma.menuItem.createMany({
-      data: [...look.categories.map(([name], i) => ({ storeId, location: "HEADER", label: name, url: `/category/${name.toLowerCase()}`, sortOrder: i })), { storeId, location: "HEADER", label: look.page.title, url: "/pages/about", sortOrder: 9 }, { storeId, location: "FOOTER", label: "All products", url: "/products", sortOrder: 0 }],
+      data: [
+        ...look.categories.map(([name], i) => ({ storeId, menuId: menus.get("main-menu")!, label: name, linkKind: "CATEGORY", linkRefId: categories.get(name)!, sortOrder: i })),
+        { storeId, menuId: menus.get("main-menu")!, label: look.page.title, linkKind: "PAGE", linkRefId: page.id, sortOrder: 9 },
+        { storeId, menuId: menus.get("footer-menu")!, label: "All products", linkKind: "ALL_PRODUCTS", sortOrder: 0 },
+      ],
     });
 
     const { document, revision } = await getThemeForEditing(storeId, "fashion");

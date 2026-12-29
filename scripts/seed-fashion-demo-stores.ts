@@ -78,18 +78,23 @@ async function upsertDemoStore(input: {
   });
 
   await prisma.menuItem.deleteMany({ where: { storeId: store.id } });
+  await prisma.menu.createMany({
+    data: [{ storeId: store.id, handle: "main-menu", name: "Main menu", isSystem: true }, { storeId: store.id, handle: "footer-menu", name: "Footer menu", isSystem: true }],
+    skipDuplicates: true,
+  });
+  const menuIds = Object.fromEntries((await prisma.menu.findMany({ where: { storeId: store.id } })).map((m) => [m.handle, m.id]));
   await prisma.menuItem.createMany({
     data: [
       ...input.headerMenus.map((m, idx) => ({
         storeId: store.id,
-        location: "HEADER" as const,
+        menuId: menuIds["main-menu"],
         label: m.label,
         url: m.url,
         sortOrder: idx,
       })),
       ...input.footerMenus.map((m, idx) => ({
         storeId: store.id,
-        location: "FOOTER" as const,
+        menuId: menuIds["footer-menu"],
         label: m.label,
         url: m.url,
         sortOrder: idx,

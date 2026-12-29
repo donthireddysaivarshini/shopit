@@ -17,11 +17,9 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 import {
-  addMenuItemAction,
   saveCustomiserDraftAction,
   submitContactMessageAction,
   toggleReviewApprovalAction,
-  upsertPageAction,
 } from "@/lib/actions/storefront-content-actions";
 
 describe("Phase 8 Customiser Draft/Publish, CMS Pages, Filter & Review Moderation (Integration)", () => {
@@ -116,20 +114,8 @@ describe("Phase 8 Customiser Draft/Publish, CMS Pages, Filter & Review Moderatio
     expect(afterPub.announcementEnabled).toBe(true);
   });
 
-  it("creates CMS pages, menu links, moderates reviews, and saves shopper contact messages", async () => {
+  it("moderates reviews, and saves shopper contact messages", async () => {
     mockedSessionUser.id = userId;
-
-    const pageFd = new FormData();
-    pageFd.set("title", "Our Studio");
-    pageFd.set("slug", "our-studio");
-    pageFd.set("contentMd", "Crafted in Jaipur.");
-    expect((await upsertPageAction(storeId, { error: null, success: null }, pageFd)).error).toBeNull();
-
-    const menuFd = new FormData();
-    menuFd.set("location", "HEADER");
-    menuFd.set("label", "Studio");
-    menuFd.set("url", "/pages/our-studio");
-    expect((await addMenuItemAction(storeId, { error: null, success: null }, menuFd)).error).toBeNull();
 
     await toggleReviewApprovalAction(storeId, reviewId, false);
     const rev = await prisma.review.findUniqueOrThrow({ where: { id: reviewId } });

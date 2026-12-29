@@ -1,13 +1,17 @@
 import type { ReactNode } from "react";
 import { HomeOnly } from "@/components/storefront/home-only";
+import { PreviewBridge } from "@/components/storefront/preview-bridge";
+import { isPreviewParam, isSharedPreviewParam } from "@/lib/preview";
 import { loadThemeFrame } from "@/lib/themes/page";
 import { AnnouncementBar, FloatingButtons, Footer, Header, PageRoot } from "@/templates/fashion/layout";
 
 /** The frame of every page of a store with the fashion template. */
 export async function FashionShell({ store, param, notice, children }: { store: Parameters<typeof loadThemeFrame>[0]; param: string; notice: ReactNode; children: ReactNode }) {
   const { globals, sections, frame, wishlist } = await loadThemeFrame(store, param);
+  const editing = isPreviewParam(param) && !isSharedPreviewParam(param);
   return (
-    <PageRoot globals={globals} shop={{ param, storeId: store.id, wishlist }}>
+    <PageRoot globals={globals} editing={editing} shop={{ param, storeId: store.id, wishlist }}>
+      {editing && <PreviewBridge />}
       {notice}
       {sections.header.map((section) => {
         const s = section as never;
