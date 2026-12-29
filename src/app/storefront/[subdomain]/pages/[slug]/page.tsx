@@ -3,6 +3,22 @@ import { storefrontPath } from "@/lib/storefront-url";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { pageMetadata, plainExcerpt } from "@/lib/storefront-seo";
+import type { Metadata } from "next";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ subdomain: string; slug: string }>;
+}): Promise<Metadata> {
+  const { subdomain, slug } = await params;
+  const store = await getStoreByParam(subdomain);
+  const page = store
+    ? await prisma.page.findFirst({ where: { storeId: store.id, slug, isPublished: true } })
+    : null;
+  if (!page) return {};
+  return pageMetadata({ title: page.title, description: plainExcerpt(page.contentMd), path: `/pages/${page.slug}` });
+}
 
 export default async function StorefrontCmsPage({
   params,

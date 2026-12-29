@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { getCart } from "@/lib/cart";
 import { resolveSellableLine } from "@/lib/catalog/sellable";
 import { isPreviewParam } from "@/lib/preview";
@@ -8,6 +9,8 @@ import { storefrontPath } from "@/lib/storefront-url";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { getStoreCheckoutPaymentOptions } from "@/lib/payments/integrations";
 import { CheckoutForm, type SavedCheckoutAddress } from "@/components/storefront/checkout-form";
+
+export const metadata = { ...PRIVATE_PAGE, title: "Checkout" };
 
 export default async function CheckoutPage({
   params,

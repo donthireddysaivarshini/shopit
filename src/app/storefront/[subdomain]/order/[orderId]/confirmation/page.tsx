@@ -3,6 +3,7 @@ import { storefrontPath } from "@/lib/storefront-url";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { canAccessOrder, isInvoiceAvailable } from "@/lib/order-access";
 import { formatPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/dashboard/status-badge";
@@ -23,6 +24,8 @@ const STATUS_COPY: Record<string, { icon: string; title: string; detail: string 
   CANCELLED: { icon: "✕", title: "Order cancelled", detail: "This order was cancelled." },
   FAILED: { icon: "✕", title: "Payment failed", detail: "Something went wrong — please try checking out again." },
 };
+
+export const metadata = { ...PRIVATE_PAGE, title: "Your order" };
 
 export default async function OrderConfirmationPage({
   params,

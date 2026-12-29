@@ -3,6 +3,7 @@ import { storefrontPath } from "@/lib/storefront-url";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { getCart } from "@/lib/cart";
 import { formatPaise } from "@/lib/money";
 import { resolveSellableLine, SELLABLE_MESSAGES } from "@/lib/catalog/sellable";
@@ -10,6 +11,8 @@ import { RemoveCartLineButton } from "@/components/storefront/remove-cart-line-b
 import { ProductImage } from "@/components/storefront/product-image";
 import { CartQuantityForm } from "@/components/storefront/cart-quantity-form";
 import { CartSummaryPanel } from "@/components/storefront/cart-coupon-preview";
+
+export const metadata = { ...PRIVATE_PAGE, title: "Your cart" };
 
 export default async function CartPage({ params }: { params: Promise<{ subdomain: string }> }) {
   const { subdomain } = await params;

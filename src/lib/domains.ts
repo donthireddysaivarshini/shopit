@@ -95,8 +95,7 @@ export async function inspectCustomDomainDns(
 
   const routingVerified = Boolean(
     (targetIp && aRecords.includes(targetIp)) ||
-      cnameRecords.some((c) => c === targetCname || c.endsWith(`.${storeRoot}`)) ||
-      aRecords.length > 0
+      cnameRecords.some((c) => c === targetCname || c.endsWith(`.${storeRoot}`))
   );
 
   const hints: string[] = [];

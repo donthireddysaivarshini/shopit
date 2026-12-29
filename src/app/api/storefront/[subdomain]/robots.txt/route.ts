@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getStoreByParam } from "@/lib/store-resolution";
-import { getStorefrontUrl } from "@/lib/storefront-url";
+import { getCanonicalOrigin } from "@/lib/storefront-seo";
 
 export async function GET(
   _request: Request,
@@ -12,8 +12,9 @@ export async function GET(
     return new NextResponse("Not found", { status: 404 });
   }
 
-  const baseUrl = getStorefrontUrl(store.subdomain);
-  const body = `User-agent: *\nAllow: /\nDisallow: /cart\nDisallow: /checkout\nDisallow: /account\nSitemap: ${baseUrl}/sitemap.xml\n`;
+  const baseUrl = await getCanonicalOrigin(store);
+  const hidden = ["/cart", "/checkout", "/account", "/wishlist", "/order", "/track", "/preview", "/api"];
+  const body = `User-agent: *\nAllow: /\n${hidden.map((p) => `Disallow: ${p}\n`).join("")}Sitemap: ${baseUrl}/sitemap.xml\n`;
   return new NextResponse(body, {
     status: 200,
     headers: { "Content-Type": "text/plain; charset=utf-8" },

@@ -2,12 +2,13 @@ import { notFound, permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { pageMetadata, plainExcerpt } from "@/lib/storefront-seo";
 import { storefrontPath } from "@/lib/storefront-url";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { getRelatedProducts } from "@/lib/related-products";
 import { getWishlist } from "@/lib/wishlist";
 import { safeJsonLd } from "@/lib/seo";
-import { isProductInStock, SELLABLE_VARIANTS } from "@/lib/catalog/sellable";
+import { isProductInStock, SELLABLE_PRODUCT_WHERE, SELLABLE_VARIANTS } from "@/lib/catalog/sellable";
 
 export async function generateMetadata({
   params,
@@ -17,15 +18,17 @@ export async function generateMetadata({
   const { subdomain, slug } = await params;
   const store = await getStoreByParam(subdomain);
   if (!store) return {};
-  const product = await prisma.product.findUnique({
-    where: { storeId_slug: { storeId: store.id, slug } },
-    select: { name: true, seoTitle: true, seoDescription: true, description: true },
+  const product = await prisma.product.findFirst({
+    where: { storeId: store.id, slug, ...SELLABLE_PRODUCT_WHERE },
+    select: { name: true, slug: true, seoTitle: true, seoDescription: true, description: true, images: true },
   });
   if (!product) return {};
-  return {
-    title: product.seoTitle || `${product.name} | ${store.name}`,
-    description: product.seoDescription || product.description.slice(0, 155),
-  };
+  return pageMetadata({
+    title: product.seoTitle || product.name,
+    description: product.seoDescription || plainExcerpt(product.description),
+    path: `/products/${product.slug}`,
+    image: product.images[0],
+  });
 }
 
 export default async function StorefrontProductPage({

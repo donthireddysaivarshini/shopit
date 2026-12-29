@@ -3,6 +3,22 @@ import { storefrontPath } from "@/lib/storefront-url";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { pageMetadata, plainExcerpt } from "@/lib/storefront-seo";
+import type { Metadata } from "next";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ subdomain: string; slug: string }>;
+}): Promise<Metadata> {
+  const { subdomain, slug } = await params;
+  const store = await getStoreByParam(subdomain);
+  const policy = store
+    ? await prisma.policyPage.findFirst({ where: { storeId: store.id, slug, isPublished: true } })
+    : null;
+  if (!policy) return {};
+  return pageMetadata({ title: policy.title, description: plainExcerpt(policy.contentMd), path: `/policies/${policy.slug}` });
+}
 
 export default async function StorefrontPolicyPage({
   params,

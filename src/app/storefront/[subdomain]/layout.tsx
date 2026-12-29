@@ -3,9 +3,15 @@ import { merchantHref, storefrontPath } from "@/lib/storefront-url";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { storeMetadata } from "@/lib/storefront-seo";
+import type { Metadata } from "next";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { parseStoreTheme, themeCssVars } from "@/lib/theme";
 import { isPreviewParam } from "@/lib/preview";
+
+export async function generateMetadata({ params }: { params: Promise<{ subdomain: string }> }): Promise<Metadata> {
+  return storeMetadata((await params).subdomain);
+}
 
 export default async function StorefrontLayout({
   children,

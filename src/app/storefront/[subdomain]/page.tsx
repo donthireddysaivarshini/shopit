@@ -1,10 +1,22 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { pageMetadata } from "@/lib/storefront-seo";
+import type { Metadata } from "next";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { buildProductWhere, sortOrderFor, filterByCustomFields } from "@/lib/product-discovery";
 import { computeRatingStats } from "@/lib/reviews";
 import { getStorePromises } from "@/lib/store-promises";
+
+/** Filtered and sorted views stay out of the index and point to the plain page (SF-SEO-03). */
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | undefined>>;
+}): Promise<Metadata> {
+  const filtered = Object.keys(await searchParams).length > 0;
+  return { ...pageMetadata({ path: "/" }), ...(filtered ? { robots: { index: false, follow: true } } : {}) };
+}
 
 export default async function StorefrontHomePage({
   params,

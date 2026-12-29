@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
-import { getStorefrontUrl } from "@/lib/storefront-url";
+import { getCanonicalOrigin } from "@/lib/storefront-seo";
 import { buildProductFeedXml } from "@/lib/seo";
 import { isProductInStock } from "@/lib/catalog/sellable";
 
@@ -34,7 +34,7 @@ export async function GET(
 
   const xml = buildProductFeedXml({
     storeName: store.name,
-    storeUrl: getStorefrontUrl(store.subdomain),
+    storeUrl: await getCanonicalOrigin(store),
     products: products.map((p) => ({ ...p, inStock: isProductInStock(p) })),
   });
 

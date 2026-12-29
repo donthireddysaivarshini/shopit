@@ -1,8 +1,11 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { ShopperAccountPanel, type ShopperAccountViewData } from "@/components/storefront/shopper-account-panel";
+
+export const metadata = { ...PRIVATE_PAGE, title: "Account" };
 
 export default async function ShopperAccountPage({
   params,

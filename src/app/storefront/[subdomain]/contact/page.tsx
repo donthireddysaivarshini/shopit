@@ -2,7 +2,10 @@ import { notFound } from "next/navigation";
 import { storefrontPath } from "@/lib/storefront-url";
 import Link from "next/link";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { pageMetadata } from "@/lib/storefront-seo";
 import { StoreContactForm } from "@/components/storefront/contact-form";
+
+export const metadata = pageMetadata({ title: "Contact us", path: "/contact" });
 
 export default async function StorefrontContactPage({
   params,

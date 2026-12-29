@@ -3,8 +3,12 @@ import { storefrontPath } from "@/lib/storefront-url";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { SELLABLE_PRODUCT_WHERE } from "@/lib/catalog/sellable";
+import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { getWishlist } from "@/lib/wishlist";
 import { ProductGrid } from "@/components/storefront/discovery/product-grid";
+
+export const metadata = { ...PRIVATE_PAGE, title: "Wishlist" };
 
 export default async function WishlistPage({ params }: { params: Promise<{ subdomain: string }> }) {
   const { subdomain } = await params;
@@ -12,7 +16,7 @@ export default async function WishlistPage({ params }: { params: Promise<{ subdo
   if (!store) notFound();
 
   const ids = await getWishlist(store.id);
-  const products = ids.length > 0 ? await prisma.product.findMany({ where: { id: { in: ids }, storeId: store.id } }) : [];
+  const products = ids.length > 0 ? await prisma.product.findMany({ where: { ...SELLABLE_PRODUCT_WHERE, id: { in: ids }, storeId: store.id } }) : [];
 
   return (
     <div>

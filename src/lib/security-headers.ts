@@ -43,6 +43,11 @@ export function buildSecurityHeadersForHost(
     { key: "X-Shopit-Host-Class", value: hostClass.kind },
   ];
 
+  // The dashboard, admin and technical hosts never belong in search results.
+  if (isPlatformHost(hostClass) && hostClass.kind !== "marketing") {
+    headers.push({ key: "X-Robots-Tag", value: "noindex" });
+  }
+
   if (nodeEnv === "production") {
     headers.push({
       key: "Strict-Transport-Security",

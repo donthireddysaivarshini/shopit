@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
+import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { formatPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { TrackReturnForm } from "@/components/storefront/track-return-form";
@@ -9,6 +10,8 @@ function phoneDigitsTail(phone: string): string {
   const digits = phone.replace(/\D/g, "");
   return digits.length > 10 ? digits.slice(-10) : digits;
 }
+
+export const metadata = { ...PRIVATE_PAGE, title: "Track your order" };
 
 export default async function TrackOrderPage({
   params,
