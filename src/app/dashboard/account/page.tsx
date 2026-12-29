@@ -2,8 +2,13 @@ import Link from "next/link";
 import { requireUser } from "@/lib/dal";
 import { AccountSecurityForm } from "@/components/auth/account-security-form";
 
-export default async function AccountSettingsPage() {
+export default async function AccountSettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
   const user = await requireUser();
+  const passwordChanged = Boolean((await searchParams)["password-changed"]);
 
   return (
     <div className="space-y-6">
@@ -21,7 +26,7 @@ export default async function AccountSettingsPage() {
         </Link>
       </div>
 
-      <AccountSecurityForm email={user.email ?? ""} />
+      <AccountSecurityForm email={user.email ?? ""} passwordChanged={passwordChanged} />
     </div>
   );
 }

@@ -28,7 +28,7 @@ import { deliverSoon, queueEmail } from "@/lib/notifications/outbox";
 
 export type FormState = { error: string | null };
 
-export type AccountFormState = { error: string | null; success?: string };
+export type AccountFormState = { error: string | null };
 
 export type EmailChangeState = { error: string | null; sentTo: string | null; devCode?: string };
 
@@ -494,7 +494,8 @@ export async function changePasswordAction(
   // All other devices are signed out now; this one gets a fresh session.
   await signIn("credentials", { email: updated.email, password: newPassword, redirect: false });
   await notifyPasswordChanged(updated);
-  return { error: null, success: "Password changed. All other devices were signed out." };
+  // A new request is needed: this one still carries the old, now invalid session cookie.
+  redirect("/dashboard/account?password-changed=1");
 }
 
 /** AU-05, step 1: the new address is only remembered until its code is entered. */
