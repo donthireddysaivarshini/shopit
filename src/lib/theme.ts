@@ -20,8 +20,8 @@ export const DEFAULT_THEME: StoreTheme = {
   primaryColor: "#16a34a",
   secondaryColor: "#111827",
   logoUrl: "",
-  heroHeadline: "Everything you need, delivered.",
-  heroSubtext: "Quality products, curated for you.",
+  heroHeadline: "Welcome to our store.",
+  heroSubtext: "Have a look around.",
 };
 
 export function themeCssVars(theme: StoreTheme): React.CSSProperties {

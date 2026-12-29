@@ -14,6 +14,7 @@ export function FoodHome({
   customFieldDefs,
   searchParams,
   ratings,
+  promises = [],
 }: TemplateHomeProps) {
   const theme = parseStoreTheme(store.theme);
 
@@ -27,9 +28,11 @@ export function FoodHome({
         <h1 className="mt-3 text-4xl font-bold sm:text-5xl">{theme.heroHeadline}</h1>
         <p className="mx-auto mt-3 max-w-lg text-white/90">{theme.heroSubtext}</p>
         <div className="mt-6 flex flex-wrap justify-center gap-3 text-xs font-medium text-white/95">
-          <span className="rounded-full bg-black/15 px-3.5 py-1">Freshly Prepared</span>
-          <span className="rounded-full bg-black/15 px-3.5 py-1">Hygienic Packing</span>
-          <span className="rounded-full bg-black/15 px-3.5 py-1">Fast Dispatch</span>
+          {promises.map((promise) => (
+            <span key={promise} className="rounded-full bg-black/15 px-3.5 py-1">
+              {promise}
+            </span>
+          ))}
         </div>
       </section>
 

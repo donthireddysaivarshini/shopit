@@ -16,6 +16,7 @@ export function ElectronicsHome({
   customFieldDefs,
   searchParams,
   ratings,
+  promises = [],
 }: TemplateHomeProps) {
   const theme = parseStoreTheme(store.theme);
   const flagship = products[0];
@@ -29,11 +30,15 @@ export function ElectronicsHome({
             {theme.heroHeadline}
           </h1>
           <p className="mt-4 max-w-lg text-slate-400">{theme.heroSubtext}</p>
-          <div className="mt-6 grid max-w-lg grid-cols-3 gap-3 text-[11px] text-slate-300">
-            <div className="rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2">Genuine Warranty</div>
-            <div className="rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2">Quality Tested</div>
-            <div className="rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2">Express Dispatch</div>
-          </div>
+          {promises.length > 0 && (
+            <div className="mt-6 grid max-w-lg grid-cols-2 gap-3 text-[11px] text-slate-300">
+              {promises.map((promise) => (
+                <div key={promise} className="rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2">
+                  {promise}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {flagship && (
