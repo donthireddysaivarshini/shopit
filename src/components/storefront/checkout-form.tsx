@@ -11,12 +11,13 @@ import { formatPaise } from "@/lib/money";
 import { Field } from "./account-forms";
 import { accountButton } from "./account-styles";
 import { CouponForm } from "./coupon-form";
+import { OrderPhoto } from "./order-photo";
 import { OrderTotals } from "./order-totals";
 
 export type SavedCheckoutAddress = {
   id: string; label: string; recipientName: string; phone: string; addressLine: string; addressLine2: string | null; landmark: string | null; city: string; state: string | null; pincode: string; isDefault: boolean;
 };
-export type CheckoutItem = { key: string; name: string; label: string | null; quantity: number; amountInPaise: number };
+export type CheckoutItem = { key: string; name: string; label: string | null; quantity: number; amountInPaise: number; imageUrl: string | null };
 
 const start: CheckoutState = { error: null };
 const DOMAINS = ["gmail.com", "yahoo.com", "yahoo.in", "outlook.com", "hotmail.com", "icloud.com", "rediffmail.com"];
@@ -192,7 +193,7 @@ export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, cu
 
       <section aria-label="Order summary" className="h-fit space-y-5 border border-current/20 p-5 lg:sticky lg:top-6">
         <ul className="space-y-2 text-sm">
-          {items.map((i) => <li key={i.key} className="flex justify-between gap-4"><span>{i.name}{i.label && `, ${i.label}`} × {i.quantity}</span><span className="tabular-nums">{formatPaise(i.amountInPaise)}</span></li>)}
+          {items.map((i) => <li key={i.key} className="flex items-center gap-3"><OrderPhoto url={i.imageUrl} /><span className="min-w-0 flex-1">{i.name}{i.label && `, ${i.label}`} × {i.quantity}</span><span className="tabular-nums">{formatPaise(i.amountInPaise)}</span></li>)}
         </ul>
         <OrderTotals amounts={totals} discountName={quote.discount?.name} taxInPaise={quote.tax?.totalInPaise} split={quote.tax?.split} />
         {quote.blocked && <p role="alert" className="text-sm">{quote.blocked}</p>}

@@ -16,7 +16,7 @@ const include = {
   category: { include: { parent: true } },
 } satisfies Prisma.ProductInclude;
 
-export type ProductPhoto = ResolvedImage & { id: string; option: { name: string; value: string } | null };
+export type ProductPhoto = ResolvedImage & { id: string; option: { name: string; value: string } | null; videoUrl?: string };
 export type Purchase = {
   options: PickerOption[];
   variants: PickerVariant[];
@@ -27,9 +27,10 @@ export type Purchase = {
 export async function loadProductPage(storeId: string, slug: string, lowStockFrom: number) {
   const product = await prisma.product.findFirst({ where: { storeId, slug, ...VISIBLE }, include });
   if (!product) return null;
-  const [holds, reviews] = await Promise.all([
+  const [holds, reviews, video] = await Promise.all([
     prisma.stockReservation.groupBy({ by: ["variantId"], where: { storeId, productId: product.id, status: "ACTIVE", expiresAt: { gt: new Date() } }, _sum: { quantity: true } }),
     prisma.review.groupBy({ by: ["rating"], where: { productId: product.id, isApproved: true }, _count: true }),
+    product.videoMediaId ? prisma.mediaAsset.findFirst({ where: { id: product.videoMediaId, storeId, kind: "VIDEO" } }) : null,
   ]);
   const held = new Map(holds.map((h) => [h.variantId, h._sum.quantity ?? 0]));
   const unlimited = !product.trackInventory || product.continueSellingOutOfStock;
@@ -65,6 +66,8 @@ export async function loadProductPage(storeId: string, slug: string, lowStockFro
       id: m.id,
       option: m.optionValue ? { name: m.optionValue.option.name, value: m.optionValue.value } : null,
     })),
+    /** Shown after the photos of every colour. */
+    video: video && { url: video.url },
     purchase: {
       options,
       variants,

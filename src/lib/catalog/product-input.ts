@@ -76,6 +76,7 @@ export type ProductInput = {
     continueSellingOutOfStock: boolean;
     categoryId: string | null;
     sizeChartId: string | null;
+    videoMediaId: string | null;
   };
   slug: string;
   /** Null when the form did not say; then a new product is active and an old one stays as it is. */
@@ -258,6 +259,7 @@ export function readProductForm(formData: FormData): { input: ProductInput; erro
           continueSellingOutOfStock: formData.get("continueSellingOutOfStock") === "on",
           categoryId: String(formData.get("categoryId") ?? "") || null,
           sizeChartId: String(formData.get("sizeChartId") ?? "") || null,
+          videoMediaId: String(formData.get("videoMediaId") ?? "") || null,
         },
         slug,
         status,

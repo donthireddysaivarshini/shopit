@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { MediaAsset, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { fetchPublicFile } from "@/lib/public-fetch";
-import { deleteStoredImage, deriveImageSizes, MAX_IMAGE_BYTES, storeFiles, validateImageBuffer } from "@/lib/storage";
+import { deleteStoredImage, deriveImageSizes, MAX_IMAGE_BYTES, removeVideoPlace, storeFiles, validateImageBuffer, VIDEO_FILES, type VideoMime } from "@/lib/storage";
 
 /** Media library (ADR-014): every picture a store uses has a record, so it can be reused and safely deleted. */
 type Tx = Prisma.TransactionClient;
@@ -45,6 +45,21 @@ export async function createImageAsset(input: {
   }
 }
 
+export async function createVideoAsset(input: { storeId: string; userId: string | null; buffer: Buffer; mime: VideoMime; folder: string; alt: string }): Promise<MediaAsset> {
+  const { storeId, buffer, mime } = input;
+  const id = randomUUID();
+  const storageKey = `stores/${storeId}/media/${id}`;
+  const base = await storeFiles(storageKey, [{ name: VIDEO_FILES[mime], body: removeVideoPlace(buffer) }], mime);
+  try {
+    return await prisma.mediaAsset.create({
+      data: { id, storeId, kind: "VIDEO", storageKey, url: `${base}/${VIDEO_FILES[mime]}`, mimeType: mime, bytes: buffer.length, alt: input.alt, folder: input.folder, uploadedByUserId: input.userId },
+    });
+  } catch (err) {
+    await deleteStoredImage(storageKey).catch(() => undefined);
+    throw err;
+  }
+}
+
 /**
  * Copies a photo from another website into the library. The id is made from the address, so importing
  * the same spreadsheet again reuses the photo instead of copying it once more.
@@ -67,7 +82,7 @@ export type ProductPhoto = { mediaId: string; alt?: string; optionValueId?: stri
  */
 export async function setProductPhotosTx(tx: Tx, storeId: string, productId: string, photos: ProductPhoto[]): Promise<void> {
   const assets = new Map(
-    (await tx.mediaAsset.findMany({ where: { storeId, id: { in: photos.map((p) => p.mediaId) } } })).map((a) => [a.id, a])
+    (await tx.mediaAsset.findMany({ where: { storeId, kind: "IMAGE", id: { in: photos.map((p) => p.mediaId) } } })).map((a) => [a.id, a])
   );
   const known = photos.filter((p, i) => assets.has(p.mediaId) && photos.findIndex((q) => q.mediaId === p.mediaId) === i);
   const altOf = (p: ProductPhoto) => p.alt?.trim() || assets.get(p.mediaId)!.alt;
@@ -107,7 +122,7 @@ export async function findMediaUsage(storeId: string, asset: Pick<MediaAsset, "i
   const base = `/dashboard/stores/${storeId}`;
   const [products, categories, collections, charts, store, sections, [themes, versions], pages] = await Promise.all([
     prisma.product.findMany({
-      where: { storeId, deletedAt: null, media: { some: { mediaId: asset.id } } },
+      where: { storeId, deletedAt: null, OR: [{ media: { some: { mediaId: asset.id } } }, { videoMediaId: asset.id }] },
       select: { id: true, name: true },
     }),
     prisma.category.findMany({ where: { storeId, imageMediaId: asset.id }, select: { name: true } }),

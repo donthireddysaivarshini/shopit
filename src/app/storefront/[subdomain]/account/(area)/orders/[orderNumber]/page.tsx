@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { orderWords, ORDER_WORDS } from "@/components/storefront/account-orders";
 import { accountLink } from "@/components/storefront/account-styles";
+import { OrderPhoto } from "@/components/storefront/order-photo";
 import { OrderTotals } from "@/components/storefront/order-totals";
 import { requireShopper } from "@/lib/customers/guard";
 import { prisma } from "@/lib/db";
@@ -35,8 +36,9 @@ export default async function OrderPage({ params }: { params: Promise<{ subdomai
       </div>
       <ul className="divide-y divide-current/15 border-y border-current/15">
         {order.items.map((item) => (
-          <li key={item.id} className="flex justify-between gap-6 py-4">
-            <span>
+          <li key={item.id} className="flex gap-4 py-4">
+            <OrderPhoto url={item.imageUrlSnapshot} />
+            <span className="min-w-0 flex-1">
               {item.product?.status === "ACTIVE" && !item.product.deletedAt ? <Link href={to(`/products/${item.product.slug}`)} className="underline underline-offset-4">{item.productNameSnapshot}</Link> : item.productNameSnapshot}
               <span className="block opacity-75">{item.variantLabelSnapshot && `${item.variantLabelSnapshot}, `}{item.quantity} × {formatPaise(item.priceInPaiseSnapshot)}</span>
             </span>

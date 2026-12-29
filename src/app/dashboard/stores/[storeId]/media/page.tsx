@@ -55,7 +55,7 @@ export default async function MediaPage({
       <MediaLibrary
         storeId={storeId}
         canWrite={hasStorePermission(ctx.role, "CATALOG_WRITE") || hasStorePermission(ctx.role, "THEME_WRITE")}
-        photos={assets.map((a) => ({ mediaId: a.id, url: a.url, alt: a.alt, width: a.width, height: a.height, bytes: a.bytes }))}
+        photos={assets.map((a) => ({ mediaId: a.id, url: a.url, alt: a.alt, width: a.width, height: a.height, bytes: a.bytes, kind: a.kind }))}
         searching={q !== ""}
       />
       {pages > 1 && (

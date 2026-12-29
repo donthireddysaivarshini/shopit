@@ -14,7 +14,10 @@ export class ProductSaveError extends Error {}
 
 /** Every id from the browser must belong to this store. */
 async function checkReferences(tx: Tx, storeId: string, input: ProductInput): Promise<void> {
-  const { categoryId, sizeChartId } = input.fields;
+  const { categoryId, sizeChartId, videoMediaId } = input.fields;
+  if (videoMediaId && !(await tx.mediaAsset.findFirst({ where: { id: videoMediaId, storeId, kind: "VIDEO" }, select: { id: true } }))) {
+    throw new ProductSaveError("The video no longer exists in your library. Remove it and save again.");
+  }
   if (categoryId && !(await tx.category.findFirst({ where: { id: categoryId, storeId }, select: { id: true } }))) {
     throw new ProductSaveError("Selected category does not belong to this store.");
   }
@@ -23,7 +26,7 @@ async function checkReferences(tx: Tx, storeId: string, input: ProductInput): Pr
   }
   if (input.photos) {
     const ids = [...new Set(input.photos.map((p) => p.mediaId))];
-    if ((await tx.mediaAsset.count({ where: { storeId, id: { in: ids } } })) !== ids.length) {
+    if ((await tx.mediaAsset.count({ where: { storeId, kind: "IMAGE", id: { in: ids } } })) !== ids.length) {
       throw new ProductSaveError("One of the photos no longer exists in your library. Remove it and save again.");
     }
   }

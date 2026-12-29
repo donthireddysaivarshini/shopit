@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { MAX_IMAGE_BYTES, validateImageBuffer } from "@/lib/storage";
-import { createImageAsset, isMediaFolder } from "@/lib/media";
+import { detectVideoMime, MAX_IMAGE_BYTES, maxVideoBytes, validateImageBuffer } from "@/lib/storage";
+import { createImageAsset, createVideoAsset, isMediaFolder } from "@/lib/media";
 import { hasStorePermission, type StoreRoleType } from "@/lib/rbac";
 
 export async function POST(request: Request) {
@@ -42,8 +42,10 @@ export async function POST(request: Request) {
   if (!isMediaFolder(folder) || alt.length > 200) {
     return NextResponse.json({ error: "The folder or the description is not valid." }, { status: 400 });
   }
-  if (file.size > MAX_IMAGE_BYTES) {
-    return NextResponse.json({ error: "File exceeds the 5 MB limit." }, { status: 413 });
+  const wantsVideo = file.type.startsWith("video/");
+  const limit = wantsVideo ? maxVideoBytes() : MAX_IMAGE_BYTES;
+  if (file.size > limit) {
+    return NextResponse.json({ error: `File exceeds the ${limit / 1024 / 1024} MB limit.` }, { status: 413 });
   }
 
   const member = await prisma.storeMember.findUnique({
@@ -59,6 +61,17 @@ export async function POST(request: Request) {
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
+  if (wantsVideo) {
+    const mime = detectVideoMime(buffer);
+    if (!mime) return NextResponse.json({ error: "Only MP4 and WebM videos are supported. On an iPhone choose \"Most Compatible\" in the camera settings." }, { status: 400 });
+    try {
+      const asset = await createVideoAsset({ storeId, userId: session.user.id, buffer, mime, folder, alt });
+      return NextResponse.json({ mediaId: asset.id, url: asset.url, mimeType: asset.mimeType, alt: asset.alt }, { status: 201 });
+    } catch (err) {
+      console.error("[uploads] could not store a video:", err instanceof Error ? err.message : "unknown error");
+      return NextResponse.json({ error: "The video could not be stored. Please try again." }, { status: 503 });
+    }
+  }
   const check = validateImageBuffer(buffer);
   if (!check.ok) return NextResponse.json({ error: check.error }, { status: 400 });
 

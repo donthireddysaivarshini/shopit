@@ -41,7 +41,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ subdo
       <CheckoutForm
         param={subdomain}
         checkoutKey={randomUUID()}
-        items={bag.lines.map((l) => ({ key: l.key, name: l.name, label: l.label, quantity: l.quantity, amountInPaise: l.unitPriceInPaise * l.quantity }))}
+        items={bag.lines.map((l) => ({ key: l.key, name: l.name, label: l.label, quantity: l.quantity, amountInPaise: l.unitPriceInPaise * l.quantity, imageUrl: l.imageUrl }))}
         initialQuote={toCheckoutQuote(quote)}
         code={code}
         customer={shopper ? { name: shopper.name ?? "", email: shopper.email ?? "", phone: shopper.phone ?? "" } : null}

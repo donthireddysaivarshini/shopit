@@ -1,14 +1,14 @@
 "use client";
 
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight, Minus, Plus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Minus, Play, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { addToCartAction } from "@/lib/actions/cart-actions";
 import { imageSrcSet, thumbnailUrl } from "@/lib/image-sizes";
 import type { ProductPhoto, Purchase } from "@/lib/catalog/product-page";
 import { choose, initialSelection, missingOption, photosFor, selectedVariant, valueState, type Selection } from "@/lib/catalog/variant-picker";
-import { formatPaise } from "@/lib/money";
+import { formatPaise, percentOff } from "@/lib/money";
 import { RememberProduct, showMessage, useShop, WishlistHeart } from "./shop-client";
 
 type Settings = {
@@ -24,7 +24,9 @@ function Gallery({ photos, settings, soldOut }: { photos: ProductPhoto[]; settin
   const current = photos[Math.min(index, photos.length - 1)];
   const step = (by: number) => setIndex((i) => (Math.min(i, photos.length - 1) + by + photos.length) % photos.length);
   const frame = clsx("h-full w-full", settings.imageFit === "contain" ? "object-contain" : "object-cover");
-  const picture = (photo: ProductPhoto, eager: boolean) => (
+  const picture = (photo: ProductPhoto, eager: boolean) => photo.videoUrl ? (
+    <video src={photo.videoUrl} poster={photo.url || undefined} aria-label={photo.alt} controls playsInline preload="none" className="h-full w-full bg-black object-contain" />
+  ) : (
     // eslint-disable-next-line @next/next/no-img-element -- the sizes were made at upload; photos come from any configured CDN host
     <img src={photo.url} srcSet={imageSrcSet(photo.url)} sizes="(min-width: 768px) 50vw, 100vw" alt={photo.alt} width={photo.width ?? undefined} height={photo.height ?? undefined} loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : undefined} className={frame} style={{ objectPosition: photo.position }} />
   );
@@ -34,9 +36,12 @@ function Gallery({ photos, settings, soldOut }: { photos: ProductPhoto[]; settin
     <ul className={clsx("gap-2 max-md:hidden", settings.galleryLayout === "left" ? "flex max-h-160 w-18 shrink-0 flex-col overflow-y-auto" : "flex flex-wrap")}>
       {photos.map((photo, i) => (
         <li key={photo.id}>
-          <button type="button" aria-label={`Show photo ${i + 1}: ${photo.alt}`} aria-current={photo === current} onClick={() => setIndex(i)} className={clsx("block border", photo === current ? "border-(--c-text)" : "border-transparent opacity-70 hover:opacity-100")}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- a stored small size */}
-            <img src={thumbnailUrl(photo.url)} alt="" loading="lazy" className="aspect-4/5 w-16 object-cover" />
+          <button type="button" aria-label={photo.videoUrl ? "Show the video" : `Show photo ${i + 1}: ${photo.alt}`} aria-current={photo === current} onClick={() => setIndex(i)} className={clsx("relative block border", photo === current ? "border-(--c-text)" : "border-transparent opacity-70 hover:opacity-100")}>
+            {photo.url ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a stored small size
+              <img src={thumbnailUrl(photo.url)} alt="" loading="lazy" className="aspect-4/5 w-16 object-cover" />
+            ) : <span className="block aspect-4/5 w-16 bg-black" />}
+            {photo.videoUrl && <Play aria-hidden className="absolute inset-0 m-auto h-6 w-6 fill-white text-white drop-shadow" />}
           </button>
         </li>
       ))}
@@ -66,7 +71,7 @@ function Gallery({ photos, settings, soldOut }: { photos: ProductPhoto[]; settin
         <div className={clsx("max-md:hidden", settings.galleryLayout === "left" ? "flex gap-3" : "space-y-3")}>
           {settings.galleryLayout === "left" && thumbs}
           <div className="relative aspect-4/5 flex-1 overflow-hidden bg-(--c-surface)">
-            {settings.enableZoom ? (
+            {settings.enableZoom && !current.videoUrl ? (
               <button type="button" aria-label="Open photo in full size" className="block h-full w-full cursor-zoom-in" onClick={() => zoom.current?.showModal()}>{picture(current, index === 0)}</button>
             ) : picture(current, index === 0)}
             {label}
@@ -83,7 +88,7 @@ function Gallery({ photos, settings, soldOut }: { photos: ProductPhoto[]; settin
       <dialog ref={zoom} aria-label="Photo in full size" className="m-0 h-dvh max-h-none w-screen max-w-none bg-(--c-bg) p-0" onKeyDown={(e) => (e.key === "ArrowLeft" ? step(-1) : e.key === "ArrowRight" && step(1))}>
         <div className="relative h-full w-full">
           {/* eslint-disable-next-line @next/next/no-img-element -- the largest stored size */}
-          <img src={current.url} alt={current.alt} loading="lazy" className="h-full w-full object-contain" />
+          <img src={current.url || undefined} alt={current.alt} loading="lazy" className="h-full w-full object-contain" />
           <button type="button" aria-label="Close" className="absolute top-3 right-3 flex h-11 w-11 items-center justify-center bg-white text-black" onClick={() => zoom.current?.close()}><X aria-hidden /></button>
           {photos.length > 1 && (
             <>
@@ -111,9 +116,9 @@ export function SizeGuide({ children }: { children: ReactNode }) {
 }
 
 export function ProductMain({
-  productId, name, photos, purchase, settings, wantedVariantId, taxIncluded, head, details, sizeGuide, paths, buttonClassName,
+  productId, name, photos, videoUrl, purchase, settings, wantedVariantId, taxIncluded, head, details, sizeGuide, paths, buttonClassName,
 }: {
-  productId: string; name: string; photos: ProductPhoto[]; purchase: Purchase; settings: Settings; wantedVariantId: string | null; taxIncluded: boolean;
+  productId: string; name: string; photos: ProductPhoto[]; videoUrl: string | null; purchase: Purchase; settings: Settings; wantedVariantId: string | null; taxIncluded: boolean;
   head: ReactNode; details: ReactNode; sizeGuide: ReactNode; paths: { cart: string; checkout: string }; buttonClassName: string;
 }) {
   const { options, variants, single } = purchase;
@@ -128,6 +133,9 @@ export function ProductMain({
   const picker = useRef<HTMLDivElement>(null);
 
   const variant = selectedVariant(variants, options, selection);
+  const ofColour = photosFor(photos, selection);
+  // The first photo is the picture of the video until it plays.
+  const shots: ProductPhoto[] = videoUrl ? [...ofColour, { ...(ofColour[0] ?? { url: "", width: null, height: null, blurDataUrl: null, position: "50% 50%", option: null }), id: "video", alt: `Video of ${name}`, videoUrl }] : ofColour;
   const chosen = single ?? variant;
   const anyToBuy = single ? single.canBuy : variants.some((v) => v.canBuy);
   const prices = variants.map((v) => v.priceInPaise);
@@ -170,7 +178,7 @@ export function ProductMain({
     });
   }
 
-  const off = shown?.mrpInPaise ? Math.floor((1 - shown.priceInPaise / shown.mrpInPaise) * 100) : 0;
+  const off = shown ? percentOff(shown.mrpInPaise, shown.priceInPaise) : 0;
   const price = shown && (
     <>
       <span className="text-[1.35em] font-medium">{range && "From "}{formatPaise(shown.priceInPaise)}</span>
@@ -187,7 +195,7 @@ export function ProductMain({
   return (
     <div className="grid gap-8 md:grid-cols-2 md:gap-12">
       <RememberProduct productId={productId} />
-      <Gallery key={photosFor(photos, selection)[0]?.id} photos={photosFor(photos, selection)} settings={settings} soldOut={!anyToBuy} />
+      <Gallery key={shots[0]?.id} photos={shots} settings={settings} soldOut={!anyToBuy} />
       <div className="space-y-6">
         {head}
         <div aria-live="polite">

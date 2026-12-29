@@ -157,6 +157,7 @@ export type ProductCardData = {
   hasPriceRange: boolean;
   inStock: boolean;
   isNew: boolean;
+  isBestSeller: boolean;
   images: ResolvedImage[];
   swatches: { name: string; hex: string }[];
   rating: { average: number; count: number } | null;

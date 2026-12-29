@@ -13,6 +13,9 @@ import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { storefrontPath } from "@/lib/storefront-url";
+import { isSectioned, loadThemePage } from "@/lib/themes/page";
+import { Sections } from "@/templates/fashion/render";
+import { Container } from "@/templates/fashion/ui";
 
 export const metadata = { ...PRIVATE_PAGE, title: "Your cart" };
 
@@ -25,8 +28,11 @@ export default async function CartPage({ params }: { params: Promise<{ subdomain
   const to = (path: string) => storefrontPath(subdomain, path);
   const missing = quote.missingForFreeShippingInPaise;
   const net = quote.totals.itemsInPaise - quote.totals.discountInPaise;
+  // In the fashion template the merchant arranges this page in the editor, as every other page.
+  const theme = isSectioned(store) ? await loadThemePage(store, subdomain, "cart") : null;
+  const show = (theme?.sections.find((s) => s.type === "cart_main")?.settings ?? {}) as { showFreeShippingBar?: boolean; showCoupon?: boolean };
 
-  return (
+  const content = (
     <div>
       <h1 className="mb-6 text-2xl font-semibold">Your cart</h1>
       <BagNotices param={subdomain} notices={bag.notices} />
@@ -67,19 +73,25 @@ export default async function CartPage({ params }: { params: Promise<{ subdomain
             ))}
           </ul>
           <section aria-label="Summary" className="h-fit space-y-5 border border-current/20 p-5">
-            {store.freeShippingThresholdInPaise > 0 && (missing !== null ? (
+            {show.showFreeShippingBar !== false && store.freeShippingThresholdInPaise > 0 && (missing !== null ? (
               <div className="text-sm">
                 <p>Add {formatPaise(missing)} more for free shipping.</p>
                 <div aria-hidden className="mt-2 h-1.5 bg-current/15"><div className="h-full bg-(--store-primary)" style={{ width: `${Math.min(100, Math.round((net / (net + missing)) * 100))}%` }} /></div>
               </div>
             ) : quote.totals.shippingInPaise === 0 && <p className="text-sm">You have free shipping.</p>)}
-            <CouponForm param={subdomain} code={code} error={quote.couponError} note={quote.couponNote} discount={quote.discount} />
+            {(show.showCoupon !== false || code) && <CouponForm param={subdomain} code={code} error={quote.couponError} note={quote.couponNote} discount={quote.discount} />}
             <OrderTotals amounts={quote.totals} discountName={quote.discount?.name} taxInPaise={quote.tax?.totalInPaise} totalLabel="Estimated total" />
             {quote.savedOnMrpInPaise > 0 && <p className="text-sm">You save {formatPaise(quote.savedOnMrpInPaise)} on MRP.</p>}
             {quote.blocked ? <p role="alert" className="text-sm">{quote.blocked}</p> : <Link href={to("/checkout")} className={`${accountButton} w-full`}>Checkout</Link>}
           </section>
         </div>
       )}
+    </div>
+  );
+  if (!theme) return content;
+  return (
+    <div data-full-width>
+      <Sections sections={theme.sections} globals={theme.globals} preview={theme.preview} promises={theme.promises} main={{ cart_main: <Container className="py-8 md:py-12">{content}</Container> }} />
     </div>
   );
 }

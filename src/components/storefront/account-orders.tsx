@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
+import { OrderPhoto } from "@/components/storefront/order-photo";
 import { formatPaise } from "@/lib/money";
 import { storefrontPath } from "@/lib/storefront-url";
 
@@ -16,7 +17,7 @@ export async function OrderList({ storeId, customerId, param, page = 1, limit = 
   const where = { storeId, customerId };
   const [total, orders] = await Promise.all([
     prisma.order.count({ where }),
-    prisma.order.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: (page - 1) * limit, take: limit, include: { items: { select: { productNameSnapshot: true, quantity: true } } } }),
+    prisma.order.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: (page - 1) * limit, take: limit, include: { items: { select: { productNameSnapshot: true, quantity: true, imageUrlSnapshot: true } } } }),
   ]);
   if (total === 0) return <p className="text-sm">No orders yet. <Link href={storefrontPath(param, "/")} className="underline">Go to the shop</Link></p>;
   return (
@@ -24,8 +25,9 @@ export async function OrderList({ storeId, customerId, param, page = 1, limit = 
       {orders.map((o) => {
         const pieces = o.items.reduce((sum, i) => sum + i.quantity, 0);
         return (
-          <li key={o.id} className="relative flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-4 text-sm">
-            <div>
+          <li key={o.id} className="relative flex items-center gap-4 py-4 text-sm">
+            <OrderPhoto url={o.items[0]?.imageUrlSnapshot} />
+            <div className="min-w-0 flex-1">
               <Link href={storefrontPath(param, `/account/orders/${o.orderNumber}`)} className="font-medium underline-offset-4 after:absolute after:inset-0 hover:underline">Order {o.orderNumber}</Link>
               <p className="opacity-75">{o.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}, {o.items[0]?.productNameSnapshot}{pieces > 1 && ` and ${pieces - 1} more`}</p>
             </div>

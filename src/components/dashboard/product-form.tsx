@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { DynamicCustomFields } from "@/components/dashboard/dynamic-custom-fields";
 import type { LibraryPhoto } from "@/components/dashboard/media-picker";
-import { ProductPhotos, type ProductPhotoDraft } from "@/components/dashboard/product-photos";
+import { ProductPhotos, ProductVideo, type ProductPhotoDraft } from "@/components/dashboard/product-photos";
 import { toOptionDrafts, valuesOf, VariantEditor, type OptionPreset } from "@/components/dashboard/variant-editor";
 import type {
   Collection,
@@ -34,6 +34,7 @@ type FullProduct = Product & {
   faqs?: ProductFaq[];
   collections?: ProductCollection[];
   photos?: ProductPhotoDraft[];
+  video?: { mediaId: string; url: string } | null;
 };
 
 export function ProductForm({
@@ -136,6 +137,7 @@ export function ProductForm({
       </div>
 
       <ProductPhotos storeId={storeId} library={library} photos={photos} onChange={setPhotos} options={namedOptions} />
+      <ProductVideo storeId={storeId} initial={product?.video ?? null} />
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         <div>

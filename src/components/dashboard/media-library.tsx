@@ -9,7 +9,7 @@ import { Modal } from "@/components/ui/modal";
 import { deleteMediaAssetAction, updateMediaAssetAction, type MediaActionResult } from "@/lib/actions/media-actions";
 import { thumbnailUrl } from "@/lib/image-sizes";
 
-type Photo = LibraryPhoto & { width: number | null; height: number | null; bytes: number };
+type Photo = LibraryPhoto & { width: number | null; height: number | null; bytes: number; kind: string };
 
 function PhotoCard({ storeId, photo, canWrite }: { storeId: string; photo: Photo; canWrite: boolean }) {
   const router = useRouter();
@@ -22,10 +22,14 @@ function PhotoCard({ storeId, photo, canWrite }: { storeId: string; photo: Photo
 
   return (
     <li className="space-y-2 rounded-xl border border-neutral-200 bg-white p-3">
-      {/* eslint-disable-next-line @next/next/no-img-element -- store photos come from any configured CDN host */}
-      <img src={thumbnailUrl(photo.url)} alt={savedAlt} loading="lazy" className="aspect-square w-full rounded-lg bg-neutral-50 object-contain" />
+      {photo.kind === "VIDEO" ? (
+        <video src={photo.url} controls preload="metadata" className="aspect-square w-full rounded-lg bg-neutral-50 object-contain" />
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element -- store photos come from any configured CDN host
+        <img src={thumbnailUrl(photo.url)} alt={savedAlt} loading="lazy" className="aspect-square w-full rounded-lg bg-neutral-50 object-contain" />
+      )}
       <p className="text-xs text-neutral-500">
-        {photo.width && photo.height ? `${photo.width} × ${photo.height}` : "From another website"}
+        {photo.width && photo.height ? `${photo.width} × ${photo.height}` : photo.kind === "VIDEO" ? "Video" : "From another website"}
       </p>
       {canWrite && (
         <>

@@ -9,6 +9,7 @@ const NEW_FOR_DAYS = 30;
 const cardInclude = {
   media: { orderBy: { position: "asc" }, take: 2, include: { media: true } },
   variants: { where: { isActive: true }, select: { priceInPaise: true, priceAdjustmentInPaise: true, inventory: true } },
+  collections: { where: { collection: { slug: "best-sellers", isActive: true } }, select: { collectionId: true } },
   options: { select: { values: { where: { swatchHex: { not: null } }, orderBy: { position: "asc" }, select: { value: true, swatchHex: true } } } },
 } satisfies Prisma.ProductInclude;
 
@@ -42,6 +43,7 @@ function toCard(p: CardRow, subdomainParam: string, ratings: Map<string, { avera
     hasPriceRange: new Set(prices).size > 1,
     inStock: !p.trackInventory || p.continueSellingOutOfStock || stock,
     isNew: p.publishedAt !== null && now - p.publishedAt.getTime() < NEW_FOR_DAYS * 86_400_000,
+    isBestSeller: p.collections.length > 0,
     images: p.media.map((m) => toResolvedImage(m.media, m.altOverride || m.media.alt || p.name)),
     swatches: p.options.flatMap((o) => o.values.map((v) => ({ name: v.value, hex: v.swatchHex! }))),
     rating: ratings.get(p.id) ?? null,

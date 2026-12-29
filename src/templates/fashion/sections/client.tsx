@@ -231,3 +231,39 @@ export function BackToTop() {
     </button>
   );
 }
+
+/**
+ * The line of the timeline fills while the shopper scrolls and each stage lights up when it is reached.
+ * Without script or with reduced motion everything is simply shown complete.
+ */
+export function TimelineTrack({ children }: { children: ReactNode }) {
+  const list = useRef<HTMLOListElement>(null);
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    const el = list.current;
+    if (!el || reduced || el.closest('[data-animations="off"]')) return;
+    const draw = () => {
+      const line = window.innerHeight * 0.6;
+      const box = el.getBoundingClientRect();
+      el.style.setProperty("--filled", String(Math.min(1, Math.max(0, (line - box.top) / box.height))));
+      for (const stage of el.querySelectorAll<HTMLElement>("[data-stage]")) stage.dataset.lit = stage.getBoundingClientRect().top < line ? "yes" : "no";
+    };
+    draw();
+    window.addEventListener("scroll", draw, { passive: true });
+    window.addEventListener("resize", draw);
+    return () => {
+      window.removeEventListener("scroll", draw);
+      window.removeEventListener("resize", draw);
+      el.style.removeProperty("--filled");
+      for (const stage of el.querySelectorAll<HTMLElement>("[data-stage]")) delete stage.dataset.lit;
+    };
+  }, [reduced]);
+  return (
+    <ol ref={list} className="relative mx-auto max-w-4xl space-y-12 pl-8 md:pl-0">
+      <span aria-hidden className="absolute inset-y-0 left-0 w-px bg-(--line) md:left-1/2">
+        <span className="block h-full w-full origin-top bg-(--mark)" style={{ transform: "scaleY(var(--filled, 1))" }} />
+      </span>
+      {children}
+    </ol>
+  );
+}
