@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { gatewayFetch } from "@/lib/payments/http";
 import type {
   CreateGatewayOrderInput,
   CreateGatewayOrderResult,
@@ -36,59 +37,46 @@ export function verifyPhonePeV2WebhookAuth(
   return timingSafeEqual(a, b);
 }
 
+/** Login tokens per account, in the memory of this process only. */
+const TOKENS = new Map<string, { token: string; until: number }>();
+
 export class PhonePeV2PaymentProvider implements PaymentProvider {
   readonly providerKey = "PHONEPE" as const;
 
   constructor(private readonly creds: PhonePeV2Credentials) {}
 
   private async fetchAccessToken(): Promise<string> {
-    const body = new URLSearchParams({
-      client_id: this.creds.clientId,
-      client_version: this.creds.clientVersion,
-      client_secret: this.creds.clientSecret,
-      grant_type: "client_credentials",
-    });
-
-    const res = await fetch(getPhonePeOAuthUrl(this.creds.environment), {
+    const { clientId, clientVersion, clientSecret, environment } = this.creds;
+    const key = createHash("sha256").update([environment, clientId, clientVersion, clientSecret].join("\n")).digest("hex");
+    const known = TOKENS.get(key);
+    if (known && known.until > Date.now()) return known.token;
+    const raw = await gatewayFetch<{ access_token?: string; expires_at?: number }>("PhonePe", getPhonePeOAuthUrl(environment), {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
+      body: new URLSearchParams({ client_id: clientId, client_version: clientVersion, client_secret: clientSecret, grant_type: "client_credentials" }).toString(),
     });
-    if (!res.ok) {
-      throw new Error(`PhonePe OAuth token failed with HTTP ${res.status}`);
-    }
-    const raw = (await res.json()) as { access_token?: string };
     if (!raw.access_token) throw new Error("PhonePe OAuth response missing access_token.");
+    // Kept until two minutes before its end ("expires_at" is in seconds).
+    if (raw.expires_at) TOKENS.set(key, { token: raw.access_token, until: raw.expires_at * 1000 - 120_000 });
     return raw.access_token;
   }
 
-  async createOrder(input: CreateGatewayOrderInput): Promise<CreateGatewayOrderResult> {
-    const token = await this.fetchAccessToken();
-    const res = await fetch(`${getPhonePeV2BaseUrl(this.creds.environment)}/checkout/v2/pay`, {
-      method: "POST",
-      headers: {
-        Authorization: `O-Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        merchantOrderId: input.merchantTransactionId,
-        amount: input.amountInPaise,
-        paymentFlow: {
-          type: "PG_CHECKOUT",
-          merchantUrls: { redirectUrl: input.redirectUrl },
-        },
-      }),
+  private async call<T>(path: string, body?: unknown): Promise<T> {
+    return gatewayFetch<T>("PhonePe", `${getPhonePeV2BaseUrl(this.creds.environment)}${path}`, {
+      method: body ? "POST" : "GET",
+      headers: { Authorization: `O-Bearer ${await this.fetchAccessToken()}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    if (!res.ok) {
-      throw new Error(`PhonePe v2 createOrder failed with HTTP ${res.status}`);
-    }
-    const raw = (await res.json()) as { orderId?: string; redirectUrl?: string };
+  }
+
+  async createOrder(input: CreateGatewayOrderInput): Promise<CreateGatewayOrderResult> {
+    const raw = await this.call<{ orderId?: string; redirectUrl?: string }>("/checkout/v2/pay", {
+      merchantOrderId: input.merchantTransactionId, amount: input.amountInPaise,
+      ...(input.expiresInSeconds ? { expireAfter: Math.min(3600, Math.max(300, Math.floor(input.expiresInSeconds))) } : {}),
+      paymentFlow: { type: "PG_CHECKOUT", merchantUrls: { redirectUrl: input.redirectUrl } },
+    });
     if (!raw.redirectUrl) throw new Error("PhonePe v2 response missing redirectUrl.");
-    return {
-      providerOrderId: raw.orderId ?? input.merchantTransactionId,
-      redirectUrl: raw.redirectUrl,
-      raw,
-    };
+    return { providerOrderId: raw.orderId ?? input.merchantTransactionId, redirectUrl: raw.redirectUrl, raw };
   }
 
   async verifyWebhook(input: {
@@ -137,44 +125,30 @@ export class PhonePeV2PaymentProvider implements PaymentProvider {
     };
   }
 
+  private toRefund(raw: { refundId?: string; state?: string }, key: string): GatewayRefundResult {
+    return { providerRefundId: raw.refundId ?? key, status: raw.state === "COMPLETED" ? "PROCESSED" : raw.state === "FAILED" ? "FAILED" : "PENDING", raw };
+  }
+
   async refund(input: GatewayRefundInput): Promise<GatewayRefundResult> {
-    const token = await this.fetchAccessToken();
-    const res = await fetch(`${getPhonePeV2BaseUrl(this.creds.environment)}/payments/v2/refund`, {
-      method: "POST",
-      headers: {
-        Authorization: `O-Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        merchantRefundId: input.idempotencyKey,
-        originalMerchantOrderId: input.providerPaymentId,
-        amount: input.amountInPaise,
-      }),
-    });
-    if (!res.ok) {
-      throw new Error(`PhonePe v2 refund failed with HTTP ${res.status}`);
-    }
-    const raw = (await res.json()) as { refundId?: string; state?: string };
-    return {
-      providerRefundId: raw.refundId ?? input.idempotencyKey,
-      status: raw.state === "COMPLETED" ? "PROCESSED" : "PENDING",
-      raw,
-    };
+    return this.toRefund(
+      await this.call("/payments/v2/refund", { merchantRefundId: input.idempotencyKey, originalMerchantOrderId: input.merchantTransactionId, amount: input.amountInPaise }), input.idempotencyKey
+    );
+  }
+
+  async fetchRefund(input: { idempotencyKey: string }): Promise<GatewayRefundResult> {
+    return this.toRefund(await this.call(`/payments/v2/refund/${encodeURIComponent(input.idempotencyKey)}/status`), input.idempotencyKey);
   }
 
   async fetchStatus(input: { merchantTransactionId: string }): Promise<GatewayStatusResult> {
-    const token = await this.fetchAccessToken();
-    const res = await fetch(
-      `${getPhonePeV2BaseUrl(this.creds.environment)}/checkout/v2/order/${encodeURIComponent(input.merchantTransactionId)}/status`,
-      { headers: { Authorization: `O-Bearer ${token}` } }
+    const raw = await this.call<{ state?: string; amount?: number | string; errorCode?: string; paymentDetails?: { transactionId?: string; paymentMode?: string }[] }>(
+      `/checkout/v2/order/${encodeURIComponent(input.merchantTransactionId)}/status`
     );
-    if (!res.ok) return { status: "PENDING" };
-    const raw = (await res.json()) as { state?: string; amount?: number; paymentDetails?: Array<{ transactionId?: string }> };
+    const mode = raw.paymentDetails?.[0]?.paymentMode;
     return {
       status: raw.state === "COMPLETED" ? "COMPLETED" : raw.state === "FAILED" ? "FAILED" : "PENDING",
-      providerPaymentId: raw.paymentDetails?.[0]?.transactionId,
-      amountInPaise: raw.amount,
-      raw,
+      providerPaymentId: raw.paymentDetails?.[0]?.transactionId, amountInPaise: raw.amount === undefined ? undefined : Number(raw.amount),
+      currency: "INR", // PhonePe takes rupees only and does not name the currency.
+      method: mode?.startsWith("UPI") ? "upi" : mode === "NET_BANKING" ? "netbanking" : mode?.toLowerCase(), failureCode: raw.errorCode,
     };
   }
 

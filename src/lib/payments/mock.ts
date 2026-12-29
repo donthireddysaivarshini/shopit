@@ -82,9 +82,15 @@ export class MockPaymentProvider implements PaymentProvider {
     };
   }
 
+  /** The simulator only knows what the developer pressed, so it never says "paid" when asked. */
   async fetchStatus(): Promise<GatewayStatusResult> {
     this.assertNotProd();
-    return { status: "COMPLETED", raw: { mock: true } };
+    return { status: "PENDING" };
+  }
+
+  async fetchRefund(input: { idempotencyKey: string }): Promise<GatewayRefundResult> {
+    this.assertNotProd();
+    return { providerRefundId: `mock_rfnd_${input.idempotencyKey}`, status: "PROCESSED" };
   }
 
   async testConnection(): Promise<{ ok: boolean; message: string }> {

@@ -39,6 +39,8 @@ export type CreateGatewayOrderInput = {
   customerPhone: string;
   redirectUrl: string;
   callbackUrl: string;
+  /** Time left to pay, where the provider can end the payment by itself. */
+  expiresInSeconds?: number;
 };
 
 export type CreateGatewayOrderResult = {
@@ -59,8 +61,12 @@ export type VerifiedWebhookEvent = {
 };
 
 export type GatewayRefundInput = {
-  providerPaymentId: string;
+  /** The provider's id of the payment (Razorpay asks for this one). */
+  providerPaymentId: string | null;
+  /** Our id of the payment attempt (PhonePe asks for this one). */
+  merchantTransactionId: string;
   amountInPaise: number;
+  /** The same key is used again after a timeout, so money is never sent back twice. */
   idempotencyKey: string;
   reason?: string;
 };
@@ -71,10 +77,16 @@ export type GatewayRefundResult = {
   raw?: unknown;
 };
 
+/** What the provider says about one attempt. A failed call throws: "could not check" is not an answer (PO-PAY-01). */
 export type GatewayStatusResult = {
   status: "COMPLETED" | "FAILED" | "PENDING";
   providerPaymentId?: string;
   amountInPaise?: number;
+  currency?: string;
+  /** upi, card, netbanking, wallet */
+  method?: string;
+  failureCode?: string;
+  failureMessage?: string;
   raw?: unknown;
 };
 
@@ -91,5 +103,6 @@ export interface PaymentProvider {
     merchantTransactionId: string;
     providerOrderId?: string | null;
   }): Promise<GatewayStatusResult>;
+  fetchRefund(input: { providerRefundId: string | null; idempotencyKey: string }): Promise<GatewayRefundResult>;
   testConnection(): Promise<{ ok: boolean; message: string }>;
 }

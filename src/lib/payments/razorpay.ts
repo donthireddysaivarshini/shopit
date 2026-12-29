@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { GatewayRejectedError, gatewayFetch } from "@/lib/payments/http";
 import type {
   CreateGatewayOrderInput,
   CreateGatewayOrderResult,
@@ -32,30 +33,26 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     return `Basic ${Buffer.from(`${this.creds.keyId}:${this.creds.keySecret}`).toString("base64")}`;
   }
 
-  async createOrder(input: CreateGatewayOrderInput): Promise<CreateGatewayOrderResult> {
-    const res = await fetch("https://api.razorpay.com/v1/orders", {
-      method: "POST",
-      headers: {
-        Authorization: this.authHeader(),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        amount: input.amountInPaise,
-        currency: "INR",
-        receipt: input.merchantTransactionId,
-        notes: { storeId: input.storeId, orderId: input.orderId },
-      }),
+  private call<T>(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
+    return gatewayFetch<T>("Razorpay", `https://api.razorpay.com/v1${path}`, {
+      method: init.method ?? "GET",
+      headers: { Authorization: this.authHeader(), ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
+      ...(init.body ? { body: JSON.stringify(init.body) } : {}),
     });
-    if (!res.ok) {
-      throw new Error(`Razorpay createOrder failed with HTTP ${res.status}`);
-    }
-    const raw = (await res.json()) as { id?: string };
-    if (!raw.id) throw new Error("Razorpay response missing order id.");
+  }
 
-    const checkoutUrl = new URL(input.redirectUrl);
-    checkoutUrl.searchParams.set("gateway", "razorpay");
-    checkoutUrl.searchParams.set("razorpayOrderId", raw.id);
-    return { providerOrderId: raw.id, redirectUrl: checkoutUrl.toString(), raw };
+  async createOrder(input: CreateGatewayOrderInput): Promise<CreateGatewayOrderResult> {
+    const raw = await this.call<{ id?: string }>("/orders", {
+      method: "POST", body: { amount: input.amountInPaise, currency: "INR", receipt: input.merchantTransactionId, notes: { storeId: input.storeId, orderId: input.orderId } },
+    });
+    if (!raw.id) throw new Error("Razorpay response missing order id.");
+    // The shopper pays in a window on our own page, which is opened with this id.
+    return { providerOrderId: raw.id, redirectUrl: input.redirectUrl, raw };
+  }
+
+  /** Proof that the browser really comes from Razorpay. Only a reason to ask for the status, never "paid" by itself. */
+  verifyBrowserReturn(input: { ourProviderOrderId: string; paymentId: string; signature: string }): boolean {
+    return verifyRazorpayRawBodySignature(`${input.ourProviderOrderId}|${input.paymentId}`, input.signature, this.creds.keySecret);
   }
 
   async verifyWebhook(input: {
@@ -111,44 +108,36 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     };
   }
 
-  async refund(input: GatewayRefundInput): Promise<GatewayRefundResult> {
-    const res = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(input.providerPaymentId)}/refund`, {
-      method: "POST",
-      headers: {
-        Authorization: this.authHeader(),
-        "Content-Type": "application/json",
-        "X-Razorpay-Idempotency-Key": input.idempotencyKey,
-      },
-      body: JSON.stringify({
-        amount: input.amountInPaise,
-        notes: input.reason ? { reason: input.reason } : undefined,
-      }),
-    });
-    if (!res.ok) {
-      throw new Error(`Razorpay refund failed with HTTP ${res.status}`);
-    }
-    const raw = (await res.json()) as { id?: string; status?: string };
-    return {
-      providerRefundId: raw.id ?? input.idempotencyKey,
-      status: raw.status === "processed" ? "PROCESSED" : "PENDING",
-      raw,
-    };
+  private toRefund(raw: { id?: string; status?: string }, key: string): GatewayRefundResult {
+    return { providerRefundId: raw.id ?? key, status: raw.status === "processed" ? "PROCESSED" : raw.status === "failed" ? "FAILED" : "PENDING", raw };
   }
 
-  async fetchStatus(input: {
-    merchantTransactionId: string;
-    providerOrderId?: string | null;
-  }): Promise<GatewayStatusResult> {
-    if (!input.providerOrderId) return { status: "PENDING" };
-    const res = await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(input.providerOrderId)}`, {
-      headers: { Authorization: this.authHeader() },
+  async refund(input: GatewayRefundInput): Promise<GatewayRefundResult> {
+    if (!input.providerPaymentId) throw new GatewayRejectedError("Razorpay: this payment has no payment id.");
+    const raw = await this.call<{ id?: string; status?: string }>(`/payments/${encodeURIComponent(input.providerPaymentId)}/refund`, {
+      method: "POST", headers: { "X-Refund-Idempotency": input.idempotencyKey }, body: { amount: input.amountInPaise, ...(input.reason ? { notes: { reason: input.reason } } : {}) },
     });
-    if (!res.ok) return { status: "PENDING" };
-    const raw = (await res.json()) as { status?: string; amount?: number };
+    return this.toRefund(raw, input.idempotencyKey);
+  }
+
+  async fetchRefund(input: { providerRefundId: string | null; idempotencyKey: string }): Promise<GatewayRefundResult> {
+    if (!input.providerRefundId) throw new Error("Razorpay: the refund has no id yet.");
+    return this.toRefund(await this.call(`/refunds/${encodeURIComponent(input.providerRefundId)}`), input.idempotencyKey);
+  }
+
+  /** Looks at the payments, not at the order: they carry the payment id, the method and the reason of a failure. */
+  async fetchStatus(input: { merchantTransactionId: string; providerOrderId?: string | null }): Promise<GatewayStatusResult> {
+    if (!input.providerOrderId) return { status: "PENDING" };
+    type Item = { id: string; status: string; amount: number; currency: string; method?: string; error_code?: string | null; error_description?: string | null };
+    const { items = [] } = await this.call<{ items?: Item[] }>(`/orders/${encodeURIComponent(input.providerOrderId)}/payments`);
+    const captured = items.find((p) => p.status === "captured" || p.status === "refunded");
+    const known = captured ?? items.find((p) => p.status !== "failed") ?? items[0];
+    if (!known) return { status: "PENDING" };
     return {
-      status: raw.status === "paid" ? "COMPLETED" : "PENDING",
-      amountInPaise: raw.amount,
-      raw,
+      // One order can hold several tries: it failed only when no try is open or paid. "authorized" waits for the capture.
+      status: captured ? "COMPLETED" : known.status === "failed" ? "FAILED" : "PENDING",
+      providerPaymentId: known.id, amountInPaise: known.amount, currency: known.currency, method: known.method,
+      ...(known.status === "failed" ? { failureCode: known.error_code ?? undefined, failureMessage: known.error_description ?? undefined } : {}),
     };
   }
 

@@ -258,7 +258,7 @@ export async function processOrderRefundAction(
     id: string;
     provider: string;
     providerPaymentId: string | null;
-    phonepeTransactionId: string | null;
+    merchantTransactionId: string;
     refundId: string;
   };
 
@@ -304,7 +304,7 @@ export async function processOrderRefundAction(
         id: payment.id,
         provider,
         providerPaymentId: payment.providerPaymentId,
-        phonepeTransactionId: payment.phonepeTransactionId,
+        merchantTransactionId: payment.merchantTransactionId,
         refundId: refund.id,
       };
     }, { maxWait: 15_000, timeout: 30_000 });
@@ -338,8 +338,8 @@ export async function processOrderRefundAction(
         integ.row.isTestMode ?? true
       );
       const gwResult = await adapter.refund({
-        providerPaymentId:
-          lockedPayment.providerPaymentId ?? lockedPayment.phonepeTransactionId ?? lockedPayment.id,
+        providerPaymentId: lockedPayment.providerPaymentId,
+        merchantTransactionId: lockedPayment.merchantTransactionId,
         amountInPaise: safeAmount,
         idempotencyKey,
         reason,

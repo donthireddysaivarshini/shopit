@@ -123,7 +123,7 @@ export class CashfreePaymentProvider implements PaymentProvider {
 
   async refund(input: GatewayRefundInput): Promise<GatewayRefundResult> {
     const res = await fetch(
-      `${getCashfreeBaseUrl(this.creds.environment)}/orders/${encodeURIComponent(input.providerPaymentId)}/refunds`,
+      `${getCashfreeBaseUrl(this.creds.environment)}/orders/${encodeURIComponent(input.merchantTransactionId)}/refunds`,
       {
         method: "POST",
         headers: this.headers(),
@@ -157,6 +157,10 @@ export class CashfreePaymentProvider implements PaymentProvider {
       amountInPaise: typeof raw.order_amount === "number" ? Math.round(raw.order_amount * 100) : undefined,
       raw,
     };
+  }
+
+  async fetchRefund(): Promise<GatewayRefundResult> {
+    throw new Error("Cashfree is not offered yet.");
   }
 
   async testConnection(): Promise<{ ok: boolean; message: string }> {
