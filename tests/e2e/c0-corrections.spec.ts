@@ -15,7 +15,7 @@ test("a variant the merchant removes disappears from the shop and from an open b
 
   const storeId = await openDemoStoreDashboard(page);
   await page.goto(`/dashboard/stores/${storeId}/products`);
-  await page.getByRole("link", { name: /Cold Brew Bundle/ }).first().click();
+  await page.getByRole("row", { name: /Cold Brew Bundle/ }).getByRole("link", { name: "Edit" }).click();
   await expect(page.getByRole("heading", { name: /Edit Cold Brew Bundle/ })).toBeVisible({ timeout: 25_000 });
   await page.getByRole("button", { name: /Remove option .*6-pack/ }).click();
   await page.getByRole("button", { name: "Save changes" }).click();
