@@ -46,7 +46,7 @@ describe("RBAC, staff invitations, and session revocation (IT-08, SEC-01)", () =
   let inviteRawToken: string;
 
   beforeAll(async () => {
-    const template = await prisma.template.findFirstOrThrow();
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
 
     const owner = await prisma.user.create({
       data: { email: `owner_${suffix}@test.local`, name: "Store Owner", passwordHash: "x", emailVerified: new Date() },

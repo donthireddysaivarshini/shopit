@@ -78,7 +78,7 @@ describe("Store hosts, status codes and preview", () => {
 
   it("a new store gets its address row, and custom domains never replace or remove it", async () => {
     session.id = fx.storeA.ownerId;
-    const template = await prisma.template.findFirstOrThrow();
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
     const subdomain = `sh-new-${Date.now()}`;
     const fd = new FormData();
     fd.set("name", "New Store");

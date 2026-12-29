@@ -32,7 +32,7 @@ describe("Phase 8 Customiser Draft/Publish, CMS Pages, Filter & Review Moderatio
   let reviewId: string;
 
   beforeAll(async () => {
-    const template = await prisma.template.findFirstOrThrow();
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
     const user = await prisma.user.create({
       data: { email: `${suffix}@test.local`, name: "P8 Owner", passwordHash: "x" },
     });

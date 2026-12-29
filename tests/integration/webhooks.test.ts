@@ -15,7 +15,7 @@ describe("PhonePe webhook idempotency & validation (Integration)", () => {
   let planPrice: number;
 
   beforeAll(async () => {
-    const template = await prisma.template.findFirstOrThrow();
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
     const plan = await prisma.plan.findFirstOrThrow();
     planId = plan.id;
     planPrice = plan.priceInPaise;

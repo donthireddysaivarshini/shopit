@@ -23,7 +23,7 @@ describe("Phase 11 Unified Payment Webhook, Idempotency & Refund Guard (Integrat
   let paymentId: string;
 
   beforeAll(async () => {
-    const template = await prisma.template.findFirstOrThrow();
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
     const user = await prisma.user.create({
       data: { email: `${suffix}@test.local`, name: "P11 Owner", passwordHash: "x" },
     });

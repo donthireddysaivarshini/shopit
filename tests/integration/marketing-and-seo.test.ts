@@ -18,7 +18,7 @@ describe("Phase 15 SEO Sitemap, Product Feed & Newsletter (Integration)", () => 
   let storeId: string;
 
   beforeAll(async () => {
-    const template = await prisma.template.findFirstOrThrow();
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
     const user = await prisma.user.create({
       data: { email: `${suffix}@test.local`, name: "P15 Owner", passwordHash: "x" },
     });

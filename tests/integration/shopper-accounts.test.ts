@@ -33,7 +33,7 @@ describe("Phase 10 Shopper OTP Accounts, Cart & Wishlist Merge (Integration)", (
   let customerAId: string;
 
   beforeAll(async () => {
-    const template = await prisma.template.findFirstOrThrow();
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
     const user = await prisma.user.create({
       data: { email: `${suffix}@test.local`, name: "P10 Merchant", passwordHash: "x" },
     });

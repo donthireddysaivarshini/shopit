@@ -54,7 +54,7 @@ describe("Phase 4 Auth v2 & Onboarding Wizard (Integration)", () => {
   const userEmail = `p4_${suffix}@test.local`;
 
   beforeAll(async () => {
-    const template = await prisma.template.findFirstOrThrow();
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
     const passwordHash = await bcrypt.hash("OldPassword1!", 10);
     const user = await prisma.user.create({
       data: { email: userEmail, name: "Phase4 Merchant", passwordHash },

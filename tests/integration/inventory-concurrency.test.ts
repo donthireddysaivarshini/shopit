@@ -52,7 +52,7 @@ describe("Phase 7 Concurrency, StockReservation Lifecycle & Restock (IT-02)", ()
 
   beforeAll(async () => {
     const [template, growth] = await Promise.all([
-      prisma.template.findFirstOrThrow(),
+      prisma.template.findUniqueOrThrow({ where: { key: "minimal" } }),
       prisma.plan.findUniqueOrThrow({ where: { key: "growth" } }),
     ]);
     const user = await prisma.user.create({
