@@ -155,7 +155,10 @@ function uniqueSlugError(err: unknown): never {
   throw err;
 }
 
-export async function createProduct(storeId: string, userId: string, input: ProductInput, customFields: CustomFieldValues) {
+/** More work that must succeed or fail together with the save. */
+type AlsoTx = (tx: Tx, productId: string) => Promise<void>;
+
+export async function createProduct(storeId: string, userId: string | null, input: ProductInput, customFields: CustomFieldValues, also?: AlsoTx) {
   const status = input.status ?? "ACTIVE";
   return prisma
     .$transaction(async (tx) => {
@@ -178,6 +181,7 @@ export async function createProduct(storeId: string, userId: string, input: Prod
       });
       await saveDetailsTx(tx, storeId, product.id, input);
       await recordOpeningStockTx(tx, storeId, [product.id], userId);
+      await also?.(tx, product.id);
       return product;
     }, TX)
     .catch(uniqueSlugError);
@@ -186,10 +190,11 @@ export async function createProduct(storeId: string, userId: string, input: Prod
 export async function updateProduct(
   storeId: string,
   productId: string,
-  userId: string,
+  userId: string | null,
   input: ProductInput,
   customFields: CustomFieldValues,
-  keepSlug: boolean
+  keepSlug: boolean,
+  also?: AlsoTx
 ) {
   return prisma
     .$transaction(async (tx) => {
@@ -232,6 +237,7 @@ export async function updateProduct(
 
       await saveDetailsTx(tx, storeId, productId, input);
       await recordOpeningStockTx(tx, storeId, [productId], userId);
+      await also?.(tx, productId);
       return { status, slug };
     }, TX)
     .catch(uniqueSlugError);

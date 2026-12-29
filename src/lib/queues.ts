@@ -5,7 +5,15 @@ export const SHOPIT_QUEUES = {
   SYSTEM_PING: "shopit-system-ping",
   NOTIFICATIONS: "shopit-notifications",
   MAINTENANCE: "shopit-maintenance",
+  IMPORTS: "shopit-imports",
 } as const;
+
+export const WORKER_HEARTBEAT_KEY = "shopit:worker:heartbeat";
+
+/** The worker writes a heartbeat that expires after 45 seconds. */
+export async function isWorkerAlive(): Promise<boolean> {
+  return Boolean(await getRedisProducer()?.get(WORKER_HEARTBEAT_KEY).catch(() => null));
+}
 
 export type QueueName = (typeof SHOPIT_QUEUES)[keyof typeof SHOPIT_QUEUES];
 

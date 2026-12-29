@@ -1,4 +1,5 @@
 import type { Prisma, Product } from "@/generated/prisma/client";
+import { inStockWhere } from "@/lib/catalog/collections";
 import { parseCustomFieldValues } from "@/lib/custom-fields";
 
 export type SortOption = "newest" | "price-asc" | "price-desc";
@@ -30,15 +31,7 @@ export function buildProductWhere(storeId: string, searchParams: Record<string, 
   }
 
   if (searchParams.inStock === "1") {
-    where.AND = [
-      {
-        OR: [
-          { trackInventory: false },
-          { continueSellingOutOfStock: true },
-          { inventory: { gt: 0 } },
-        ],
-      },
-    ];
+    where.AND = [inStockWhere];
   }
 
   return where;

@@ -1,152 +1,77 @@
 "use server";
 
+import { after } from "next/server";
+import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/db";
+import { planProductImport, runProductImport } from "@/lib/catalog/product-import";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
-import { logActivity } from "@/lib/audit";
+import { prisma } from "@/lib/db";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
-import { slugify } from "@/lib/store-resolution";
-import { refreshStoreCollections } from "@/lib/catalog/collections";
-import { parseProductsCsv } from "@/lib/catalog";
-import { setProductPhotosFromUrlsTx } from "@/lib/media";
-import { moveStockTx, recordOpeningStockTx } from "@/lib/inventory";
+import { getQueue, isWorkerAlive, SHOPIT_QUEUES } from "@/lib/queues";
 
-export type CatalogActionState = { error: string | null; success: string | null };
+export type CatalogActionState = { error: string | null };
 
-export async function importProductsCsvAction(
-  storeId: string,
-  _prevState: CatalogActionState,
-  formData: FormData
-): Promise<CatalogActionState> {
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+/** An import that shows no end after this time was interrupted and may be started again. */
+const STUCK_AFTER_MS = 15 * 60_000;
+
+/** Step 1: keep the file and show what it would do. Nothing in the shop changes yet. */
+export async function importProductsCsvAction(storeId: string, _prevState: CatalogActionState, formData: FormData): Promise<CatalogActionState> {
   void _prevState;
-  let actorId: string;
+  let jobId: string;
   try {
-    const ctx = await requireStorePermission(storeId, "CATALOG_WRITE");
-    actorId = ctx.user.id;
-    await assertEntitlement(storeId, "create_product");
+    const { user } = await requireStorePermission(storeId, "CATALOG_WRITE");
+    const file = formData.get("file");
+    if (!(file instanceof File) || file.size === 0) return { error: "Choose a CSV file." };
+    if (file.size > MAX_FILE_BYTES) return { error: "The file is larger than 5 MB. Split it into smaller files." };
+    const bytes = Buffer.from(await file.arrayBuffer());
+    if (bytes.includes(0)) return { error: "This is not a CSV file. In your spreadsheet program choose Save as > CSV." };
+
+    const source = bytes.toString("utf8");
+    const plan = await planProductImport(storeId, source);
+    const job = await prisma.csvImportJob.create({
+      data: { storeId, actorUserId: user.id, source, totalRows: plan.totalRows, failedCount: plan.issues.length },
+    });
+    // An older preview that nobody confirmed is replaced by this one.
+    await prisma.csvImportJob.deleteMany({ where: { storeId, status: "PENDING", id: { not: job.id } } });
+    jobId = job.id;
   } catch (err) {
-    if (err instanceof ForbiddenError || err instanceof EntitlementError) {
-      return { error: err.message, success: null };
-    }
+    if (err instanceof ForbiddenError) return { error: err.message };
     throw err;
   }
+  redirect(`/dashboard/stores/${storeId}/products/import?job=${jobId}`);
+}
 
-  const csvText = String(formData.get("csvText") ?? "");
-  const parsed = parseProductsCsv(csvText);
-
-  const categories = await prisma.category.findMany({
-    where: { storeId },
-    select: { id: true, slug: true },
-  });
-  const catMap = new Map(categories.map((c) => [c.slug, c.id]));
-
-  let createdCount = 0;
-  let updatedCount = 0;
-  const errorRows = [...parsed.errors];
-
-  for (const row of parsed.validRows) {
-    const slug = slugify(row.name);
-    if (!slug) {
-      errorRows.push({ line: row.lineNumber, message: "Could not derive valid URL slug from name." });
-      continue;
-    }
-
-    const categoryId = row.categorySlug ? catMap.get(row.categorySlug) ?? null : null;
-    const existing = await prisma.product.findUnique({ where: { storeId_slug: { storeId, slug } } });
-
-    if (existing) {
-      await prisma.$transaction(async (tx) => {
-        await moveStockTx(tx, {
-          storeId,
-          productId: existing.id,
-          delta: row.inventory - existing.inventory,
-          reason: "IMPORT",
-          actorUserId: actorId,
-        });
-        await tx.product.update({
-        where: { id: existing.id },
-        data: {
-          name: row.name,
-          description: row.description,
-          priceInPaise: row.priceInPaise,
-          mrpInPaise: row.mrpInPaise,
-          sku: row.sku,
-          hsnCode: row.hsnCode,
-          gstRatePercent: row.gstRatePercent,
-          categoryId,
-          status: row.status,
-          isActive: row.status === "ACTIVE",
-          deletedAt: null,
-        },
-      });
-      if (row.images.length > 0) await setProductPhotosFromUrlsTx(tx, storeId, existing.id, row.images);
-      });
-      updatedCount++;
-    } else {
-      try {
-        await assertEntitlement(storeId, "create_product");
-      } catch (err) {
-        errorRows.push({
-          line: row.lineNumber,
-          message: err instanceof EntitlementError ? err.message : "Product limit reached.",
-        });
-        continue;
-      }
-      await prisma.$transaction(async (tx) => {
-      const product = await tx.product.create({
-        data: {
-          storeId,
-          name: row.name,
-          slug,
-          description: row.description,
-          priceInPaise: row.priceInPaise,
-          mrpInPaise: row.mrpInPaise,
-          sku: row.sku,
-          hsnCode: row.hsnCode,
-          gstRatePercent: row.gstRatePercent,
-          inventory: row.inventory,
-          categoryId,
-          status: row.status,
-          isActive: row.status === "ACTIVE",
-        },
-      });
-      await recordOpeningStockTx(tx, storeId, [product.id], actorId);
-      await setProductPhotosFromUrlsTx(tx, storeId, product.id, row.images);
-      });
-      createdCount++;
-    }
+/** Step 2: the merchant has seen the preview and says yes. */
+export async function startProductImportAction(storeId: string, jobId: string): Promise<CatalogActionState> {
+  try {
+    await requireStorePermission(storeId, "CATALOG_WRITE");
+    await assertEntitlement(storeId, "create_product").catch((err) => {
+      // A full plan still allows changes to existing products; new rows are reported one by one.
+      if (!(err instanceof EntitlementError) || err.code !== "PRODUCT_LIMIT") throw err;
+    });
+  } catch (err) {
+    if (err instanceof ForbiddenError || err instanceof EntitlementError) return { error: err.message };
+    throw err;
   }
-
-  await prisma.csvImportJob.create({
-    data: {
+  const { count } = await prisma.csvImportJob.updateMany({
+    where: {
+      id: jobId,
       storeId,
-      actorUserId: actorId,
-      status: errorRows.length > 0 && createdCount === 0 && updatedCount === 0 ? "FAILED" : "COMPLETED",
-      totalRows: parsed.validRows.length + parsed.errors.length,
-      createdCount,
-      updatedCount,
-      failedCount: errorRows.length,
-      errorRows,
-      completedAt: new Date(),
+      source: { not: null },
+      OR: [{ status: "PENDING" }, { status: "PROCESSING", createdAt: { lt: new Date(Date.now() - STUCK_AFTER_MS) } }],
     },
+    data: { status: "PROCESSING" },
   });
+  if (count === 0) return { error: "This import has already started." };
 
-  await refreshStoreCollections(storeId);
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "PRODUCTS_CSV_IMPORTED",
-    entityType: "CsvImportJob",
-    metadata: { createdCount, updatedCount, failedCount: errorRows.length },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/products`);
-  if (createdCount === 0 && updatedCount === 0 && errorRows.length > 0) {
-    return { error: `Import failed on ${errorRows.length} row(s): ${errorRows[0].message}`, success: null };
-  }
-
-  return {
-    error: errorRows.length > 0 ? `${errorRows.length} row(s) skipped: ${errorRows[0].message}` : null,
-    success: `Imported ${createdCount} new and ${updatedCount} updated products.`,
-  };
+  const queued =
+    (await isWorkerAlive()) &&
+    (await getQueue(SHOPIT_QUEUES.IMPORTS)
+      ?.add("catalog.import", { jobId })
+      .catch(() => null));
+  // Without a worker (for example on a developer's computer) this server does it after answering.
+  if (!queued) after(() => runProductImport(jobId).catch((err) => console.error("[import]", jobId, err instanceof Error ? err.message : err)));
+  revalidatePath(`/dashboard/stores/${storeId}/products/import`);
+  return { error: null };
 }

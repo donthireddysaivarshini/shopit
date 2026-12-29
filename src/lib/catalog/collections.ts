@@ -18,6 +18,16 @@ export async function createSystemCollectionsTx(tx: Tx, storeId: string): Promis
   });
 }
 
+/** A shopper can buy at least one piece: of a variant that is for sale, or of a product without variants. */
+export const inStockWhere: Prisma.ProductWhereInput = {
+  OR: [
+    { trackInventory: false },
+    { continueSellingOutOfStock: true },
+    { variants: { some: { isActive: true, inventory: { gt: 0 } } } },
+    { variants: { none: { isActive: true } }, inventory: { gt: 0 } },
+  ],
+};
+
 function conditionWhere(condition: CollectionCondition, now: Date): Prisma.ProductWhereInput {
   switch (condition.field) {
     case "tag":
@@ -35,14 +45,7 @@ function conditionWhere(condition: CollectionCondition, now: Date): Prisma.Produ
     case "discounted":
       return { mrpInPaise: { gt: prisma.product.fields.priceInPaise } };
     case "inStock":
-      return {
-        OR: [
-          { trackInventory: false },
-          { continueSellingOutOfStock: true },
-          { variants: { some: { isActive: true, inventory: { gt: 0 } } } },
-          { variants: { none: { isActive: true } }, inventory: { gt: 0 } },
-        ],
-      };
+      return inStockWhere;
     case "unitsSold":
       return { salesCount: { gte: condition.value } };
   }

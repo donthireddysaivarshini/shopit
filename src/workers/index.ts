@@ -5,9 +5,9 @@ import { exitOnEnvProblems } from "../lib/env-check";
 import { deliverNotification, sweepNotifications } from "../lib/notifications/outbox";
 import { releaseExpiredStockReservations } from "../lib/inventory";
 import { refreshAllCollections } from "../lib/catalog/collections";
-import { getQueue, SHOPIT_QUEUES, type NotificationJobData, type SystemPingJobData } from "../lib/queues";
+import { runProductImport } from "../lib/catalog/product-import";
+import { getQueue, SHOPIT_QUEUES, WORKER_HEARTBEAT_KEY, type NotificationJobData, type SystemPingJobData } from "../lib/queues";
 
-export const WORKER_HEARTBEAT_KEY = "shopit:worker:heartbeat";
 const HEARTBEAT_INTERVAL_MS = 15_000;
 const HEARTBEAT_TTL_SEC = 45;
 
@@ -68,6 +68,14 @@ async function startWorker() {
     { name: "collection.refresh", data: {} }
   );
 
+  // Imports can take minutes, so they have their own lane and do not delay stock releases.
+  const importWorker = new Worker<{ jobId: string }>(
+    SHOPIT_QUEUES.IMPORTS,
+    (job: Job<{ jobId: string }>) => runProductImport(job.data.jobId),
+    { connection: createRedisWorkerConnection(), concurrency: 2 }
+  );
+  importWorker.on("failed", (job, err) => console.error(`[worker] import ${job?.data.jobId} failed:`, err.message));
+
   const beat = async () => {
     try {
       await heartbeatRedis.set(WORKER_HEARTBEAT_KEY, String(Date.now()), "EX", HEARTBEAT_TTL_SEC);
@@ -82,7 +90,7 @@ async function startWorker() {
   const shutdown = async (signal: string) => {
     console.log(`[worker] received ${signal}, shutting down gracefully...`);
     clearInterval(timer);
-    await Promise.all([pingWorker.close(), notificationWorker.close(), maintenanceWorker.close()]);
+    await Promise.all([pingWorker.close(), notificationWorker.close(), maintenanceWorker.close(), importWorker.close()]);
     await heartbeatRedis.quit();
     process.exit(0);
   };

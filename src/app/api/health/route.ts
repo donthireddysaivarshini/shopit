@@ -1,8 +1,8 @@
+import { WORKER_HEARTBEAT_KEY } from "@/lib/queues";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getRedisProducer } from "@/lib/redis";
 
-const WORKER_HEARTBEAT_KEY = "shopit:worker:heartbeat";
 
 export async function GET() {
   const checks: {

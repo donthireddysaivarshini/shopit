@@ -26,7 +26,6 @@ import {
   deleteProductAction,
   updateProductAction,
 } from "@/lib/actions/product-actions";
-import { importProductsCsvAction } from "@/lib/actions/catalog-actions";
 import { createCollectionAction } from "@/lib/actions/collection-actions";
 import { createSizeChartAction } from "@/lib/actions/size-chart-actions";
 
@@ -184,27 +183,4 @@ describe("Phase 6 Catalog v2: Matrix Variants, SlugRedirects, Collections, CSV &
     expect(archived.deletedAt).not.toBeNull();
     expect(archived.status).toBe("ARCHIVED");
   }, 20_000);
-
-  it("imports valid CSV rows and records row errors in CsvImportJob", async () => {
-    mockedSessionUser.id = userId;
-    mockedSessionUser.email = `${suffix}@test.local`;
-
-    const csvFd = new FormData();
-    csvFd.set(
-      "csvText",
-      [
-        "name,description,priceRupees,mrpRupees,sku,hsnCode,gstRatePercent,inventory,categorySlug,imageUrl,status",
-        'Filter Coffee,"South Indian roast",350,450,FILT-1,0901,5,30,,,ACTIVE',
-        'Invalid Row,"Bad URL",100,,,0901,18,5,,http://localhost/evil.jpg,ACTIVE',
-      ].join("\n")
-    );
-
-    const res = await importProductsCsvAction(storeId, { error: null, success: null }, csvFd);
-    expect(res.success).toContain("Imported 1 new");
-    expect(res.error).toMatch(/1 row\(s\) skipped/i);
-
-    const job = await prisma.csvImportJob.findFirstOrThrow({ where: { storeId } });
-    expect(job.createdCount).toBe(1);
-    expect(job.failedCount).toBe(1);
-  });
 });

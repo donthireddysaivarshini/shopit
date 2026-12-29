@@ -15,10 +15,10 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session } : null) }));
 
-import { importProductsCsvAction } from "@/lib/actions/catalog-actions";
 import { adjustStockAction } from "@/lib/actions/inventory-actions";
 import { updateOrderStatusV2Action } from "@/lib/actions/order-actions";
 import { createProductAction, updateProductAction } from "@/lib/actions/product-actions";
+import { runProductImport } from "@/lib/catalog/product-import";
 import {
   convertReservationsAndDeductStockTx,
   findStockDrift,
@@ -152,8 +152,8 @@ describe("Stock ledger", () => {
   it("a CSV import writes the difference as history", async () => {
     const p = await makeProduct(10);
     const csv = `name,description,priceRupees,inventory\n${p.name},d,100,4`;
-    const res = await importProductsCsvAction(storeId, { error: null, success: null }, form({ csvText: csv }));
-    expect(res.success).toMatch(/1 updated/);
+    const job = await prisma.csvImportJob.create({ data: { storeId, status: "PROCESSING", source: csv } });
+    await runProductImport(job.id);
     expect(await stockOf(p.id)).toBe(4);
     expect(await prisma.stockMovement.findFirst({ where: { productId: p.id, reason: "IMPORT" } })).toMatchObject({ delta: -6, balanceAfter: 4 });
   });

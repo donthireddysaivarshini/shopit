@@ -1,7 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { MediaAsset, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
-import { deleteStoredImage, deriveImageSizes, storeFiles } from "@/lib/storage";
+import { fetchPublicFile } from "@/lib/public-fetch";
+import { deleteStoredImage, deriveImageSizes, MAX_IMAGE_BYTES, storeFiles, validateImageBuffer } from "@/lib/storage";
 
 /** Media library (ADR-014): every picture a store uses has a record, so it can be reused and safely deleted. */
 type Tx = Prisma.TransactionClient;
@@ -12,13 +13,14 @@ export const isMediaFolder = (value: string): value is (typeof MEDIA_FOLDERS)[nu
 
 export async function createImageAsset(input: {
   storeId: string;
-  userId: string;
+  userId: string | null;
   buffer: Buffer;
   folder: string;
   alt: string;
+  id?: string;
 }): Promise<MediaAsset> {
   const image = await deriveImageSizes(input.buffer);
-  const id = randomUUID();
+  const id = input.id ?? randomUUID();
   const storageKey = `stores/${input.storeId}/media/${id}`;
   const base = await storeFiles(storageKey, image.files);
   try {
@@ -41,6 +43,20 @@ export async function createImageAsset(input: {
     await deleteStoredImage(storageKey).catch(() => undefined);
     throw err;
   }
+}
+
+/**
+ * Copies a photo from another website into the library. The id is made from the address, so importing
+ * the same spreadsheet again reuses the photo instead of copying it once more.
+ */
+export async function importImageFromUrl(storeId: string, url: string, userId: string | null): Promise<string> {
+  const id = `imp_${createHash("sha256").update(`${storeId}|${url}`).digest("hex").slice(0, 32)}`;
+  const known = await prisma.mediaAsset.findFirst({ where: { storeId, OR: [{ id }, { url }] }, select: { id: true } });
+  if (known) return known.id;
+  const buffer = await fetchPublicFile(url, MAX_IMAGE_BYTES);
+  const check = validateImageBuffer(buffer);
+  if (!check.ok) throw new Error(check.error);
+  return (await createImageAsset({ id, storeId, userId, buffer, folder: "products", alt: "" })).id;
 }
 
 export type ProductPhoto = { mediaId: string; alt?: string; optionValueId?: string | null };

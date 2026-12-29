@@ -943,6 +943,8 @@ model CsvImportJob {
   updatedCount Int       @default(0)
   failedCount  Int       @default(0)
   errorRows    Json?
+  /// The uploaded file, kept only until the import has run.
+  source       String?
   createdAt    DateTime  @default(now())
   completedAt  DateTime?
 
