@@ -66,9 +66,10 @@ async function main() {
     }),
     prisma.template.upsert({
       where: { key: "fashion" },
-      update: {},
+      update: { kind: "SECTIONED" },
       create: {
         key: "fashion",
+        kind: "SECTIONED",
         name: "Fashion",
         description: "Editorial lookbook feel — full-bleed imagery and generous whitespace for apparel.",
         previewImageUrl: "/templates/fashion.svg",

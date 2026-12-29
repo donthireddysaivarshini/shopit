@@ -6,7 +6,7 @@ import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-sto
 /** Phase 1 (API-07, SEC-01, audit T-04): public actions work on the store of the request host. */
 const session = vi.hoisted(() => ({ id: "" }));
 vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session } : null) }));
 
 import { addToCartAction } from "@/lib/actions/cart-actions";

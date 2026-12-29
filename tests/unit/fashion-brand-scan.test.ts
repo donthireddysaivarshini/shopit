@@ -1,41 +1,30 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { validateThemeDocument } from "@/templates/core/registry";
-import { FASHION_DEFAULT_THEME_DOCUMENT } from "@/templates/fashion/preset";
+import { checkDocument } from "@/templates/core/document";
+import { fashionManifest } from "@/templates/fashion/manifest";
 
-const FORBIDDEN_PATTERNS = [
-  /shopit\.app/i,
-  /demo@shopit/i,
-  /shopify/i,
-  /zara/i,
-  /h&m/i,
-  /myntra/i,
-  /ajio/i,
-  /uniqlo/i,
-  /unsplash\.com/i,
-  /pexels\.com/i,
+/** TC-02, FT-07, AC-TPL-02: no store, person, address or picture of anybody in template code. */
+const FORBIDDEN = [
+  /shruthi/i, /choice studio/i, /shopit\.app/i, /demo@/i, /shopify/i, /\bzara\b/i, /h&m/i, /myntra/i, /ajio/i, /uniqlo/i,
+  /unsplash\.com/i, /pexels\.com/i, /picsum\.photos/i, /cloudinary/i, /(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b/, /[\w.]+@[\w-]+\.(com|in)\b/i, /₹\s?\d/,
 ];
 
-describe("Phase 5: Fashion storefront preset & brand neutrality (Rule 9)", () => {
-  it("validates the default Fashion theme document against the theme engine schema", () => {
-    const result = validateThemeDocument(FASHION_DEFAULT_THEME_DOCUMENT);
-    expect(result.ok).toBe(true);
-    expect(FASHION_DEFAULT_THEME_DOCUMENT.tokens.accent).toBe("#F5C800");
-    expect(FASHION_DEFAULT_THEME_DOCUMENT.tokens.radius).toBe("none");
+describe("Fashion template contains no store content", () => {
+  it("has no brand name, phone number, email, picture address or price in any file", () => {
+    const roots = ["src/templates", "src/components/storefront/templates/fashion"];
+    const offenders = roots.flatMap((root) =>
+      readdirSync(root, { recursive: true, encoding: "utf8" })
+        .filter((file) => /\.tsx?$/.test(file))
+        .flatMap((file) => {
+          const text = readFileSync(path.join(root, file), "utf8");
+          return FORBIDDEN.filter((pattern) => pattern.test(text)).map((pattern) => `${file}: ${pattern}`);
+        })
+    );
+    expect(offenders).toEqual([]);
   });
 
-  it("contains zero hard-coded merchant or third-party brand strings in Fashion template files", () => {
-    const files = [
-      path.join(process.cwd(), "src/templates/fashion/preset.ts"),
-      path.join(process.cwd(), "src/components/storefront/templates/fashion/Home.tsx"),
-    ];
-
-    for (const filePath of files) {
-      const content = readFileSync(filePath, "utf8");
-      for (const pattern of FORBIDDEN_PATTERNS) {
-        expect(pattern.test(content), `${filePath} matched forbidden pattern ${pattern}`).toBe(false);
-      }
-    }
+  it("ships a default design that passes its own check, also for publishing", () => {
+    expect(checkDocument(fashionManifest, fashionManifest.preset(), { publishing: true }).problems).toEqual([]);
   });
 });

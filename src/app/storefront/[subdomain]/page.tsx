@@ -7,6 +7,9 @@ import { getTemplateComponents } from "@/lib/template-registry";
 import { buildProductWhere, sortOrderFor, filterByCustomFields } from "@/lib/product-discovery";
 import { SELLABLE_PRODUCT_WHERE } from "@/lib/catalog/sellable";
 import { computeRatingStats } from "@/lib/reviews";
+import { isSectioned, loadThemePage } from "@/lib/themes/page";
+import type { RenderedSection } from "@/lib/themes/resolve";
+import { Sections } from "@/templates/fashion/render";
 import { getStorePromises } from "@/lib/store-promises";
 
 /** Filtered and sorted views stay out of the index and point to the plain page (SF-SEO-03). */
@@ -19,6 +22,10 @@ export async function generateMetadata({
   return { ...pageMetadata({ path: "/" }), ...(filtered ? { robots: { index: false, follow: true } } : {}) };
 }
 
+/** The first slide with a heading is the main heading of the page. */
+const hasMainHeading = (sections: RenderedSection[]) =>
+  sections.some((s) => s.type === "hero_slider" && (s.blocks[0]?.settings as { heading?: string } | undefined)?.heading);
+
 export default async function StorefrontHomePage({
   params,
   searchParams,
@@ -30,6 +37,17 @@ export default async function StorefrontHomePage({
   const sp = await searchParams;
   const store = await getStoreByParam(subdomain);
   if (!store) notFound();
+
+  if (isSectioned(store)) {
+    const { sections, ...theme } = await loadThemePage(store, subdomain, "home");
+    return (
+      <div data-full-width>
+        {/* A home page needs one main heading, also when the first section has none. */}
+        {!hasMainHeading(sections) && <h1 className="sr-only">{store.name}</h1>}
+        <Sections sections={sections} {...theme} />
+      </div>
+    );
+  }
 
   const [categories, customFieldDefs, sections, collections, promises] = await Promise.all([
     prisma.category.findMany({ where: { storeId: store.id, isVisible: true, OR: [{ parentId: null }, { parent: { isVisible: true } }] }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),

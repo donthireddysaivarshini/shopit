@@ -1,11 +1,12 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { themeSchema } from "@/lib/theme";
+import { syncLegacyLook, themeTag } from "@/lib/themes/store-themes";
 import { slugify } from "@/lib/store-resolution";
 import { isSafeHttpUrl } from "@/lib/validation";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -23,9 +24,11 @@ export async function saveCustomiserDraftAction(
 ): Promise<ContentActionState> {
   void _prevState;
   let actorId: string;
+  let templateKey: string;
   try {
     const ctx = await requireStorePermission(storeId, "THEME_WRITE");
     actorId = ctx.user.id;
+    templateKey = ctx.store.template.key;
   } catch (err) {
     if (err instanceof ForbiddenError) return { error: err.message, success: null };
     throw err;
@@ -57,7 +60,8 @@ export async function saveCustomiserDraftAction(
   const publishNow = formData.get("publishNow") === "true";
 
   if (draftTemplateId) {
-    const tpl = await prisma.template.findUnique({ where: { id: draftTemplateId }, select: { id: true } });
+    const tpl = await prisma.template.findUnique({ where: { id: draftTemplateId }, select: { id: true, key: true } });
+    if (tpl) templateKey = tpl.key;
     if (!tpl) return { error: "Selected template does not exist.", success: null };
   }
 
@@ -75,6 +79,9 @@ export async function saveCustomiserDraftAction(
       maintenanceMessage,
     },
   });
+
+  const look = { theme: parsed.data, announcementEnabled, announcementText, announcementLink };
+  if (await syncLegacyLook({ storeId, templateKey, userId: actorId }, look, publishNow)) updateTag(themeTag(storeId));
 
   await logActivity({
     storeId,

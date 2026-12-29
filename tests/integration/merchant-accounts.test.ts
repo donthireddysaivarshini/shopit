@@ -8,7 +8,7 @@ import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-sto
 const session = vi.hoisted(() => ({ id: "", email: "", name: "M", sessionVersion: 1 }));
 const signIn = vi.hoisted(() => vi.fn());
 vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn() }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);

@@ -32,6 +32,8 @@ export function buildSecurityHeadersForHost(
     "style-src 'self' 'unsafe-inline' https:",
     "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:",
     "connect-src 'self' https:",
+    // Videos in a section of the store design; the address is built from a video id only.
+    "frame-src 'self' https://www.youtube-nocookie.com",
     `frame-ancestors ${frameAncestors}`,
   ].join("; ");
 

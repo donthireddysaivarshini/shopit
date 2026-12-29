@@ -7,9 +7,6 @@ import { ClassicProductDetail } from "@/components/storefront/templates/classic/
 import { BoldLayout } from "@/components/storefront/templates/bold/Layout";
 import { BoldHome } from "@/components/storefront/templates/bold/Home";
 import { BoldProductDetail } from "@/components/storefront/templates/bold/ProductDetail";
-import { FashionLayout } from "@/components/storefront/templates/fashion/Layout";
-import { FashionHome } from "@/components/storefront/templates/fashion/Home";
-import { FashionProductDetail } from "@/components/storefront/templates/fashion/ProductDetail";
 import { FoodLayout } from "@/components/storefront/templates/food/Layout";
 import { FoodHome } from "@/components/storefront/templates/food/Home";
 import { FoodProductDetail } from "@/components/storefront/templates/food/ProductDetail";
@@ -24,11 +21,11 @@ export type TemplateComponentSet = {
   ProductDetail: (props: TemplateProductDetailProps) => React.ReactElement;
 };
 
+/** The templates with fixed components. Templates made of sections are in src/templates (ADR-008). */
 export const TEMPLATE_REGISTRY: Record<string, TemplateComponentSet> = {
   minimal: { Layout: MinimalLayout, Home: MinimalHome, ProductDetail: MinimalProductDetail },
   classic: { Layout: ClassicLayout, Home: ClassicHome, ProductDetail: ClassicProductDetail },
   bold: { Layout: BoldLayout, Home: BoldHome, ProductDetail: BoldProductDetail },
-  fashion: { Layout: FashionLayout, Home: FashionHome, ProductDetail: FashionProductDetail },
   food: { Layout: FoodLayout, Home: FoodHome, ProductDetail: FoodProductDetail },
   electronics: { Layout: ElectronicsLayout, Home: ElectronicsHome, ProductDetail: ElectronicsProductDetail },
 };

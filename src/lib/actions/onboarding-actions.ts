@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { prisma } from "@/lib/db";
 import { refreshStoreCollections } from "@/lib/catalog/collections";
 import { recordOpeningStockTx } from "@/lib/inventory";
@@ -10,6 +10,7 @@ import { logActivity } from "@/lib/audit";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
 import { validateGstin, normalizeIndianPhone } from "@/lib/gstin";
 import { themeSchema } from "@/lib/theme";
+import { syncLegacyLook, themeTag } from "@/lib/themes/store-themes";
 import { slugify } from "@/lib/store-resolution";
 import { getSampleProductsForCategory, computeStoreReadiness } from "@/lib/onboarding";
 import { generateDefaultPolicies } from "@/lib/policy-templates";
@@ -128,9 +129,11 @@ export async function saveOnboardingBrandAction(
 ): Promise<OnboardingActionState> {
   void _prevState;
   let actorId: string;
+  let store: { template: { key: string }; announcementEnabled: boolean; announcementText: string | null; announcementLink: string | null };
   try {
     const ctx = await requireStorePermission(storeId, "THEME_WRITE");
     actorId = ctx.user.id;
+    store = ctx.store;
   } catch (err) {
     if (err instanceof ForbiddenError) return { error: err.message, success: null };
     throw err;
@@ -152,7 +155,7 @@ export async function saveOnboardingBrandAction(
   const productCardStyle = CARD_STYLES.includes(rawCardStyle) ? rawCardStyle : "MINIMAL";
   const rawTemplateId = String(formData.get("templateId") ?? "").trim();
   const validTemplate = rawTemplateId
-    ? await prisma.template.findUnique({ where: { id: rawTemplateId }, select: { id: true } })
+    ? await prisma.template.findUnique({ where: { id: rawTemplateId }, select: { id: true, key: true } })
     : null;
 
   const existingProfile = await prisma.storeProfile.findUnique({
@@ -175,6 +178,11 @@ export async function saveOnboardingBrandAction(
       update: { onboardingStep: Math.max(existingProfile?.onboardingStep ?? 1, 3) },
     });
   });
+
+  // The wizard has no draft: what it saves is live at once, as before.
+  const actor = { storeId, templateKey: validTemplate?.key ?? store.template.key, userId: actorId };
+  const { announcementEnabled, announcementText, announcementLink } = store;
+  if (await syncLegacyLook(actor, { theme: parsed.data, announcementEnabled, announcementText, announcementLink }, true)) updateTag(themeTag(storeId));
 
   await logActivity({
     storeId,

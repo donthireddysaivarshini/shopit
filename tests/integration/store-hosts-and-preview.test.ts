@@ -4,7 +4,7 @@ import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-sto
 
 /** C0 N-3, N-6, N-7: store address rows, preview access and real HTTP status codes. */
 const session = vi.hoisted(() => ({ id: "", email: "o@test.local", name: "O", sessionVersion: 1 }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn() }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);

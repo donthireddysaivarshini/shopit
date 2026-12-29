@@ -3,11 +3,11 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
+import { ensureStoreThemeTx } from "@/lib/themes/store-themes";
 import { createSystemCollectionsTx } from "@/lib/catalog/collections";
 import { ForbiddenError, requireUser, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { slugify, isReservedSubdomain } from "@/lib/store-resolution";
-import { themeSchema } from "@/lib/theme";
 import { extractAndValidateCustomFields } from "@/lib/custom-fields";
 import { getStoreRootDomain } from "@/lib/hosts";
 import { subdomainDomainRow } from "@/lib/domains";
@@ -59,6 +59,7 @@ export async function createStoreAction(_prevState: FormState, formData: FormDat
     });
     await tx.domain.create({ data: subdomainDomainRow(created) });
     await createSystemCollectionsTx(tx, created.id);
+    await ensureStoreThemeTx(tx, created.id, template.key);
     await tx.storeMember.create({
       data: { storeId: created.id, userId: user.id, role: "OWNER", isActive: true },
     });
@@ -95,42 +96,6 @@ export async function createStoreAction(_prevState: FormState, formData: FormDat
   });
 
   redirect(`/dashboard/stores/${store.id}`);
-}
-
-export async function updateThemeAction(storeId: string, _prevState: FormState, formData: FormData): Promise<FormState> {
-  let actorId: string;
-  try {
-    const ctx = await requireStorePermission(storeId, "THEME_WRITE");
-    actorId = ctx.user.id;
-  } catch (err) {
-    if (err instanceof ForbiddenError) return { error: err.message };
-    throw err;
-  }
-
-  const parsed = themeSchema.safeParse({
-    primaryColor: formData.get("primaryColor"),
-    secondaryColor: formData.get("secondaryColor"),
-    logoUrl: formData.get("logoUrl") ?? "",
-    heroHeadline: formData.get("heroHeadline"),
-    heroSubtext: formData.get("heroSubtext"),
-  });
-
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Invalid theme values." };
-  }
-
-  await prisma.store.update({ where: { id: storeId }, data: { theme: parsed.data } });
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "THEME_UPDATED",
-    entityType: "Store",
-    entityId: storeId,
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}`);
-  revalidatePath(`/dashboard/stores/${storeId}/customize`);
-  return { error: null };
 }
 
 export async function updateStoreNameAction(storeId: string, _prevState: FormState, formData: FormData): Promise<FormState> {

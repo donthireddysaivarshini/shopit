@@ -9,7 +9,7 @@ vi.mock("@/lib/dal", () => ({
   requireStorePermission: async () => ({ user: { id: mockActorUserId }, role: "OWNER" }),
 }));
 vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn() }));
 
 import {
   createOrderShipmentAction,

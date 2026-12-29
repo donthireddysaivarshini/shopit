@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildStorePromises } from "@/lib/store-promises";
-import { SECTION_REGISTRY } from "@/templates/core/registry";
-import { FASHION_DEFAULT_THEME_DOCUMENT } from "@/templates/fashion/preset";
+import { defaultSettings } from "@/templates/core/document";
+import { fashionManifest } from "@/templates/fashion/manifest";
 
 describe("Storefront promises follow the settings (C0 N-4, AC-TPL-03)", () => {
   it("promises nothing when nothing is set up", () => {
@@ -22,7 +22,13 @@ describe("Storefront promises follow the settings (C0 N-4, AC-TPL-03)", () => {
   });
 
   it("the built-in fashion content makes no claim about shipping, exchange, payment or quality", () => {
-    const text = JSON.stringify([FASHION_DEFAULT_THEME_DOCUMENT, Object.values(SECTION_REGISTRY).map((d) => d.defaultSettings)]);
+    // Words only: names of settings such as "showFreeShippingBar" never reach a shopper.
+    const words = (value: unknown): string[] =>
+      typeof value === "string" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(words) : [];
+    const text = words([fashionManifest.preset(), Object.values(fashionManifest.sections).map((d) => defaultSettings(d.settings))])
+      // The title above the store's own policy text is not a claim.
+      .filter((word) => word !== "Shipping & returns" && !word.startsWith("shipping_returns"))
+      .join("\n");
     expect(text).not.toMatch(/shipping|exchange|dispatch|cash on delivery|upi|small batches|breathable|authentic/i);
   });
 

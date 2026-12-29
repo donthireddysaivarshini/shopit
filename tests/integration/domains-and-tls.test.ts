@@ -12,7 +12,7 @@ const mockedSessionUser = vi.hoisted(() => ({
   sessionVersion: 1,
 }));
 
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn() }));
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(async () => (mockedSessionUser.id ? { user: mockedSessionUser } : null)),
 }));

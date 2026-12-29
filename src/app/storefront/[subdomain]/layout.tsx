@@ -7,6 +7,8 @@ import { storeMetadata } from "@/lib/storefront-seo";
 import type { Metadata } from "next";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { parseStoreTheme, themeCssVars } from "@/lib/theme";
+import { FashionShell } from "@/components/storefront/fashion-shell";
+import { isSectioned } from "@/lib/themes/page";
 import { isPreviewParam } from "@/lib/preview";
 
 export async function generateMetadata({ params }: { params: Promise<{ subdomain: string }> }): Promise<Metadata> {
@@ -27,6 +29,23 @@ export default async function StorefrontLayout({
   // visitors of stores that are not open, so this is a second lock, not the message.
   const isPreview = isPreviewParam(subdomain);
   if (!store || (!isPreview && store.status !== "ACTIVE")) notFound();
+
+  const notice = isPreview && (
+        <div role="status" className="bg-black px-4 py-2 text-center text-xs font-semibold text-white">
+          Preview with your unpublished changes. Only your team can see this page, and orders are turned off.
+          {store.status !== "ACTIVE" && " Your store is not live yet."}
+          {store.maintenanceMode && " Maintenance mode is on: shoppers see a notice."}
+        </div>
+      );
+
+  // Templates made of sections bring their own header, menus and footer.
+  if (isSectioned(store)) {
+    return (
+      <FashionShell store={store} param={subdomain} notice={notice}>
+        {children}
+      </FashionShell>
+    );
+  }
 
   const theme = parseStoreTheme(store.theme);
   const { Layout } = getTemplateComponents(store.template.key);
@@ -68,13 +87,7 @@ export default async function StorefrontLayout({
         </div>
       )}
 
-      {isPreview && (
-        <div role="status" className="bg-black px-4 py-2 text-center text-xs font-semibold text-white">
-          Preview with your unpublished changes. Only your team can see this page, and orders are turned off.
-          {store.status !== "ACTIVE" && " Your store is not live yet."}
-          {store.maintenanceMode && " Maintenance mode is on: shoppers see a notice."}
-        </div>
-      )}
+      {notice}
 
       {headerLinks.length > 0 && (
         <nav

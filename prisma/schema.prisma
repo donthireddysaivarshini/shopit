@@ -76,14 +76,17 @@ model VerificationToken {
 // ---------- Templates ----------
 
 model Template {
-  id              String   @id @default(cuid())
-  key             String   @unique // "minimal" | "classic" | "bold"
+  id              String       @id @default(cuid())
+  key             String       @unique // "minimal" | "classic" | "bold"
   name            String
   description     String
   previewImageUrl String
   defaultTheme    Json
+  kind            TemplateKind @default(LEGACY)
+  isEnabled       Boolean      @default(true)
+  schemaVersion   Int          @default(1)
   stores          Store[]
-  createdAt       DateTime @default(now())
+  createdAt       DateTime     @default(now())
 }
 
 // ---------- Stores (merchant tenants) ----------
@@ -167,6 +170,9 @@ model Store {
   members                      StoreMember[]
   menus                        Menu[]
   themeVersions                ThemeVersion[]
+  storeThemes                  StoreTheme[]
+  /// Part of the signature of shared preview links; a new value ends all of them.
+  previewSecret                String?
   mediaAssets                  MediaAsset[]
   productMedia                 ProductMedia[]
   stockMovements               StockMovement[]
@@ -692,18 +698,49 @@ model Page {
   @@unique([storeId, slug])
 }
 
-/// Snapshot of a published theme document (roadmap Phase 4).
-model ThemeVersion {
-  id                String   @id @default(cuid())
-  storeId           String
-  store             Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  version           Int
-  themeJson         Json
-  publishedByUserId String?
-  createdAt         DateTime @default(now())
+enum TemplateKind {
+  SECTIONED
+  LEGACY
+}
 
-  @@unique([storeId, version])
-  @@index([storeId, createdAt(sort: Desc)])
+enum ThemeRole {
+  DRAFT
+  PUBLISHED
+}
+
+/// One store's design of one template (ADR-012): a draft and a published document.
+model StoreTheme {
+  id              String    @id @default(cuid())
+  storeId         String
+  store           Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  templateKey     String
+  role            ThemeRole
+  schemaVersion   Int
+  document        Json
+  /// Goes up with every save; a save with an older number is refused.
+  revision        Int       @default(1)
+  updatedByUserId String?
+  publishedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([storeId, templateKey, role])
+}
+
+/// Earlier designs, never changed.
+model ThemeVersion {
+  id              String   @id @default(cuid())
+  storeId         String
+  store           Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  templateKey     String
+  schemaVersion   Int
+  document        Json
+  label           String?
+  source          String // "PUBLISH" | "MANUAL" | "PRE_RESTORE"
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+
+  @@index([storeId, templateKey, createdAt(sort: Desc)])
 }
 
 /// One uploaded file (roadmap Phase 3).

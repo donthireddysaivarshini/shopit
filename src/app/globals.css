@@ -118,3 +118,45 @@ body {
 .text-gradient-brand {
   color: #000000;
 }
+
+/* Fashion template: sections fade in while scrolling. Only with CSS, only where the browser supports
+   it, and never for people who asked their device for less movement. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    [data-animations="on"] .fashion-reveal > * {
+      animation: fade-up linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 35%;
+    }
+  }
+}
+[data-template="fashion"] :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.fashion-snap {
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+}
+.fashion-snap::-webkit-scrollbar {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    @keyframes fashion-drift {
+      from { transform: scale(1.12) translateY(-4%); }
+      to { transform: scale(1.12) translateY(4%); }
+    }
+    .fashion-parallax {
+      animation: fashion-drift linear both;
+      animation-timeline: view();
+    }
+  }
+}
+/* Pages that are not made of full-width bands (bag, checkout, account) get margins. */
+[data-template="fashion"] > main:not(:has([data-full-width])) {
+  width: 100%;
+  max-width: 80rem;
+  margin-inline: auto;
+  padding: 2rem 1rem 4rem;
+}

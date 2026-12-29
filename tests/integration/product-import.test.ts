@@ -8,7 +8,7 @@ const session = vi.hoisted(() => ({ id: "", email: "", name: "Owner", sessionVer
 const later = vi.hoisted(() => [] as (() => Promise<unknown>)[]);
 const download = vi.hoisted(() => vi.fn());
 
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), updateTag: vi.fn() }));
 vi.mock("next/server", async (original) => ({ ...(await original<object>()), after: (work: () => Promise<unknown>) => later.push(work) }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {

@@ -6,7 +6,7 @@ import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-sto
 /** Phase 3: AC-CAT-02, AC-CAT-03, AC-CAT-04. */
 const session = vi.hoisted(() => ({ id: "", email: "", name: "Owner", sessionVersion: 1 }));
 
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), updateTag: vi.fn() }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);

@@ -10,7 +10,7 @@ import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-sto
  */
 const session = vi.hoisted(() => ({ id: "", email: "", name: "Owner", sessionVersion: 1 }));
 
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), updateTag: vi.fn() }));
 vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {

@@ -105,7 +105,7 @@ export type MediaUse = { label: string; href: string };
 /** Every place that shows the picture, in words the merchant understands. */
 export async function findMediaUsage(storeId: string, asset: Pick<MediaAsset, "id" | "url" | "storageKey">): Promise<MediaUse[]> {
   const base = `/dashboard/stores/${storeId}`;
-  const [products, categories, collections, charts, store, sections, themes, pages] = await Promise.all([
+  const [products, categories, collections, charts, store, sections, [themes, versions], pages] = await Promise.all([
     prisma.product.findMany({
       where: { storeId, deletedAt: null, media: { some: { mediaId: asset.id } } },
       select: { id: true, name: true },
@@ -115,7 +115,10 @@ export async function findMediaUsage(storeId: string, asset: Pick<MediaAsset, "i
     prisma.sizeChart.findMany({ where: { storeId, imageMediaId: asset.id }, select: { name: true } }),
     prisma.store.findUnique({ where: { id: storeId }, select: { theme: true, draftTheme: true, customFields: true } }),
     prisma.themeSection.findMany({ where: { storeId }, select: { config: true } }),
-    prisma.themeVersion.findMany({ where: { storeId }, select: { themeJson: true } }),
+    Promise.all([
+      prisma.storeTheme.findMany({ where: { storeId }, select: { document: true } }),
+      prisma.themeVersion.findMany({ where: { storeId }, select: { document: true } }),
+    ]),
     prisma.page.findMany({ where: { storeId }, select: { title: true, contentMd: true } }),
   ]);
   const mentions = (value: unknown) => {
@@ -127,8 +130,8 @@ export async function findMediaUsage(storeId: string, asset: Pick<MediaAsset, "i
     ...categories.map((c) => ({ label: `Category "${c.name}"`, href: `${base}/categories` })),
     ...collections.map((c) => ({ label: `Collection "${c.name}"`, href: `${base}/collections` })),
     ...charts.map((c) => ({ label: `Size chart "${c.name}"`, href: `${base}/collections` })),
-    ...(mentions([store, sections]) ? [{ label: "Store design", href: `${base}/customize` }] : []),
-    ...(themes.some(mentions) ? [{ label: "A saved version of the store design", href: `${base}/customize` }] : []),
+    ...(mentions([store, sections, themes]) ? [{ label: "Store design", href: `${base}/customize` }] : []),
+    ...(versions.some(mentions) ? [{ label: "A saved version of the store design", href: `${base}/customize` }] : []),
     ...pages.filter(mentions).map((p) => ({ label: `Page "${p.title}"`, href: `${base}/pages` })),
   ];
 }

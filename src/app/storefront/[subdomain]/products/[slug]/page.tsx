@@ -4,6 +4,8 @@ import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { pageMetadata, plainExcerpt } from "@/lib/storefront-seo";
 import { storefrontPath } from "@/lib/storefront-url";
+import { FashionProductDetail } from "@/components/storefront/templates/fashion/ProductDetail";
+import { isSectioned } from "@/lib/themes/page";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { getRelatedProducts } from "@/lib/related-products";
 import { getWishlist } from "@/lib/wishlist";
@@ -71,7 +73,7 @@ export default async function StorefrontProductPage({
     getWishlist(store.id),
   ]);
 
-  const { ProductDetail } = getTemplateComponents(store.template.key);
+  const ProductDetail = isSectioned(store) ? FashionProductDetail : getTemplateComponents(store.template.key).ProductDetail;
   const chartHeaders = Array.isArray(product.sizeChart?.headers) ? (product.sizeChart.headers as string[]) : [];
   const chartImage = product.sizeChart?.imageMediaId
     ? await prisma.mediaAsset.findFirst({ where: { id: product.sizeChart.imageMediaId, storeId: store.id }, select: { url: true, alt: true } })

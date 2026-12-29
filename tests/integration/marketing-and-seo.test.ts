@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 vi.mock("@/lib/dal", () => ({
   requireStorePermission: async () => ({ user: { id: "u1" }, role: "OWNER" }),
 }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn() }));
 
 import { subscribeNewsletterAction } from "@/lib/actions/marketing-actions";
 import { GET as sitemapGet } from "@/app/api/storefront/[subdomain]/sitemap.xml/route";
