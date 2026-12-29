@@ -22,6 +22,7 @@ const documentFor = cache((storeId: string, templateKey: string, role: "DRAFT" |
 
 export const isSectioned = (store: Pick<Store, "template">) => getManifest(store.template.key) !== null;
 
+/** Metadata and page ask for the same sections in one request; the work is done once. */
 async function load<P extends PageTemplateKey | "header" | "footer">(store: Store, param: string, places: readonly P[]) {
   const preview = isPreviewParam(param);
   const document = await documentFor(store.id, store.template.key, preview ? "DRAFT" : "PUBLISHED");
@@ -30,10 +31,10 @@ async function load<P extends PageTemplateKey | "header" | "footer">(store: Stor
 }
 
 /** The sections of one page. */
-export async function loadThemePage(store: Store, param: string, page: PageTemplateKey) {
+export const loadThemePage = cache(async (store: Store, param: string, page: PageTemplateKey) => {
   const [{ preview, sections, globals }, promises] = await Promise.all([load(store, param, [page] as const), getStorePromises(store)]);
   return { preview, sections: sections[page], globals, promises };
-}
+});
 
 function addressText(raw: unknown): string | null {
   if (!raw || typeof raw !== "object") return null;
