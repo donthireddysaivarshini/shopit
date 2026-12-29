@@ -36,6 +36,7 @@ test("a fashion store changes its design through draft and publish", async ({ pa
   const document = JSON.parse(await box.inputValue({ timeout: 25_000 }));
   document.templates.home.sections["quote-1"].settings.quote = "Dyed by hand in Bagru";
   document.settings.colors.primary = "#1f3d7a";
+  await page.waitForLoadState("networkidle"); // typing before the page is ready would be mixed with its first text
   await box.fill(JSON.stringify(document));
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("status")).toContainText("Saved as revision", { timeout: 20_000 });

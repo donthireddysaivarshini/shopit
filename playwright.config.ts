@@ -24,6 +24,8 @@ export default defineConfig({
   use: {
     baseURL,
     trace: "on-first-retry",
+    // A blocked click fails with its reason, instead of using up the time of the whole test.
+    actionTimeout: 30_000,
   },
   webServer: {
     command: "npm run dev",
