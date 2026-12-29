@@ -87,11 +87,11 @@ test("filters, sorting and more products work and the address keeps them", async
   await expect(page.getByText("4 products", { exact: true })).toBeVisible({ timeout: 20_000 });
   await page.getByLabel("Sort by").selectOption("price-asc");
   await expect(page).toHaveURL(/color=maroon&sort=price-asc/);
-  const prices = () => page.locator("#product-list li").allInnerTexts();
+  const prices = () => page.locator("#product-list li").allTextContents();
   await expect(page.locator("#product-list li").first()).toContainText("Block Print Kurta", { timeout: 20_000 });
   const before = await prices();
   await page.reload();
-  expect(await prices()).toEqual(before);
+  await expect.poll(prices, { timeout: 20_000 }).toEqual(before);
   await page.getByRole("link", { name: "Remove filter Maroon" }).click();
   await expect(page.getByText("6 products", { exact: true })).toBeVisible({ timeout: 20_000 });
   await page.goto(storeUrl(one.subdomain, "/products?min=90000"));
