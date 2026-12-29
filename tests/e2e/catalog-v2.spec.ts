@@ -76,4 +76,3 @@ test("Merchant creates 2-axis matrix product, collections, exports/imports CSV &
   await page.getByRole("main").getByRole("button", { name: "Add to bag" }).first().click();
   await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible({ timeout: 20_000 });
 });
-});
