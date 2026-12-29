@@ -205,7 +205,7 @@ export function readProductForm(formData: FormData): { input: ProductInput; erro
     const gstRatePercent = Number(formData.get("gstRatePercent") ?? 18);
     if (![0, 5, 12, 18, 28].includes(gstRatePercent)) throw new InputError("Choose one of the listed GST rates.");
 
-    const tags = [...new Map(String(formData.get("tags") ?? "").split(",").map((t) => t.trim()).filter(Boolean).map((t) => [t.toLowerCase(), t])).values()];
+    const tags = [...new Set(String(formData.get("tags") ?? "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean))];
     if (tags.length > 20 || tags.some((t) => t.length > 40)) throw new InputError("Use at most 20 tags of up to 40 characters.");
 
     const slug = slugify(String(formData.get("slug") ?? "").trim() || name);

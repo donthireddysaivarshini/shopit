@@ -26,11 +26,9 @@ import {
   deleteProductAction,
   updateProductAction,
 } from "@/lib/actions/product-actions";
-import {
-  createCollectionAction,
-  createSizeChartAction,
-  importProductsCsvAction,
-} from "@/lib/actions/catalog-actions";
+import { importProductsCsvAction } from "@/lib/actions/catalog-actions";
+import { createCollectionAction } from "@/lib/actions/collection-actions";
+import { createSizeChartAction } from "@/lib/actions/size-chart-actions";
 
 describe("Phase 6 Catalog v2: Matrix Variants, SlugRedirects, Collections, CSV & Soft-Delete (Integration)", () => {
   const suffix = `p6-${Date.now()}`;
@@ -95,15 +93,14 @@ describe("Phase 6 Catalog v2: Matrix Variants, SlugRedirects, Collections, CSV &
     const colFd = new FormData();
     colFd.set("name", "Summer Drops");
     colFd.set("type", "MANUAL");
-    const colRes = await createCollectionAction(storeId, { error: null, success: null }, colFd);
-    expect(colRes.error).toBeNull();
+    await expect(createCollectionAction(storeId, { error: null }, colFd)).rejects.toThrow(/NEXT_REDIRECT:.*\/collections\//);
     const col = await prisma.collection.findFirstOrThrow({ where: { storeId } });
 
     const chartFd = new FormData();
     chartFd.set("name", "Apparel Sizes");
     chartFd.set("headers", "Size, Chest (in), Length (in)");
     chartFd.set("rows", "S, 36, 26\nM, 38, 27");
-    const chartRes = await createSizeChartAction(storeId, { error: null, success: null }, chartFd);
+    const chartRes = await createSizeChartAction(storeId, { error: null }, chartFd);
     expect(chartRes.error).toBeNull();
     const chart = await prisma.sizeChart.findFirstOrThrow({ where: { storeId } });
 

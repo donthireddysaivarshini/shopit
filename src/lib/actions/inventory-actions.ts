@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { logActivity } from "@/lib/audit";
+import { refreshStoreCollections } from "@/lib/catalog/collections";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
 import { moveStockTx, OutOfStockError } from "@/lib/inventory";
@@ -52,6 +53,7 @@ export async function adjustStockAction(storeId: string, _prev: AdjustStockState
     throw err;
   }
 
+  await refreshStoreCollections(storeId);
   await logActivity({
     storeId,
     actorUserId,

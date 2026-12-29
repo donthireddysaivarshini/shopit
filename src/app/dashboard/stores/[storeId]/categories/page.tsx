@@ -1,9 +1,9 @@
-import { checkPagePermission } from "@/lib/dal";
-import { hasStorePermission } from "@/lib/rbac";
 import { AccessDenied } from "@/components/dashboard/access-denied";
+import { CategoriesManager } from "@/components/dashboard/categories-manager";
+import { getPhotoLibrary } from "@/lib/catalog/form-data";
+import { checkPagePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
-import { CategoryForm } from "@/components/dashboard/category-form";
-import { DeleteCategoryButton } from "@/components/dashboard/delete-category-button";
+import { hasStorePermission } from "@/lib/rbac";
 
 export default async function CategoriesPage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
@@ -11,41 +11,28 @@ export default async function CategoriesPage({ params }: { params: Promise<{ sto
   if (!ctx.allowed) {
     return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="view categories" />;
   }
-  const canWrite = hasStorePermission(ctx.role, "CATALOG_WRITE");
 
   const categories = await prisma.category.findMany({
     where: { storeId },
-    orderBy: { createdAt: "asc" },
-    include: { _count: { select: { products: true } } },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    include: { _count: { select: { products: { where: { deletedAt: null } } } } },
   });
+  const library = await getPhotoLibrary(storeId, categories.map((c) => c.imageMediaId));
 
   return (
-    <div className="max-w-xl space-y-8">
+    <div className="max-w-3xl space-y-6">
       <div>
-        <h1 className="text-3xl font-extrabold text-neutral-900">Categories</h1>
-        <p className="mt-1 text-sm text-neutral-500">
-          Organize products so shoppers can browse and filter by category on your storefront.
-        </p>
+        <h1 className="text-2xl font-extrabold text-neutral-900">Categories</h1>
+        <p className="mt-1 text-sm text-neutral-500">Group products so shoppers find them. A category can have categories below it.</p>
       </div>
-
-      {categories.length > 0 && (
-        <ul className="space-y-2">
-          {categories.map((category) => (
-            <li
-              key={category.id}
-              className="flex items-center justify-between rounded-xl border border-neutral-200 bg-white px-4 py-3 text-sm"
-            >
-              <span>
-                <span className="font-semibold text-neutral-900">{category.name}</span>{" "}
-                <span className="text-neutral-400">({category._count.products} products)</span>
-              </span>
-              {canWrite && <DeleteCategoryButton storeId={storeId} categoryId={category.id} />}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {canWrite && <CategoryForm storeId={storeId} />}
+      <CategoriesManager
+        storeId={storeId}
+        canWrite={hasStorePermission(ctx.role, "CATALOG_WRITE")}
+        library={library}
+        categories={categories.map(({ id, name, slug, parentId, description, imageMediaId, isVisible, seoTitle, seoDescription, _count }) => ({
+          id, name, slug, parentId, description, imageMediaId, isVisible, seoTitle, seoDescription, products: _count.products,
+        }))}
+      />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
 import { extractAndValidateCustomFields } from "@/lib/custom-fields";
+import { refreshStoreCollections } from "@/lib/catalog/collections";
 import { readProductForm } from "@/lib/catalog/product-input";
 import { createProduct, deleteProduct, ProductSaveError, updateProduct } from "@/lib/catalog/product-service";
 
@@ -31,6 +32,7 @@ export async function createProductAction(storeId: string, _prevState: FormState
     await assertEntitlement(storeId, "create_product");
     const { input, customFields } = await readForm(storeId, formData);
     const created = await createProduct(storeId, user.id, input, customFields);
+    await refreshStoreCollections(storeId);
     await logActivity({
       storeId,
       actorUserId: user.id,
@@ -59,6 +61,7 @@ export async function updateProductAction(
     const { input, customFields } = await readForm(storeId, formData);
     const keepSlug = !String(formData.get("slug") ?? "").trim();
     const saved = await updateProduct(storeId, productId, user.id, input, customFields, keepSlug);
+    await refreshStoreCollections(storeId);
     await logActivity({
       storeId,
       actorUserId: user.id,
@@ -78,6 +81,7 @@ export async function updateProductAction(
 export async function deleteProductAction(storeId: string, productId: string): Promise<void> {
   const { user } = await requireStorePermission(storeId, "CATALOG_WRITE");
   if (await deleteProduct(storeId, productId)) {
+    await refreshStoreCollections(storeId);
     await logActivity({
       storeId,
       actorUserId: user.id,

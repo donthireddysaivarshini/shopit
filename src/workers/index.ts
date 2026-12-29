@@ -4,6 +4,7 @@ import { createRedisWorkerConnection } from "../lib/redis";
 import { exitOnEnvProblems } from "../lib/env-check";
 import { deliverNotification, sweepNotifications } from "../lib/notifications/outbox";
 import { releaseExpiredStockReservations } from "../lib/inventory";
+import { refreshAllCollections } from "../lib/catalog/collections";
 import { getQueue, SHOPIT_QUEUES, type NotificationJobData, type SystemPingJobData } from "../lib/queues";
 
 export const WORKER_HEARTBEAT_KEY = "shopit:worker:heartbeat";
@@ -50,6 +51,7 @@ async function startWorker() {
     SHOPIT_QUEUES.MAINTENANCE,
     async (job: Job) => {
       if (job.name === "inventory.releaseExpired") return { released: await releaseExpiredStockReservations() };
+      if (job.name === "collection.refresh") return refreshAllCollections();
       return null;
     },
     { connection: createRedisWorkerConnection(), concurrency: 1 }
@@ -59,6 +61,11 @@ async function startWorker() {
     "inventory.releaseExpired",
     { every: 5 * 60_000 },
     { name: "inventory.releaseExpired", data: {} }
+  );
+  await getQueue(SHOPIT_QUEUES.MAINTENANCE)?.upsertJobScheduler(
+    "collection.refresh",
+    { every: 60 * 60_000 },
+    { name: "collection.refresh", data: {} }
   );
 
   const beat = async () => {

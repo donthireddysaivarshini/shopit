@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
+import { refreshStoreCollections } from "@/lib/catalog/collections";
 import { recordOpeningStockTx } from "@/lib/inventory";
 import { setProductPhotosFromUrlsTx } from "@/lib/media";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
@@ -224,6 +225,7 @@ export async function loadSampleProductsAction(storeId: string): Promise<Onboard
       inventory: item.inventory,
       isActive: true,
       status: "ACTIVE",
+      publishedAt: new Date(),
       isSample: true,
     })),
     skipDuplicates: true,
@@ -236,6 +238,7 @@ export async function loadSampleProductsAction(storeId: string): Promise<Onboard
     }
   });
 
+  await refreshStoreCollections(storeId);
   await prisma.storeProfile.upsert({
     where: { storeId },
     create: { storeId, sampleProductsLoaded: true, onboardingStep: 4 },

@@ -1,8 +1,12 @@
-import { checkPagePermission } from "@/lib/dal";
-import { hasStorePermission } from "@/lib/rbac";
-import { prisma } from "@/lib/db";
+import Link from "next/link";
 import { AccessDenied } from "@/components/dashboard/access-denied";
-import { CollectionsManager } from "@/components/dashboard/collections-manager";
+import { DeleteCollectionButton } from "@/components/dashboard/delete-collection-button";
+import { OptionPresets, SizeChartsManager } from "@/components/dashboard/size-charts-manager";
+import { Button } from "@/components/ui/button";
+import { getOptionPresets, getPhotoLibrary } from "@/lib/catalog/form-data";
+import { checkPagePermission } from "@/lib/dal";
+import { prisma } from "@/lib/db";
+import { hasStorePermission } from "@/lib/rbac";
 
 export default async function CollectionsPage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
@@ -10,42 +14,74 @@ export default async function CollectionsPage({ params }: { params: Promise<{ st
   if (!ctx.allowed) {
     return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="view collections" />;
   }
+  const canWrite = hasStorePermission(ctx.role, "CATALOG_WRITE");
 
-  const [collections, sizeCharts] = await Promise.all([
+  const live = { deletedAt: null };
+  const [collections, sizeCharts, presets, menuItems] = await Promise.all([
     prisma.collection.findMany({
       where: { storeId },
-      include: { _count: { select: { products: true } } },
-      orderBy: { createdAt: "desc" },
+      include: { _count: { select: { products: { where: { product: live } } } } },
+      orderBy: [{ isSystem: "desc" }, { createdAt: "desc" }],
     }),
-    prisma.sizeChart.findMany({ where: { storeId }, orderBy: { createdAt: "desc" } }),
+    prisma.sizeChart.findMany({ where: { storeId }, include: { _count: { select: { products: { where: live } } } }, orderBy: { createdAt: "desc" } }),
+    getOptionPresets(storeId),
+    prisma.menuItem.findMany({ where: { storeId }, select: { label: true, url: true } }),
   ]);
+  const library = await getPhotoLibrary(storeId, sizeCharts.map((c) => c.imageMediaId));
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <div>
-        <h1 className="text-3xl font-extrabold text-neutral-900">Collections &amp; Size Guides</h1>
-        <p className="mt-1 text-sm text-neutral-500">
-          Curate manual collections, rule-based smart collections, and reusable product size charts.
-        </p>
-      </div>
-
-      <CollectionsManager
+    <div className="max-w-3xl space-y-10">
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-extrabold text-neutral-900">Collections</h1>
+          {canWrite && (
+            <Link href={`/dashboard/stores/${storeId}/collections/new`}>
+              <Button>+ New collection</Button>
+            </Link>
+          )}
+        </div>
+        <p className="text-sm text-neutral-500">Groups of products for your home page and menus. You choose the products, or rules add them for you.</p>
+        <ul className="space-y-2">
+          {collections.map((c) => (
+            <li key={c.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-sm">
+              <span className="flex-1">
+                <span className="font-semibold text-neutral-900">{c.name}</span>{" "}
+                <span className="text-neutral-500">
+                  ({c.type === "SMART" ? "automatic" : "chosen by you"}, {c._count.products} products{c.isActive ? "" : ", hidden"})
+                </span>
+              </span>
+              {canWrite && (
+                <Link href={`/dashboard/stores/${storeId}/collections/${c.id}`} aria-label={`Edit ${c.name}`} className="text-xs underline">
+                  Edit
+                </Link>
+              )}
+              {canWrite && !c.isSystem && (
+                <DeleteCollectionButton
+                  storeId={storeId}
+                  collectionId={c.id}
+                  name={c.name}
+                  usedIn={menuItems.filter((m) => m.url.endsWith(`/collections/${c.slug}`)).map((m) => `menu "${m.label}"`)}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+      <SizeChartsManager
         storeId={storeId}
-        canWrite={hasStorePermission(ctx.role, "CATALOG_WRITE")}
-        collections={collections.map((c) => ({
+        canWrite={canWrite}
+        library={library}
+        charts={sizeCharts.map((c) => ({
           id: c.id,
           name: c.name,
-          slug: c.slug,
-          type: c.type,
-          manualCount: c._count.products,
-        }))}
-        sizeCharts={sizeCharts.map((ch) => ({
-          id: ch.id,
-          name: ch.name,
-          headers: Array.isArray(ch.headers) ? (ch.headers as string[]) : [],
-          rowsCount: Array.isArray(ch.rows) ? (ch.rows as unknown[]).length : 0,
+          headers: Array.isArray(c.headers) ? (c.headers as string[]) : [],
+          rows: Array.isArray(c.rows) ? (c.rows as string[][]) : [],
+          imageMediaId: c.imageMediaId,
+          notes: c.notes,
+          products: c._count.products,
         }))}
       />
+      {presets.length > 0 && <OptionPresets storeId={storeId} canWrite={canWrite} presets={presets} />}
     </div>
   );
 }

@@ -230,29 +230,3 @@ export function parseProductsCsv(csvText: string): {
 
   return { validRows, errors };
 }
-
-export type SmartCollectionRules = {
-  maxPriceInPaise?: number;
-  minPriceInPaise?: number;
-  categoryId?: string;
-  inStockOnly?: boolean;
-};
-
-export function buildSmartCollectionWhere(storeId: string, rules: SmartCollectionRules) {
-  return {
-    storeId,
-    deletedAt: null,
-    isActive: true,
-    status: "ACTIVE" as const,
-    ...(rules.categoryId ? { categoryId: rules.categoryId } : {}),
-    ...(rules.inStockOnly ? { inventory: { gt: 0 } } : {}),
-    ...(rules.minPriceInPaise !== undefined || rules.maxPriceInPaise !== undefined
-      ? {
-          priceInPaise: {
-            ...(rules.minPriceInPaise !== undefined ? { gte: rules.minPriceInPaise } : {}),
-            ...(rules.maxPriceInPaise !== undefined ? { lte: rules.maxPriceInPaise } : {}),
-          },
-        }
-      : {}),
-  };
-}

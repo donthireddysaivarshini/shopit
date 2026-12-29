@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import type { ProductInput, ProductOptionInput } from "@/lib/catalog/product-input";
+import { redirectSlugTx } from "@/lib/catalog/slugs";
 import { planVariantDiff } from "@/lib/catalog/variant-diff";
 import type { CustomFieldValues } from "@/lib/custom-fields";
 import { recordOpeningStockTx } from "@/lib/inventory";
@@ -226,15 +227,7 @@ export async function updateProduct(
           throw new ProductSaveError(`Slug "${slug}" is already used by another product.`);
         }
         await tx.product.update({ where: { id: productId, storeId }, data: { slug } });
-        const redirect = { storeId, entityType: "PRODUCT" };
-        // Older addresses jump straight to the new one; an address in use again needs no redirect.
-        await tx.slugRedirect.updateMany({ where: { ...redirect, newSlug: existing.slug }, data: { newSlug: slug } });
-        await tx.slugRedirect.deleteMany({ where: { ...redirect, oldSlug: slug } });
-        await tx.slugRedirect.upsert({
-          where: { storeId_entityType_oldSlug: { ...redirect, oldSlug: existing.slug } },
-          create: { ...redirect, oldSlug: existing.slug, newSlug: slug },
-          update: { newSlug: slug },
-        });
+        await redirectSlugTx(tx, storeId, "PRODUCT", existing.slug, slug);
       }
 
       await saveDetailsTx(tx, storeId, productId, input);

@@ -5,6 +5,7 @@ import { pageMetadata } from "@/lib/storefront-seo";
 import type { Metadata } from "next";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { buildProductWhere, sortOrderFor, filterByCustomFields } from "@/lib/product-discovery";
+import { SELLABLE_PRODUCT_WHERE } from "@/lib/catalog/sellable";
 import { computeRatingStats } from "@/lib/reviews";
 import { getStorePromises } from "@/lib/store-promises";
 
@@ -31,10 +32,10 @@ export default async function StorefrontHomePage({
   if (!store) notFound();
 
   const [categories, customFieldDefs, sections, collections, promises] = await Promise.all([
-    prisma.category.findMany({ where: { storeId: store.id }, orderBy: { name: "asc" } }),
+    prisma.category.findMany({ where: { storeId: store.id, isVisible: true, OR: [{ parentId: null }, { parent: { isVisible: true } }] }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
     prisma.customFieldDefinition.findMany({ where: { storeId: store.id, scope: "PRODUCT" }, orderBy: { sortOrder: "asc" } }),
     prisma.themeSection.findMany({ where: { storeId: store.id, isEnabled: true }, orderBy: { sortOrder: "asc" } }),
-    prisma.collection.findMany({ where: { storeId: store.id, isActive: true }, orderBy: { createdAt: "desc" } }),
+    prisma.collection.findMany({ where: { storeId: store.id, isActive: true, products: { some: { product: SELLABLE_PRODUCT_WHERE } } }, orderBy: { createdAt: "desc" } }),
     getStorePromises(store),
   ]);
 

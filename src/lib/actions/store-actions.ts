@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
+import { createSystemCollectionsTx } from "@/lib/catalog/collections";
 import { ForbiddenError, requireUser, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { slugify, isReservedSubdomain } from "@/lib/store-resolution";
@@ -57,6 +58,7 @@ export async function createStoreAction(_prevState: FormState, formData: FormDat
       },
     });
     await tx.domain.create({ data: subdomainDomainRow(created) });
+    await createSystemCollectionsTx(tx, created.id);
     await tx.storeMember.create({
       data: { storeId: created.id, userId: user.id, role: "OWNER", isActive: true },
     });

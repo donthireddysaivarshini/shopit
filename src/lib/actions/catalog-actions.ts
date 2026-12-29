@@ -6,129 +6,12 @@ import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
 import { slugify } from "@/lib/store-resolution";
+import { refreshStoreCollections } from "@/lib/catalog/collections";
 import { parseProductsCsv } from "@/lib/catalog";
 import { setProductPhotosFromUrlsTx } from "@/lib/media";
 import { moveStockTx, recordOpeningStockTx } from "@/lib/inventory";
 
 export type CatalogActionState = { error: string | null; success: string | null };
-
-export async function createCollectionAction(
-  storeId: string,
-  _prevState: CatalogActionState,
-  formData: FormData
-): Promise<CatalogActionState> {
-  void _prevState;
-  let actorId: string;
-  try {
-    const ctx = await requireStorePermission(storeId, "CATALOG_WRITE");
-    actorId = ctx.user.id;
-  } catch (err) {
-    if (err instanceof ForbiddenError) return { error: err.message, success: null };
-    throw err;
-  }
-
-  const name = String(formData.get("name") ?? "").trim();
-  const type = String(formData.get("type") ?? "MANUAL").toUpperCase() === "SMART" ? "SMART" : "MANUAL";
-  const description = String(formData.get("description") ?? "").trim() || null;
-  const maxPriceRupeesRaw = String(formData.get("maxPriceRupees") ?? "").trim();
-  const inStockOnly = formData.get("inStockOnly") === "on";
-
-  if (!name) return { error: "Collection name is required.", success: null };
-  const slug = slugify(name);
-  if (!slug) return { error: "Collection name must contain letters or numbers.", success: null };
-
-  const existing = await prisma.collection.findUnique({ where: { storeId_slug: { storeId, slug } } });
-  if (existing) return { error: `Collection "${slug}" already exists.`, success: null };
-
-  const rules =
-    type === "SMART"
-      ? {
-          ...(maxPriceRupeesRaw && Number(maxPriceRupeesRaw) > 0
-            ? { maxPriceInPaise: Math.round(Number(maxPriceRupeesRaw) * 100) }
-            : {}),
-          ...(inStockOnly ? { inStockOnly: true } : {}),
-        }
-      : undefined;
-
-  const created = await prisma.collection.create({
-    data: { storeId, name, slug, type, description, rules },
-  });
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "COLLECTION_CREATED",
-    entityType: "Collection",
-    entityId: created.id,
-    metadata: { name, type },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/collections`);
-  return { error: null, success: `Created ${type.toLowerCase()} collection "${name}".` };
-}
-
-export async function deleteCollectionAction(storeId: string, collectionId: string): Promise<void> {
-  const { user } = await requireStorePermission(storeId, "CATALOG_WRITE");
-  await prisma.collection.deleteMany({ where: { id: collectionId, storeId } });
-  await logActivity({
-    storeId,
-    actorUserId: user.id,
-    action: "COLLECTION_DELETED",
-    entityType: "Collection",
-    entityId: collectionId,
-  });
-  revalidatePath(`/dashboard/stores/${storeId}/collections`);
-}
-
-export async function createSizeChartAction(
-  storeId: string,
-  _prevState: CatalogActionState,
-  formData: FormData
-): Promise<CatalogActionState> {
-  void _prevState;
-  let actorId: string;
-  try {
-    const ctx = await requireStorePermission(storeId, "CATALOG_WRITE");
-    actorId = ctx.user.id;
-  } catch (err) {
-    if (err instanceof ForbiddenError) return { error: err.message, success: null };
-    throw err;
-  }
-
-  const name = String(formData.get("name") ?? "").trim();
-  const headersRaw = String(formData.get("headers") ?? "").trim();
-  const rowsRaw = String(formData.get("rows") ?? "").trim();
-
-  if (!name || !headersRaw || !rowsRaw) {
-    return { error: "Name, column headers, and at least 1 size row are required.", success: null };
-  }
-
-  const headers = headersRaw.split(",").map((h) => h.trim()).filter(Boolean);
-  const rows = rowsRaw
-    .split("\n")
-    .map((line) => line.split(",").map((c) => c.trim()))
-    .filter((r) => r.some(Boolean));
-
-  if (headers.length < 2 || rows.length === 0) {
-    return { error: "Provide at least 2 comma-separated columns and 1 row.", success: null };
-  }
-
-  const chart = await prisma.sizeChart.create({
-    data: { storeId, name, headers, rows },
-  });
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "SIZE_CHART_CREATED",
-    entityType: "SizeChart",
-    entityId: chart.id,
-    metadata: { name },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/collections`);
-  return { error: null, success: `Saved size chart "${name}".` };
-}
 
 export async function importProductsCsvAction(
   storeId: string,
@@ -248,6 +131,7 @@ export async function importProductsCsvAction(
     },
   });
 
+  await refreshStoreCollections(storeId);
   await logActivity({
     storeId,
     actorUserId: actorId,

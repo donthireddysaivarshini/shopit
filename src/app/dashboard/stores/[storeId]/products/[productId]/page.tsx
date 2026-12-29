@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { checkPagePermission } from "@/lib/dal";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
-import { getOptionPresets, getPhotoLibrary } from "@/lib/catalog/form-data";
+import { getCategoryChoices, getOptionPresets, getPhotoLibrary } from "@/lib/catalog/form-data";
 import { ProductForm } from "@/components/dashboard/product-form";
 
 export default async function EditProductPage({
@@ -29,7 +29,7 @@ export default async function EditProductPage({
       },
     }),
     prisma.customFieldDefinition.findMany({ where: { storeId, scope: "PRODUCT" }, orderBy: { sortOrder: "asc" } }),
-    prisma.category.findMany({ where: { storeId }, orderBy: { name: "asc" } }),
+    getCategoryChoices(storeId),
     prisma.collection.findMany({ where: { storeId }, orderBy: { name: "asc" } }),
     prisma.sizeChart.findMany({ where: { storeId }, orderBy: { name: "asc" } }),
     getPhotoLibrary(storeId),

@@ -10,7 +10,6 @@ import type { LibraryPhoto } from "@/components/dashboard/media-picker";
 import { ProductPhotos, type ProductPhotoDraft } from "@/components/dashboard/product-photos";
 import { toOptionDrafts, valuesOf, VariantEditor, type OptionPreset } from "@/components/dashboard/variant-editor";
 import type {
-  Category,
   Collection,
   CustomFieldDefinition,
   Product,
@@ -49,7 +48,7 @@ export function ProductForm({
   storeId: string;
   product?: FullProduct;
   customFieldDefinitions?: CustomFieldDefinition[];
-  categories?: Category[];
+  categories?: { id: string; name: string }[];
   collections?: Collection[];
   sizeCharts?: SizeChart[];
   library?: LibraryPhoto[];
@@ -79,7 +78,10 @@ export function ProductForm({
   }, [state]);
 
   const [selectedCollections, setSelectedCollections] = useState<string[]>(
-    product?.collections?.map((c) => c.collectionId) ?? []
+    product?.collections
+      // In an automatic collection the box means "keep it there", not "the rules matched".
+      ?.filter((c) => c.pinned || collections.find((x) => x.id === c.collectionId)?.type === "MANUAL")
+      .map((c) => c.collectionId) ?? []
   );
   const [faqs, setFaqs] = useState<{ question: string; answer: string }[]>(
     product?.faqs?.map((f) => ({ question: f.question, answer: f.answer })) ?? []
@@ -358,6 +360,7 @@ export function ProductForm({
                       }
                     />
                     {col.name}
+                    {col.type === "SMART" && " (always show)"}
                   </label>
                 );
               })}

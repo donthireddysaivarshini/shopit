@@ -16,7 +16,8 @@ export function buildProductWhere(storeId: string, searchParams: Record<string, 
 
   const category = searchParams.category?.trim();
   if (category) {
-    where.category = { slug: category };
+    // A parent shows the products of its sub-categories too.
+    where.category = { isVisible: true, OR: [{ slug: category }, { parent: { slug: category, isVisible: true } }] };
   }
 
   const minPrice = Number(searchParams.minPrice);

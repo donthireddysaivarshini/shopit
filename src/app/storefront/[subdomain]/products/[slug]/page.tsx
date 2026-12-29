@@ -7,6 +7,7 @@ import { storefrontPath } from "@/lib/storefront-url";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { getRelatedProducts } from "@/lib/related-products";
 import { getWishlist } from "@/lib/wishlist";
+import { ProductImage } from "@/components/storefront/product-image";
 import { safeJsonLd } from "@/lib/seo";
 import { isProductInStock, SELLABLE_PRODUCT_WHERE, SELLABLE_VARIANTS } from "@/lib/catalog/sellable";
 
@@ -72,6 +73,9 @@ export default async function StorefrontProductPage({
 
   const { ProductDetail } = getTemplateComponents(store.template.key);
   const chartHeaders = Array.isArray(product.sizeChart?.headers) ? (product.sizeChart.headers as string[]) : [];
+  const chartImage = product.sizeChart?.imageMediaId
+    ? await prisma.mediaAsset.findFirst({ where: { id: product.sizeChart.imageMediaId, storeId: store.id }, select: { url: true, alt: true } })
+    : null;
   const chartRows = Array.isArray(product.sizeChart?.rows) ? (product.sizeChart.rows as string[][]) : [];
 
   return (
@@ -105,9 +109,13 @@ export default async function StorefrontProductPage({
         isWishlisted={wishlist.includes(product.id)}
       />
 
-      {product.sizeChart && chartHeaders.length > 0 && (
+      {product.sizeChart && (chartHeaders.length > 0 || chartImage) && (
         <section className="mx-auto max-w-4xl rounded-2xl border border-neutral-200 bg-white p-6">
           <h2 className="mb-4 text-lg font-bold text-neutral-900">Size guide — {product.sizeChart.name}</h2>
+          {chartImage && (
+            <ProductImage src={chartImage.url} alt={chartImage.alt || `Size guide ${product.sizeChart.name}`} className="mb-4 w-full rounded-lg" />
+          )}
+          {product.sizeChart.notes && <p className="mb-4 whitespace-pre-line text-sm text-neutral-600">{product.sizeChart.notes}</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-neutral-200 text-xs uppercase text-neutral-500">

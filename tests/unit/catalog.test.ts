@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildSmartCollectionWhere,
   escapeCsvCell,
   generateVariantMatrixCombinations,
   isPrivateOrLoopbackHost,
@@ -49,16 +48,5 @@ describe("Catalog v2 Helpers: Variant Matrix, CSV Parser & Formula Neutralizatio
     expect(parsed.errors).toHaveLength(2);
     expect(isPrivateOrLoopbackHost("http://127.0.0.1/img.png")).toBe(true);
     expect(isPrivateOrLoopbackHost("https://cdn.shopit.app/x.webp")).toBe(false);
-  });
-
-  it("builds smart collection Prisma where clauses", () => {
-    const where = buildSmartCollectionWhere("store_1", { maxPriceInPaise: 99900, inStockOnly: true });
-    expect(where).toMatchObject({
-      storeId: "store_1",
-      deletedAt: null,
-      status: "ACTIVE",
-      inventory: { gt: 0 },
-      priceInPaise: { lte: 99900 },
-    });
   });
 });
