@@ -68,7 +68,11 @@ test("Merchant creates 2-axis matrix product, collections, exports/imports CSV &
   // Shopper visits storefront product and switches matrix options
   await page.goto(storeUrl(subdomain, "/products/matrix-cotton-tee"));
   await expect(page.getByRole("heading", { name: "Matrix Cotton Tee" })).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: "White", exact: true }).click();
-  await page.getByRole("button", { name: /Add to cart/i }).click();
-  await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 15_000 });
+  const choose = (value: RegExp) => page.getByRole("radio", { name: value }).locator("..").click();
+  await choose(/^White/);
+  await choose(/^M/);
+  // The photo that belongs to the colour is shown.
+  await expect(page.getByRole("img", { name: "White tee, front" }).first()).toBeVisible();
+  await page.getByRole("main").getByRole("button", { name: "Add to bag" }).first().click();
+  await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible({ timeout: 20_000 });
 });
