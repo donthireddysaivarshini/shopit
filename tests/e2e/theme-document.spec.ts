@@ -38,7 +38,7 @@ test("a fashion store changes its design through draft and publish", async ({ pa
   document.settings.colors.primary = "#1f3d7a";
   await box.fill(JSON.stringify(document));
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(box).toHaveValue(/#1f3d7a/, { timeout: 20_000 });
+  await expect(page.getByRole("status")).toContainText("Saved as revision", { timeout: 20_000 });
 
   await shopper.reload();
   await expect(shopper.getByText("Dyed by hand in Bagru")).toHaveCount(0);

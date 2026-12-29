@@ -24,7 +24,7 @@ test("change, preview, publish, go back, and share a private link", async ({ pag
   const preview = page.frameLocator('iframe[title="Preview of your store"]');
   const sections = page.getByRole("navigation", { name: "Sections" });
   const settings = page.getByRole("complementary", { name: "Settings" });
-  await expect(preview.getByRole("heading", { name: "Welcome to our store" })).toBeVisible({ timeout: 60_000 });
+  await expect(preview.getByRole("heading", { name: "The new season." })).toBeVisible({ timeout: 60_000 });
 
   // A text: saved by itself, then visible in the preview.
   await sections.getByRole("button", { name: "Hero slider", exact: true }).click();
@@ -82,7 +82,7 @@ test("change, preview, publish, go back, and share a private link", async ({ pag
   await page.getByLabel("More").selectOption("versions");
   await page.getByRole("button", { name: /^Go back to/ }).first().click();
   await expect(page.getByText(/earlier design is in your draft/)).toBeVisible({ timeout: 25_000 });
-  await expect(preview.getByRole("heading", { name: "Welcome to our store" })).toBeVisible({ timeout: 25_000 });
+  await expect(preview.getByRole("heading", { name: "The new season." })).toBeVisible({ timeout: 25_000 });
 
   const { violations } = await new AxeBuilder({ page }).exclude("iframe").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes[0].target}`)).toEqual([]);

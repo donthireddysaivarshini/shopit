@@ -28,6 +28,9 @@ export async function fillCheckout(page: Page, name: string): Promise<void> {
 
 /** Signs up, enters the emailed code (shown on the page in test mode) and lands in the dashboard. */
 export async function signUp(page: Page, input: { name: string; email: string; password: string }): Promise<void> {
+  // Every new merchant comes from an address of their own; the limit of sign-ups per address stays on.
+  const part = () => 1 + Math.floor(Math.random() * 254);
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": `10.${part()}.${part()}.${part()}` });
   await page.goto("/signup");
   await page.fill("#name", input.name);
   await page.fill("#email", input.email);
@@ -39,4 +42,5 @@ export async function signUp(page: Page, input: { name: string; email: string; p
   await page.getByLabel("6-digit code").fill(code);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.waitForURL(/\/dashboard/, { timeout: 25_000 });
+  await page.setExtraHTTPHeaders({});
 }
