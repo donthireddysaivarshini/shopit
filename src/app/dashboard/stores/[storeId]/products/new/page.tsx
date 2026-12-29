@@ -1,6 +1,7 @@
 import { checkPagePermission } from "@/lib/dal";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
+import { getOptionPresets, getPhotoLibrary } from "@/lib/catalog/form-data";
 import { ProductForm } from "@/components/dashboard/product-form";
 
 export default async function NewProductPage({ params }: { params: Promise<{ storeId: string }> }) {
@@ -10,11 +11,13 @@ export default async function NewProductPage({ params }: { params: Promise<{ sto
     return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="create products" />;
   }
 
-  const [customFieldDefinitions, categories, collections, sizeCharts] = await Promise.all([
+  const [customFieldDefinitions, categories, collections, sizeCharts, library, presets] = await Promise.all([
     prisma.customFieldDefinition.findMany({ where: { storeId, scope: "PRODUCT" }, orderBy: { sortOrder: "asc" } }),
     prisma.category.findMany({ where: { storeId }, orderBy: { name: "asc" } }),
     prisma.collection.findMany({ where: { storeId }, orderBy: { name: "asc" } }),
     prisma.sizeChart.findMany({ where: { storeId }, orderBy: { name: "asc" } }),
+    getPhotoLibrary(storeId),
+    getOptionPresets(storeId),
   ]);
 
   return (
@@ -27,6 +30,8 @@ export default async function NewProductPage({ params }: { params: Promise<{ sto
           categories={categories}
           collections={collections}
           sizeCharts={sizeCharts}
+          library={library}
+          presets={presets}
         />
       </div>
     </div>

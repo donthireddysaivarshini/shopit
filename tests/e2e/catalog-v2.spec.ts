@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { signUp, storeUrl } from "./helpers";
 
+/** A 2 × 2 white picture. */
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADklEQVQImWP4DwYMEAoAU7oL9W/sIDEAAAAASUVORK5CYII=",
+  "base64"
+);
+
 test("Merchant creates 2-axis matrix product, collections, exports/imports CSV & shopper selects multi-option variant (E2E-05)", async ({
   page,
 }) => {
@@ -26,14 +32,33 @@ test("Merchant creates 2-axis matrix product, collections, exports/imports CSV &
   await page.fill("#priceRupees", "799");
   await page.fill("#mrpRupees", "999");
 
-  await page.getByRole("button", { name: /\+ Option axis/i }).click();
-  await page.getByRole("button", { name: /\+ Option axis/i }).click();
-  await page.getByRole("button", { name: /Generate matrix/i }).click();
+  await page.getByRole("button", { name: "+ Add option" }).click();
+  await page.getByRole("button", { name: "+ Add option" }).click();
+  await page.getByLabel("Colour shown for White").fill("#fafafa");
+  await page.getByLabel("Opening stock for new ones").fill("10");
+  await page.getByRole("button", { name: "Fill all rows" }).click();
   await expect(page.getByText("S / Black")).toBeVisible();
+
+  // A photo from the computer, tied to one colour.
+  await page.locator('input[type="file"]').setInputFiles({ name: "tee.png", mimeType: "image/png", buffer: PNG });
+  await page.getByLabel("Description of photo 1").fill("White tee, front");
+  await page.getByLabel("Photo 1 is shown for").selectOption({ label: "White" });
 
   await page.getByRole("button", { name: "Add product" }).click();
   await page.waitForURL(`**/dashboard/stores/${storeId}/products`, { timeout: 25_000 });
   await expect(page.getByText("Matrix Cotton Tee")).toBeVisible();
+
+  // Everything is still there after opening it again.
+  await page.getByRole("link", { name: "Edit" }).click();
+  await expect(page.getByLabel("Description of photo 1")).toHaveValue("White tee, front", { timeout: 25_000 });
+  await expect(page.getByLabel("Colour shown for White")).toHaveValue("#fafafa");
+  await expect(page.getByLabel("Stock of S / Black")).toHaveValue("10");
+
+  // A photo in use cannot be deleted, and the page says where it is used (AC-MED-02).
+  await page.goto(`/dashboard/stores/${storeId}/media`);
+  await page.getByRole("button", { name: "Delete photo without description" }).click();
+  await page.getByRole("button", { name: "Delete photo", exact: true }).click();
+  await expect(page.getByRole("link", { name: 'Product "Matrix Cotton Tee"' })).toBeVisible({ timeout: 15_000 });
 
   // Go live in onboarding so storefront is publicly browsable
   await page.goto(`/dashboard/stores/${storeId}/onboarding?step=8`);

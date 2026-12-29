@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { checkPagePermission } from "@/lib/dal";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
-import { SELLABLE_VARIANTS } from "@/lib/catalog/sellable";
+import { getOptionPresets, getPhotoLibrary } from "@/lib/catalog/form-data";
 import { ProductForm } from "@/components/dashboard/product-form";
 
 export default async function EditProductPage({
@@ -16,12 +16,13 @@ export default async function EditProductPage({
     return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="edit products" />;
   }
 
-  const [product, customFieldDefinitions, categories, collections, sizeCharts] = await Promise.all([
+  const [product, customFieldDefinitions, categories, collections, sizeCharts, library, presets] = await Promise.all([
     prisma.product.findUnique({
       where: { id: productId, storeId },
       include: {
-        // Removed variants stay in the database for old orders; showing them here would re-activate them on save.
-        variants: SELLABLE_VARIANTS,
+        // Variants that were taken off sale are listed too, so they can be put back with their history.
+        variants: { orderBy: { sortOrder: "asc" } },
+        media: { orderBy: { position: "asc" }, include: { media: true, optionValue: { include: { option: true } } } },
         options: { orderBy: { position: "asc" }, include: { values: { orderBy: { position: "asc" } } } },
         faqs: { orderBy: { sortOrder: "asc" } },
         collections: true,
@@ -31,8 +32,18 @@ export default async function EditProductPage({
     prisma.category.findMany({ where: { storeId }, orderBy: { name: "asc" } }),
     prisma.collection.findMany({ where: { storeId }, orderBy: { name: "asc" } }),
     prisma.sizeChart.findMany({ where: { storeId }, orderBy: { name: "asc" } }),
+    getPhotoLibrary(storeId),
+    getOptionPresets(storeId),
   ]);
   if (!product || product.deletedAt) notFound();
+
+  const photos = product.media.map((m) => ({
+    mediaId: m.mediaId,
+    url: m.media.url,
+    alt: m.altOverride ?? m.media.alt,
+    optionName: m.optionValue?.option.name,
+    optionValue: m.optionValue?.value,
+  }));
 
   return (
     <div className="max-w-2xl">
@@ -40,11 +51,14 @@ export default async function EditProductPage({
       <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
         <ProductForm
           storeId={storeId}
-          product={product}
+          key={product.updatedAt.toISOString()}
+          product={{ ...product, photos }}
           customFieldDefinitions={customFieldDefinitions}
           categories={categories}
           collections={collections}
           sizeCharts={sizeCharts}
+          library={library}
+          presets={presets}
         />
       </div>
     </div>

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { MAX_IMAGE_BYTES, uploadOptimizedStoreImage } from "@/lib/storage";
+import { MAX_IMAGE_BYTES, validateImageBuffer } from "@/lib/storage";
+import { createImageAsset, isMediaFolder } from "@/lib/media";
 import { hasStorePermission, type StoreRoleType } from "@/lib/rbac";
 
 export async function POST(request: Request) {
@@ -29,6 +30,8 @@ export async function POST(request: Request) {
 
   const storeId = String(formData.get("storeId") ?? "").trim();
   const file = formData.get("file");
+  const folder = String(formData.get("folder") ?? "general");
+  const alt = String(formData.get("alt") ?? "").trim();
 
   if (!storeId) {
     return NextResponse.json({ error: "storeId is required." }, { status: 400 });
@@ -36,8 +39,11 @@ export async function POST(request: Request) {
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "file is required." }, { status: 400 });
   }
+  if (!isMediaFolder(folder) || alt.length > 200) {
+    return NextResponse.json({ error: "The folder or the description is not valid." }, { status: 400 });
+  }
   if (file.size > MAX_IMAGE_BYTES) {
-    return NextResponse.json({ error: "File exceeds the 5 MB limit." }, { status: 400 });
+    return NextResponse.json({ error: "File exceeds the 5 MB limit." }, { status: 413 });
   }
 
   const member = await prisma.storeMember.findUnique({
@@ -52,12 +58,20 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const check = validateImageBuffer(buffer);
+  if (!check.ok) return NextResponse.json({ error: check.error }, { status: 400 });
+
   try {
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const result = await uploadOptimizedStoreImage(storeId, buffer);
-    return NextResponse.json(result, { status: 201 });
+    const asset = await createImageAsset({ storeId, userId: session.user.id, buffer, folder, alt });
+    return NextResponse.json(
+      { mediaId: asset.id, url: asset.url, width: asset.width, height: asset.height, mimeType: asset.mimeType, alt: asset.alt },
+      { status: 201 }
+    );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Upload failed.";
-    return NextResponse.json({ error: message }, { status: 400 });
+    const message = err instanceof Error ? err.message : "";
+    if (message.startsWith("This image cannot be read")) return NextResponse.json({ error: message }, { status: 400 });
+    console.error("[uploads] could not store an image:", message);
+    return NextResponse.json({ error: "The image could not be stored. Please try again." }, { status: 503 });
   }
 }

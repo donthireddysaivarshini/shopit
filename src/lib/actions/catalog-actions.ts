@@ -7,6 +7,7 @@ import { logActivity } from "@/lib/audit";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
 import { slugify } from "@/lib/store-resolution";
 import { parseProductsCsv } from "@/lib/catalog";
+import { setProductPhotosFromUrlsTx } from "@/lib/media";
 import { moveStockTx, recordOpeningStockTx } from "@/lib/inventory";
 
 export type CatalogActionState = { error: string | null; success: string | null };
@@ -189,13 +190,13 @@ export async function importProductsCsvAction(
           sku: row.sku,
           hsnCode: row.hsnCode,
           gstRatePercent: row.gstRatePercent,
-          images: row.images.length > 0 ? row.images : existing.images,
           categoryId,
           status: row.status,
           isActive: row.status === "ACTIVE",
           deletedAt: null,
         },
       });
+      if (row.images.length > 0) await setProductPhotosFromUrlsTx(tx, storeId, existing.id, row.images);
       });
       updatedCount++;
     } else {
@@ -221,13 +222,13 @@ export async function importProductsCsvAction(
           hsnCode: row.hsnCode,
           gstRatePercent: row.gstRatePercent,
           inventory: row.inventory,
-          images: row.images,
           categoryId,
           status: row.status,
           isActive: row.status === "ACTIVE",
         },
       });
       await recordOpeningStockTx(tx, storeId, [product.id], actorId);
+      await setProductPhotosFromUrlsTx(tx, storeId, product.id, row.images);
       });
       createdCount++;
     }

@@ -207,6 +207,7 @@ model Store {
   billingInvoices              BillingInvoice[]
   createdAt                    DateTime                @default(now())
   updatedAt                    DateTime                @updatedAt
+  optionPresets                StoreOptionPreset[]
 }
 
 model Domain {
@@ -570,8 +571,16 @@ model Product {
   createdAt                 DateTime            @default(now())
   updatedAt                 DateTime            @updatedAt
 
-  media          ProductMedia[]
-  stockMovements StockMovement[]
+  media               ProductMedia[]
+  stockMovements      StockMovement[]
+  shortDescription    String?
+  brand               String?
+  productType         String?
+  tags                String[]        @default([])
+  shippingReturnsNote String?
+  countryOfOrigin     String?
+  publishedAt         DateTime?
+  salesCount          Int             @default(0)
 
   @@unique([storeId, slug])
   @@index([storeId, status, createdAt(sort: Desc)])
@@ -580,16 +589,23 @@ model Product {
 }
 
 model Category {
-  id        String     @id @default(cuid())
-  storeId   String
-  store     Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  name      String
-  slug      String
-  parentId  String?
-  parent    Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
-  children  Category[] @relation("CategoryHierarchy")
-  products  Product[]
-  createdAt DateTime   @default(now())
+  id             String     @id @default(cuid())
+  storeId        String
+  store          Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  name           String
+  slug           String
+  parentId       String?
+  parent         Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children       Category[] @relation("CategoryHierarchy")
+  products       Product[]
+  createdAt      DateTime   @default(now())
+  description    String?
+  imageMediaId   String?
+  sortOrder      Int        @default(0)
+  isVisible      Boolean    @default(true)
+  seoTitle       String?
+  seoDescription String?
+  updatedAt      DateTime   @default(now()) @updatedAt
 
   @@unique([storeId, slug])
   @@index([storeId, parentId])
@@ -692,36 +708,45 @@ model ThemeVersion {
 
 /// One uploaded file (roadmap Phase 3).
 model MediaAsset {
-  id        String         @id @default(cuid())
-  storeId   String
-  store     Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  url       String
-  altText   String?
-  mimeType  String?
-  sizeBytes Int?
-  width     Int?
-  height    Int?
-  products  ProductMedia[]
-  createdAt DateTime       @default(now())
+  id               String         @id @default(cuid())
+  storeId          String
+  store            Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  kind             String         @default("IMAGE") // "IMAGE" | "VIDEO" | "FILE"
+  /// Folder of the stored sizes, for example stores/<store>/media/<id>. Empty for old outside images.
+  storageKey       String         @default("")
+  url              String
+  mimeType         String         @default("image/webp")
+  bytes            Int            @default(0)
+  width            Int?
+  height           Int?
+  alt              String         @default("")
+  blurDataUrl      String?
+  folder           String         @default("general") // "products" | "theme" | "reviews" | "general"
+  uploadedByUserId String?
+  products         ProductMedia[]
+  createdAt        DateTime       @default(now())
 
-  @@index([storeId, createdAt(sort: Desc)])
+  @@index([storeId, folder, createdAt(sort: Desc)])
 }
 
 /// Ordered product gallery, optionally tied to an option value such as a colour (roadmap Phase 3).
 model ProductMedia {
-  id          String     @id @default(cuid())
-  storeId     String
-  store       Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  productId   String
-  product     Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
-  assetId     String
-  asset       MediaAsset @relation(fields: [assetId], references: [id], onDelete: NoAction)
-  optionValue String?
-  sortOrder   Int        @default(0)
-  createdAt   DateTime   @default(now())
+  id            String              @id @default(cuid())
+  storeId       String
+  store         Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  mediaId       String
+  media         MediaAsset          @relation(fields: [mediaId], references: [id], onDelete: NoAction)
+  position      Int                 @default(0)
+  altOverride   String?
+  /// Ties the photo to a colour (or another option value).
+  optionValueId String?
+  optionValue   ProductOptionValue? @relation(fields: [optionValueId], references: [id], onDelete: SetNull)
+  createdAt     DateTime            @default(now())
 
-  @@unique([productId, assetId])
-  @@index([storeId, productId, sortOrder])
+  @@unique([productId, mediaId])
+  @@index([productId, position])
 }
 
 /// Append-only history of every stock change (roadmap Phase 3). `variantId` has no foreign key on
@@ -784,11 +809,13 @@ model ProductOption {
 }
 
 model ProductOptionValue {
-  id       String        @id @default(cuid())
-  optionId String
-  option   ProductOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
-  value    String
-  position Int           @default(0)
+  id        String         @id @default(cuid())
+  optionId  String
+  option    ProductOption  @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  value     String
+  position  Int            @default(0)
+  swatchHex String?
+  media     ProductMedia[]
 
   @@unique([optionId, value])
 }
@@ -813,24 +840,31 @@ model ProductVariant {
   stockReservations      StockReservation[]
   cartItems              CartItem[]
   createdAt              DateTime           @default(now())
+  weightGrams            Int?
+  updatedAt              DateTime           @default(now()) @updatedAt
 
   @@unique([productId, title])
   @@index([productId, optionName, optionValue])
 }
 
 model Collection {
-  id          String              @id @default(cuid())
-  storeId     String
-  store       Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  name        String
-  slug        String
-  description String?
-  type        String              @default("MANUAL") // "MANUAL" | "SMART"
-  rules       Json?
-  isActive    Boolean             @default(true)
-  products    ProductCollection[]
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
+  id             String              @id @default(cuid())
+  storeId        String
+  store          Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  name           String
+  slug           String
+  description    String?
+  type           String              @default("MANUAL") // "MANUAL" | "SMART"
+  rules          Json?
+  isActive       Boolean             @default(true)
+  products       ProductCollection[]
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  imageMediaId   String?
+  isSystem       Boolean             @default(false)
+  sortMode       String              @default("MANUAL") // "MANUAL" | "NEWEST" | "BEST_SELLING" | "PRICE_ASC" | "PRICE_DESC"
+  seoTitle       String?
+  seoDescription String?
 
   @@unique([storeId, slug])
 }
@@ -841,20 +875,37 @@ model ProductCollection {
   position     Int        @default(0)
   product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
   collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  /// Kept in an automatic collection by hand, whatever its rules say.
+  pinned       Boolean    @default(false)
 
   @@id([productId, collectionId])
 }
 
-model SizeChart {
-  id        String    @id @default(cuid())
+/// Reusable list of option values, such as sizes or colours with swatches.
+model StoreOptionPreset {
+  id        String   @id @default(cuid())
   storeId   String
-  store     Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
   name      String
-  headers   Json
-  rows      Json
-  products  Product[]
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  values    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([storeId, name])
+}
+
+model SizeChart {
+  id           String    @id @default(cuid())
+  storeId      String
+  store        Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  name         String
+  headers      Json
+  rows         Json
+  products     Product[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  imageMediaId String?
+  notes        String?
 }
 
 model ProductFaq {

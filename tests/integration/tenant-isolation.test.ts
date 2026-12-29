@@ -165,7 +165,7 @@ describe("Multi-tenant isolation (Integration)", () => {
     expect(result.error).toMatch(/category/i);
   });
 
-  it("rejects unsafe javascript: image URLs in createProductAction", async () => {
+  it("rejects typed image addresses in createProductAction", async () => {
     mockedSessionUser.id = userAId;
     const fd = new FormData();
     fd.set("name", "XSS Product");

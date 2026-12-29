@@ -1,12 +1,14 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { createProductAction, updateProductAction, type FormState } from "@/lib/actions/product-actions";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { DynamicCustomFields } from "@/components/dashboard/dynamic-custom-fields";
-import { VariantEditor } from "@/components/dashboard/variant-editor";
+import type { LibraryPhoto } from "@/components/dashboard/media-picker";
+import { ProductPhotos, type ProductPhotoDraft } from "@/components/dashboard/product-photos";
+import { toOptionDrafts, valuesOf, VariantEditor, type OptionPreset } from "@/components/dashboard/variant-editor";
 import type {
   Category,
   Collection,
@@ -31,6 +33,7 @@ type FullProduct = Product & {
   options?: (ProductOption & { values: ProductOptionValue[] })[];
   faqs?: ProductFaq[];
   collections?: ProductCollection[];
+  photos?: ProductPhotoDraft[];
 };
 
 export function ProductForm({
@@ -40,6 +43,8 @@ export function ProductForm({
   categories = [],
   collections = [],
   sizeCharts = [],
+  library = [],
+  presets = [],
 }: {
   storeId: string;
   product?: FullProduct;
@@ -47,20 +52,31 @@ export function ProductForm({
   categories?: Category[];
   collections?: Collection[];
   sizeCharts?: SizeChart[];
+  library?: LibraryPhoto[];
+  presets?: OptionPreset[];
 }) {
   const boundAction = product
     ? updateProductAction.bind(null, storeId, product.id)
     : createProductAction.bind(null, storeId);
   const [state, formAction, pending] = useActionState(boundAction, initialState);
 
-  const [imagesText, setImagesText] = useState(product?.images.join("\n") ?? "");
-  const [imageAlts, setImageAlts] = useState<Record<string, string>>(
-    product?.imageAlts && typeof product.imageAlts === "object" && !Array.isArray(product.imageAlts)
-      ? (product.imageAlts as Record<string, string>)
-      : {}
-  );
-  const [uploading, setUploading] = useState(false);
-  const [uploadErr, setUploadErr] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<ProductPhotoDraft[]>(product?.photos ?? []);
+  const [options, setOptions] = useState(() => toOptionDrafts(product?.options ?? [], product?.variants ?? []));
+  const [trackInventory, setTrackInventory] = useState(product ? product.trackInventory : true);
+  const [status, setStatus] = useState<string>(product?.status ?? "ACTIVE");
+
+  // Warn before leaving with unsaved changes; saving itself is not a warning.
+  const unsaved = useRef(false);
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (unsaved.current) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+  useEffect(() => {
+    if (state.error) unsaved.current = true;
+  }, [state]);
 
   const [selectedCollections, setSelectedCollections] = useState<string[]>(
     product?.collections?.map((c) => c.collectionId) ?? []
@@ -68,49 +84,24 @@ export function ProductForm({
   const [faqs, setFaqs] = useState<{ question: string; answer: string }[]>(
     product?.faqs?.map((f) => ({ question: f.question, answer: f.answer })) ?? []
   );
-  const [basePriceRupees, setBasePriceRupees] = useState<number>(
-    product ? product.priceInPaise / 100 : 499
-  );
+  const [basePrice, setBasePrice] = useState(product ? String(product.priceInPaise / 100) : "");
 
-  const imageList = imagesText
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .slice(0, 10);
-
-  async function handleFileUpload(files: FileList | null) {
-    if (!files || files.length === 0) return;
-    setUploadErr(null);
-    setUploading(true);
-    try {
-      const nextUrls = [...imageList];
-      for (const file of Array.from(files).slice(0, Math.max(0, 10 - nextUrls.length))) {
-        const fd = new FormData();
-        fd.set("storeId", storeId);
-        fd.set("file", file);
-        const res = await fetch("/api/uploads", { method: "POST", body: fd });
-        const data = (await res.json()) as { url?: string; error?: string };
-        if (!res.ok || !data.url) {
-          setUploadErr(data.error ?? "Upload failed.");
-        } else {
-          nextUrls.push(data.url);
-        }
-      }
-      setImagesText(nextUrls.join("\n"));
-    } catch {
-      setUploadErr("Upload failed.");
-    } finally {
-      setUploading(false);
-    }
-  }
-
-  function removeImageAt(idx: number) {
-    const next = imageList.filter((_, i) => i !== idx);
-    setImagesText(next.join("\n"));
-  }
+  const onFormCollections = collections.filter((c) => c.type === "MANUAL" || c.isSystem);
+  const namedOptions = options.map((o) => ({ name: o.name.trim(), values: valuesOf(o) })).filter((o) => o.name && o.values.length > 0);
 
   return (
-    <form action={formAction} className="space-y-5">
+    <form
+      className="space-y-5"
+      onChange={() => (unsaved.current = true)}
+      // Not "action={...}": React would empty the fields after a refused save, and typed text must stay.
+      onSubmit={(event) => {
+        event.preventDefault();
+        unsaved.current = false;
+        const data = new FormData(event.currentTarget);
+        startTransition(() => formAction(data));
+      }}
+    >
+      {product && <input type="hidden" name="expectedUpdatedAt" value={product.updatedAt.toISOString()} />}
       <div>
         <Label htmlFor="name">Product name</Label>
         <Input id="name" name="name" defaultValue={product?.name} required />
@@ -136,6 +127,13 @@ export function ProductForm({
         <p className="mt-1 text-xs text-neutral-400">Supports **bold** and *italic*.</p>
       </div>
 
+      <div>
+        <Label htmlFor="shortDescription">Short description (for product cards)</Label>
+        <Input id="shortDescription" name="shortDescription" maxLength={300} defaultValue={product?.shortDescription ?? ""} placeholder="Optional" />
+      </div>
+
+      <ProductPhotos storeId={storeId} library={library} photos={photos} onChange={setPhotos} options={namedOptions} />
+
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         <div>
           <Label htmlFor="priceRupees">Selling price (₹)</Label>
@@ -146,7 +144,7 @@ export function ProductForm({
             min="1"
             step="0.01"
             defaultValue={product ? product.priceInPaise / 100 : undefined}
-            onChange={(e) => setBasePriceRupees(Number(e.target.value) || 0)}
+            onChange={(e) => setBasePrice(e.target.value)}
             required
           />
         </div>
@@ -211,7 +209,8 @@ export function ProductForm({
         </div>
         <div className="flex flex-wrap gap-6 text-xs text-neutral-700">
           <label className="flex items-center gap-2">
-            <input type="checkbox" name="trackInventory" defaultChecked={product ? product.trackInventory : true} />
+            <input type="checkbox" checked={trackInventory} onChange={(e) => setTrackInventory(e.target.checked)} />
+            <input type="hidden" name="trackInventory" value={trackInventory ? "on" : "off"} />
             Track inventory
           </label>
           <label className="flex items-center gap-2">
@@ -233,7 +232,7 @@ export function ProductForm({
         </div>
         <div>
           <Label htmlFor="hsnCode">HSN code</Label>
-          <Input id="hsnCode" name="hsnCode" defaultValue={product?.hsnCode ?? ""} placeholder="0901" />
+          <Input id="hsnCode" name="hsnCode" inputMode="numeric" pattern="[0-9]{4,8}" title="4 to 8 digits" defaultValue={product?.hsnCode ?? ""} placeholder="6204" />
         </div>
         <div>
           <Label htmlFor="gstRatePercent">GST slab (%)</Label>
@@ -263,56 +262,40 @@ export function ProductForm({
         </div>
       </div>
 
-      {/* Media Upload + Image URLs + Alt Text */}
-      <div className="space-y-3 rounded-xl border border-neutral-200 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label htmlFor="images">Product images (up to 10)</Label>
-          <label className="inline-flex cursor-pointer items-center rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800">
-            {uploading ? "Uploading WebP..." : "+ Upload image(s)"}
-            <input
-              type="file"
-              accept="image/*"
-              multiple
-              className="hidden"
-              onChange={(e) => void handleFileUpload(e.target.files)}
-            />
-          </label>
+      {/* Details for filters, automatic collections and shopping ads */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <Label htmlFor="brand">Brand</Label>
+          <Input id="brand" name="brand" maxLength={80} defaultValue={product?.brand ?? ""} placeholder="Optional" />
         </div>
-        {uploadErr && <p className="text-xs text-neutral-900">{uploadErr}</p>}
+        <div>
+          <Label htmlFor="productType">Product type</Label>
+          <Input id="productType" name="productType" maxLength={80} defaultValue={product?.productType ?? ""} placeholder="Kurta" />
+        </div>
+        <div>
+          <Label htmlFor="tags">Tags, separated by commas</Label>
+          <Input id="tags" name="tags" defaultValue={product?.tags.join(", ") ?? ""} placeholder="cotton, festive" />
+        </div>
+        <div>
+          <Label htmlFor="countryOfOrigin">Country of origin</Label>
+          <Input id="countryOfOrigin" name="countryOfOrigin" maxLength={60} defaultValue={product ? product.countryOfOrigin ?? "" : "India"} />
+        </div>
+        <div>
+          <Label htmlFor="barcode">Barcode</Label>
+          <Input id="barcode" name="barcode" maxLength={64} defaultValue={product?.barcode ?? ""} placeholder="Optional" />
+        </div>
+      </div>
+      <div>
+        <Label htmlFor="shippingReturnsNote">Delivery and returns note for this product</Label>
         <textarea
-          id="images"
-          name="images"
-          value={imagesText}
-          onChange={(e) => setImagesText(e.target.value)}
-          rows={3}
-          placeholder="Paste https:// URLs or use Upload above"
+          id="shippingReturnsNote"
+          name="shippingReturnsNote"
+          maxLength={1000}
+          rows={2}
+          defaultValue={product?.shippingReturnsNote ?? ""}
+          placeholder="Leave empty to show your store policy"
           className={textareaClasses}
         />
-        {imageList.length > 0 && (
-          <div className="space-y-2">
-            {imageList.map((src, idx) => (
-              <div key={`${src}-${idx}`} className="flex items-center gap-2 rounded-lg border border-neutral-100 p-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={src} alt={imageAlts[src] ?? ""} className="h-12 w-12 rounded object-cover" />
-                <input
-                  type="text"
-                  placeholder="Alt text for accessibility & SEO"
-                  value={imageAlts[src] ?? ""}
-                  onChange={(e) => setImageAlts((prev) => ({ ...prev, [src]: e.target.value }))}
-                  className="flex-1 rounded border border-neutral-200 px-2 py-1 text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => removeImageAt(idx)}
-                  className="text-xs text-neutral-900 hover:underline"
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        <input type="hidden" name="imageAltsJson" value={JSON.stringify(imageAlts)} />
       </div>
 
       {/* Category & Size Chart */}
@@ -357,13 +340,11 @@ export function ProductForm({
       </div>
 
       {/* Manual Collections Assignment */}
-      {collections.filter((c) => c.type === "MANUAL").length > 0 && (
+      {onFormCollections.length > 0 && (
         <div className="space-y-2 rounded-xl border border-neutral-200 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Manual collections</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Collections</p>
           <div className="flex flex-wrap gap-3">
-            {collections
-              .filter((c) => c.type === "MANUAL")
-              .map((col) => {
+            {onFormCollections.map((col) => {
                 const checked = selectedCollections.includes(col.id);
                 return (
                   <label key={col.id} className="flex items-center gap-1.5 text-xs font-medium text-neutral-700">
@@ -387,9 +368,12 @@ export function ProductForm({
 
       {/* 3-Option Matrix & Variants */}
       <VariantEditor
+        storeId={storeId}
         variants={product?.variants}
-        options={product?.options}
-        basePriceRupees={basePriceRupees}
+        options={options}
+        onOptionsChange={setOptions}
+        presets={presets}
+        basePriceRupees={basePrice}
       />
 
       {/* Product FAQs */}
@@ -460,14 +444,23 @@ export function ProductForm({
 
       <DynamicCustomFields definitions={customFieldDefinitions} values={product?.customFields} />
 
-      {product && (
-        <label className="flex items-center gap-2 text-sm text-neutral-700">
-          <input type="checkbox" name="isActive" defaultChecked={product.isActive} />
-          Visible in storefront
-        </label>
-      )}
+      <div className="space-y-2">
+        <Label htmlFor="status">Status</Label>
+        <select id="status" name="status" value={status} onChange={(e) => setStatus(e.target.value)} className={selectClasses}>
+          <option value="ACTIVE">Active: shoppers can see and buy it</option>
+          <option value="DRAFT">Draft: only your team can see it</option>
+          <option value="ARCHIVED">Archived: no longer offered</option>
+        </select>
+        {status === "ACTIVE" && photos.length === 0 && (
+          <p className="text-xs text-neutral-600">This product has no photo yet. Shoppers will see an empty picture.</p>
+        )}
+      </div>
 
-      {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
+      {state.error && (
+        <p role="alert" className="rounded-lg border border-neutral-900 p-3 text-sm text-neutral-900">
+          {state.error}
+        </p>
+      )}
       <Button type="submit" disabled={pending}>
         {pending ? "Saving..." : product ? "Save changes" : "Add product"}
       </Button>

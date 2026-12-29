@@ -1,12 +1,14 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
-import sharp from "sharp";
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import sharp, { type Metadata, type Sharp } from "sharp";
+import { IMAGE_WIDTHS } from "@/lib/image-sizes";
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+/** A small file can unpack into a huge picture; this stops it before it fills the memory. */
+const MAX_PIXELS = 60_000_000;
 
-export type ImageMime = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+export type ImageMime = "image/jpeg" | "image/png" | "image/webp" | "image/avif";
 
 /**
  * Verifies actual file magic bytes rather than trusting browser-supplied Content-Type.
@@ -31,9 +33,9 @@ export function detectImageMime(buf: Buffer): ImageMime | null {
   ) {
     return "image/png";
   }
-  // GIF: GIF87a or GIF89a
-  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) {
-    return "image/gif";
+  // AVIF: an ISO media file whose brand is avif or avis
+  if (buf.subarray(4, 8).toString("ascii") === "ftyp" && ["avif", "avis"].includes(buf.subarray(8, 12).toString("ascii"))) {
+    return "image/avif";
   }
   // WebP: RIFF....WEBP
   if (buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") {
@@ -52,28 +54,55 @@ export function validateImageBuffer(buf: Buffer, maxBytes = MAX_IMAGE_BYTES): { 
   }
   const mime = detectImageMime(buf);
   if (!mime) {
-    return { ok: false, error: "Only JPEG, PNG, WebP, and GIF images are supported." };
+    return { ok: false, error: "Only JPEG, PNG, WebP and AVIF images are supported." };
   }
   return { ok: true, mime };
 }
 
-/**
- * Normalizes orientation, resizes oversized uploads, converts to WebP, and strips EXIF metadata.
- */
-export async function optimizeImageToWebp(buf: Buffer): Promise<Buffer> {
-  return sharp(buf)
-    .rotate()
-    .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 82 })
-    .toBuffer();
-}
-
-export type UploadResult = {
-  key: string;
-  url: string;
-  sizeBytes: number;
-  contentType: "image/webp";
+export type DerivedImage = {
+  width: number;
+  height: number;
+  blurDataUrl: string;
+  /** Smallest first. The last one is the full picture. */
+  files: { name: string; body: Buffer }[];
 };
+
+/**
+ * Turns an upload into WebP files of the standard widths. Re-encoding also removes hidden data such
+ * as the place where the photo was taken, which is why the original file is not kept.
+ */
+export async function deriveImageSizes(buf: Buffer): Promise<DerivedImage> {
+  let source: Sharp;
+  let meta: Metadata;
+  try {
+    source = sharp(buf, { limitInputPixels: MAX_PIXELS }).rotate();
+    meta = await sharp(buf, { limitInputPixels: MAX_PIXELS }).metadata();
+  } catch {
+    throw new Error("This image cannot be read. It may be damaged or too large.");
+  }
+  const sideways = (meta.orientation ?? 1) >= 5;
+  const fullWidth = (sideways ? meta.height : meta.width) ?? 0;
+  const fullHeight = (sideways ? meta.width : meta.height) ?? 0;
+  if (!fullWidth || !fullHeight) throw new Error("This image cannot be read. It may be damaged.");
+
+  const enough = IMAGE_WIDTHS.findIndex((w) => w >= fullWidth);
+  const widths = enough === -1 ? [...IMAGE_WIDTHS] : IMAGE_WIDTHS.slice(0, enough + 1);
+  try {
+    const [blur, ...bodies] = await Promise.all([
+      source.clone().resize({ width: 16 }).webp({ quality: 40 }).toBuffer(),
+      ...widths.map((width) => source.clone().resize({ width, withoutEnlargement: true }).webp({ quality: 82 }).toBuffer()),
+    ]);
+    const width = Math.min(fullWidth, widths[widths.length - 1]);
+    return {
+      width,
+      height: Math.max(1, Math.round((fullHeight * width) / fullWidth)),
+      blurDataUrl: `data:image/webp;base64,${blur.toString("base64")}`,
+      files: bodies.map((body, i) => ({ name: `${widths[i]}.webp`, body })),
+    };
+  } catch {
+    throw new Error("This image cannot be read. It may be damaged or too large.");
+  }
+}
 
 function getS3Config() {
   const bucket = process.env.B2_BUCKET?.trim();
@@ -81,63 +110,53 @@ function getS3Config() {
   const region = process.env.B2_REGION?.trim() || "us-west-004";
   const accessKeyId = process.env.B2_ACCESS_KEY_ID?.trim();
   const secretAccessKey = process.env.B2_SECRET_ACCESS_KEY?.trim();
-  const cdnBaseUrl = process.env.CDN_BASE_URL?.trim();
-
-  if (!bucket || !endpoint || !accessKeyId || !secretAccessKey) {
-    return null;
-  }
-  return { bucket, endpoint, region, accessKeyId, secretAccessKey, cdnBaseUrl };
+  if (!bucket || !endpoint || !accessKeyId || !secretAccessKey) return null;
+  const base = process.env.CDN_BASE_URL?.trim() || `${endpoint.replace(/\/$/, "")}/${bucket}`;
+  const client = new S3Client({ region, endpoint, credentials: { accessKeyId, secretAccessKey } });
+  return { bucket, client, base: base.replace(/\/$/, "") };
 }
 
-export async function uploadOptimizedStoreImage(storeId: string, rawBuffer: Buffer): Promise<UploadResult> {
-  const validation = validateImageBuffer(rawBuffer);
-  if (!validation.ok) {
-    throw new Error(validation.error);
-  }
-
-  const webpBuffer = await optimizeImageToWebp(rawBuffer);
-  const safeStoreId = storeId.replace(/[^a-zA-Z0-9_-]/g, "");
-  const key = `stores/${safeStoreId}/${randomUUID()}.webp`;
-
-  const s3Cfg = getS3Config();
-  if (s3Cfg) {
-    const client = new S3Client({
-      region: s3Cfg.region,
-      endpoint: s3Cfg.endpoint,
-      credentials: {
-        accessKeyId: s3Cfg.accessKeyId,
-        secretAccessKey: s3Cfg.secretAccessKey,
-      },
-    });
-
-    await client.send(
-      new PutObjectCommand({
-        Bucket: s3Cfg.bucket,
-        Key: key,
-        Body: webpBuffer,
-        ContentType: "image/webp",
-        CacheControl: "public, max-age=31536000, immutable",
-      })
-    );
-
-    const base = (s3Cfg.cdnBaseUrl || `${s3Cfg.endpoint.replace(/\/$/, "")}/${s3Cfg.bucket}`).replace(/\/$/, "");
-    return { key, url: `${base}/${key}`, sizeBytes: webpBuffer.length, contentType: "image/webp" };
-  }
-
+/** Development only: files go to public/uploads. */
+function localFolder(storageKey: string): string {
   if (process.env.NODE_ENV === "production") {
     throw new Error("Object storage (B2_BUCKET / B2_ENDPOINT) must be configured in production.");
   }
+  if (!/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)+$/.test(storageKey)) throw new Error("Invalid storage key.");
+  return path.join(process.cwd(), "public", "uploads", ...storageKey.split("/"));
+}
 
-  // Local dev fallback: write to public/uploads/
-  const relativePath = path.join("uploads", safeStoreId, path.basename(key));
-  const fullPath = path.join(process.cwd(), "public", relativePath);
-  await mkdir(path.dirname(fullPath), { recursive: true });
-  await writeFile(fullPath, webpBuffer);
+/** Stores the files under one folder and returns the public address of that folder. */
+export async function storeFiles(storageKey: string, files: { name: string; body: Buffer }[]): Promise<string> {
+  const s3 = getS3Config();
+  if (s3) {
+    await Promise.all(
+      files.map((file) =>
+        s3.client.send(
+          new PutObjectCommand({
+            Bucket: s3.bucket,
+            Key: `${storageKey}/${file.name}`,
+            Body: file.body,
+            ContentType: "image/webp",
+            CacheControl: "public, max-age=31536000, immutable",
+          })
+        )
+      )
+    );
+    return `${s3.base}/${storageKey}`;
+  }
+  const folder = localFolder(storageKey);
+  await mkdir(folder, { recursive: true });
+  await Promise.all(files.map((file) => writeFile(path.join(folder, file.name), file.body)));
+  return `/uploads/${storageKey}`;
+}
 
-  return {
-    key,
-    url: `/${relativePath.replace(/\\/g, "/")}`,
-    sizeBytes: webpBuffer.length,
-    contentType: "image/webp",
-  };
+export async function deleteStoredImage(storageKey: string): Promise<void> {
+  const s3 = getS3Config();
+  if (s3) {
+    await Promise.all(
+      IMAGE_WIDTHS.map((w) => s3.client.send(new DeleteObjectCommand({ Bucket: s3.bucket, Key: `${storageKey}/${w}.webp` })))
+    );
+    return;
+  }
+  await rm(localFolder(storageKey), { recursive: true, force: true });
 }

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { recordOpeningStockTx } from "@/lib/inventory";
+import { setProductPhotosFromUrlsTx } from "@/lib/media";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
@@ -221,15 +222,18 @@ export async function loadSampleProductsAction(storeId: string): Promise<Onboard
       description: item.description,
       priceInPaise: item.priceInPaise,
       inventory: item.inventory,
-      images: item.images,
       isActive: true,
       status: "ACTIVE",
       isSample: true,
     })),
     skipDuplicates: true,
-    select: { id: true },
+    select: { id: true, slug: true },
   });
     await recordOpeningStockTx(tx, storeId, created.map((p) => p.id), actorId);
+    for (const product of created) {
+      const preset = presets.find((item, i) => `${slugify(item.name)}-sample-${i + 1}` === product.slug);
+      await setProductPhotosFromUrlsTx(tx, storeId, product.id, preset?.images ?? []);
+    }
   });
 
   await prisma.storeProfile.upsert({

@@ -49,4 +49,18 @@ describe("Phase 3: Stable variant diffing", () => {
     expect(plan.toCreate).toHaveLength(0);
     expect(plan.toDeactivateIds).toEqual([]);
   });
+
+  it("keeps the ids when options are renamed, reordered or two variants swap their SKU", () => {
+    const existing = [
+      { id: "a", title: "S / Black", sku: "1", isActive: true, optionValues: { Size: "S", Color: "Black" } },
+      { id: "b", title: "S / White", sku: "2", isActive: true, optionValues: { Size: "S", Color: "White" } },
+    ];
+    const plan = planVariantDiff(existing, [
+      makeIncoming({ title: "White / S", sku: "1", optionValues: { color: "white", size: "S" } }),
+      makeIncoming({ id: "a", title: "Black / S", sku: "2", optionValues: { Colour: "Black", Size: "S" } }),
+    ]);
+    expect(plan.toUpdate.map((u) => [u.id, u.data.title])).toEqual([["b", "White / S"], ["a", "Black / S"]]);
+    expect(plan.toCreate).toEqual([]);
+    expect(plan.toDeactivateIds).toEqual([]);
+  });
 });
