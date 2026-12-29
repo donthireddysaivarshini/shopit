@@ -63,6 +63,9 @@ export function buildShippingAdapter(
     case "SELF_SHIP":
       return new SelfShipProvider();
     case "MOCK":
+      if (process.env.NODE_ENV === "production") {
+        throw new Error("The mock courier is disabled in production.");
+      }
       return new MockShippingProvider();
   }
 }
@@ -71,7 +74,7 @@ export async function getStoreShippingAdapter(
   storeId: string,
   preferredProvider?: ShippingProviderKey
 ): Promise<ShippingProvider> {
-  if (preferredProvider) {
+  if (preferredProvider && !(preferredProvider === "MOCK" && process.env.NODE_ENV === "production")) {
     const integ = await prisma.merchantIntegration.findUnique({
       where: { storeId_provider: { storeId, provider: preferredProvider } },
     });
@@ -83,8 +86,9 @@ export async function getStoreShippingAdapter(
     }
   }
 
+  const isProduction = process.env.NODE_ENV === "production";
   const enabled = await prisma.merchantIntegration.findFirst({
-    where: { storeId, category: "SHIPPING", isEnabled: true },
+    where: { storeId, category: "SHIPPING", isEnabled: true, ...(isProduction ? { provider: { not: "MOCK" } } : {}) },
     orderBy: { updatedAt: "desc" },
   });
   if (enabled) {
@@ -95,5 +99,5 @@ export async function getStoreShippingAdapter(
     return buildShippingAdapter(provider, creds, enabled.isTestMode);
   }
 
-  return process.env.NODE_ENV === "production" ? new SelfShipProvider() : new MockShippingProvider();
+  return isProduction ? new SelfShipProvider() : new MockShippingProvider();
 }

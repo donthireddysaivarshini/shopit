@@ -7,11 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export function TrackReturnForm({
-  storeId,
+  subdomainParam,
   orderNumber,
   phone,
 }: {
-  storeId: string;
+  subdomainParam: string;
   orderNumber: string;
   phone: string;
 }) {
@@ -36,7 +36,7 @@ export function TrackReturnForm({
           disabled={pending || reason.trim().length < 3}
           onClick={() =>
             startTransition(async () => {
-              const res = await requestOrderReturnAction(storeId, orderNumber, phone, reason);
+              const res = await requestOrderReturnAction(subdomainParam, orderNumber, phone, reason);
               setMsg({
                 ok: res.ok,
                 text: res.ok ? "Return request submitted!" : res.error ?? "Unable to submit return.",

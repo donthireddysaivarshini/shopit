@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
+import { visitStore } from "../lib/request-context";
 
 let mockActorUserId = "";
 vi.mock("@/lib/dal", () => ({
   ForbiddenError: class ForbiddenError extends Error {},
   requireStorePermission: async () => ({ user: { id: mockActorUserId }, role: "OWNER" }),
 }));
+vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import {
@@ -120,7 +122,8 @@ describe("Phase 13 Shipping, Courier Webhook, Returns & COD Remittance (Integrat
     expect(remRes.ok).toBe(true);
 
     // Shopper requests return -> merchant approves -> schedules reverse pickup -> refunds/restocks
-    const retReq = await requestOrderReturnAction(storeId, orderNumber, "9876543210", "Damaged item");
+    visitStore(suffix);
+    const retReq = await requestOrderReturnAction(suffix, orderNumber, "9876543210", "Damaged item");
     expect(retReq.ok).toBe(true);
     if (!retReq.returnId) return;
 

@@ -16,8 +16,7 @@ import { evaluateDiscountRule } from "@/lib/discounts/evaluator";
 import type { PaymentProviderKey } from "@/lib/payments/types";
 import { resolveSellableLine } from "@/lib/catalog/sellable";
 import { grantOrderAccess } from "@/lib/order-access";
-import { isPreviewParam } from "@/lib/preview";
-import { storeStatusResponse } from "@/lib/storefront-gate";
+import { getActionStore } from "@/lib/request-store";
 import { storefrontPath } from "@/lib/storefront-url";
 
 export type CheckoutState = { error: string | null };
@@ -29,21 +28,18 @@ function generateOrderNumber(): string {
 const ALLOWED_METHODS = new Set<PaymentProviderKey>(["PHONEPE", "RAZORPAY", "CASHFREE", "COD", "MOCK"]);
 
 export async function checkoutAction(
-  storeId: string,
   subdomainParam: string,
   _prevState: CheckoutState,
   formData: FormData
 ): Promise<CheckoutState> {
-  const store = await prisma.store.findUnique({
-    where: { id: storeId },
-    include: { subscription: true },
-  });
-  if (isPreviewParam(subdomainParam)) {
-    return { error: "This is a preview. Open your live store to place an order." };
-  }
-  if (!store || storeStatusResponse(store)) {
+  const target = await getActionStore(subdomainParam);
+  if (!target) {
     return { error: "This store is not currently accepting orders." };
   }
+  if (target.isPreview) {
+    return { error: "This is a preview. Open your live store to place an order." };
+  }
+  const { store, storeId } = target;
 
   const parsed = checkoutInputSchema.safeParse({
     customerName: formData.get("customerName") ?? "",

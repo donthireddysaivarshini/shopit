@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 
 // In-memory cookie jar mock for Next.js `cookies()`
 const mockCookieJar = new Map<string, string>();
+const storeHost = vi.hoisted(() => ({ name: "" }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => (mockCookieJar.has(name) ? { name, value: mockCookieJar.get(name)! } : undefined),
@@ -13,7 +14,7 @@ vi.mock("next/headers", () => ({
       mockCookieJar.delete(name);
     },
   }),
-  headers: async () => new Headers(),
+  headers: async () => new Headers({ host: `${storeHost.name}.localhost:3000` }),
 }));
 
 import { getShopperCookieName, createShopperToken, verifyShopperToken } from "@/lib/shopper-auth";
@@ -155,13 +156,17 @@ describe("Phase 10 Shopper OTP Accounts, Cart & Wishlist Merge (Integration)", (
   });
 
   it("previews valid, expired, and unknown coupons cleanly", async () => {
-    const valid = await previewCouponAction(storeAId, "save10", 50000);
-    expect(valid).toEqual({ valid: true, code: "SAVE10", discountInPaise: 5000, label: "10% off" });
+    storeHost.name = `${suffix}-a`;
+    const product = await prisma.product.findUniqueOrThrow({ where: { id: prodAId } });
+    mockCookieJar.set(`shopit_cart_${storeAId}`, JSON.stringify([{ productId: prodAId, quantity: 2 }]));
+    // The discount follows the real bag, not a number from the browser.
+    const valid = await previewCouponAction("ignored", "save10");
+    expect(valid).toEqual({ valid: true, code: "SAVE10", discountInPaise: product.priceInPaise * 0.2, label: "10% off" });
 
-    const expired = await previewCouponAction(storeAId, "OLD50", 50000);
+    const expired = await previewCouponAction("ignored", "OLD50");
     expect(expired.valid).toBe(false);
 
-    const missing = await previewCouponAction(storeAId, "NOPE", 50000);
+    const missing = await previewCouponAction("ignored", "NOPE");
     expect(missing.valid).toBe(false);
   });
 });

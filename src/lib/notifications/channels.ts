@@ -25,10 +25,12 @@ export function renderNotificationTemplate(
 
 export class MockNotificationChannel implements NotificationChannel {
   readonly providerName = "MOCK";
-  async send(input: { to: string; subject?: string; body: string }): Promise<{ ok: boolean }> {
-    if (process.env.NODE_ENV !== "production") {
-      console.info(`[NOTIFY:MOCK] to=${input.to} subject="${input.subject ?? ""}" body="${input.body.slice(0, 80)}"`);
+  async send(input: { to: string; subject?: string; body: string }): Promise<{ ok: boolean; error?: string }> {
+    // A mock never reports success in production (rule 8, AC-NOT).
+    if (process.env.NODE_ENV === "production") {
+      return { ok: false, error: "No message provider is connected." };
     }
+    console.info(`[NOTIFY:MOCK] to=${input.to} subject="${input.subject ?? ""}" body="${input.body.slice(0, 80)}"`);
     return { ok: true };
   }
 }
@@ -157,7 +159,7 @@ export async function dispatchStoreNotification(input: {
         recipient: input.email,
         status: res.ok ? "SENT" : "FAILED",
         provider: mockChannel.providerName,
-        sentAt: res.ok ? new Date() : null,
+        sentAt: res.ok ? new Date() : null, errorMessage: res.error ?? null,
       },
     });
     if (res.ok) sentCount += 1;
@@ -176,7 +178,7 @@ export async function dispatchStoreNotification(input: {
         recipient: input.phone,
         status: res.ok ? "SENT" : "FAILED",
         provider: mockChannel.providerName,
-        sentAt: res.ok ? new Date() : null,
+        sentAt: res.ok ? new Date() : null, errorMessage: res.error ?? null,
       },
     });
     if (res.ok) sentCount += 1;
@@ -195,7 +197,7 @@ export async function dispatchStoreNotification(input: {
         recipient: input.phone,
         status: res.ok ? "SENT" : "FAILED",
         provider: mockChannel.providerName,
-        sentAt: res.ok ? new Date() : null,
+        sentAt: res.ok ? new Date() : null, errorMessage: res.error ?? null,
       },
     });
     if (res.ok) sentCount += 1;

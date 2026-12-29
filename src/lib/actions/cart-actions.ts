@@ -14,6 +14,7 @@ import {
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { parseIntegerInRange } from "@/lib/validation";
 import { resolveSellableLine, SELLABLE_MESSAGES } from "@/lib/catalog/sellable";
+import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 
 export type CartActionResult = { error: string | null };
 
@@ -48,11 +49,14 @@ function upsertItem(
 }
 
 export async function addToCartAction(
-  storeId: string,
   subdomainParam: string,
   productId: string,
   formData: FormData
 ): Promise<CartActionResult> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return { error: STORE_UNAVAILABLE };
+  const { storeId, path } = target;
+
   const quantity = parseIntegerInRange(formData.get("quantity") ?? 1, 1, 99);
   if (quantity === null) return { error: "Choose a quantity between 1 and 99." };
 
@@ -70,18 +74,21 @@ export async function addToCartAction(
     await saveGuestCart(storeId, upsertItem(items, productId, variantId, quantity));
   }
 
-  revalidatePath(`/storefront/${subdomainParam}/cart`);
-  revalidatePath(`/storefront/${subdomainParam}`);
+  revalidatePath(`${path}/cart`);
+  revalidatePath(path);
   return { error: null };
 }
 
 export async function setCartItemQuantityAction(
-  storeId: string,
   subdomainParam: string,
   productId: string,
   variantId: string | undefined,
   formData: FormData
 ): Promise<void> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return;
+  const { storeId, path } = target;
+
   const quantity = parseIntegerInRange(formData.get("quantity") ?? 0, 0, 99);
   if (quantity === null) return;
 
@@ -101,16 +108,19 @@ export async function setCartItemQuantityAction(
     await saveGuestCart(storeId, next);
   }
 
-  revalidatePath(`/storefront/${subdomainParam}/cart`);
+  revalidatePath(`${path}/cart`);
 }
 
 export async function removeFromCartAction(
-  storeId: string,
   subdomainParam: string,
   productId: string,
   variantId: string | undefined,
   _formData: FormData
 ): Promise<void> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return;
+  const { storeId, path } = target;
+
   void _formData;
   const shopper = await getAuthenticatedShopper(storeId);
   if (shopper) {
@@ -124,11 +134,15 @@ export async function removeFromCartAction(
     );
   }
 
-  revalidatePath(`/storefront/${subdomainParam}/cart`);
+  revalidatePath(`${path}/cart`);
 }
 
-export async function clearCartAction(storeId: string, subdomainParam: string): Promise<void> {
+export async function clearCartAction(subdomainParam: string): Promise<void> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return;
+  const { storeId, path } = target;
+
   await clearCart(storeId);
-  revalidatePath(`/storefront/${subdomainParam}/cart`);
-  revalidatePath(`/storefront/${subdomainParam}`);
+  revalidatePath(`${path}/cart`);
+  revalidatePath(path);
 }

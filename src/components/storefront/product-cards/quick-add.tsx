@@ -13,7 +13,6 @@ export function QuickAddProductCard({ product, subdomainParam }: ProductCardProp
   const [added, setAdded] = useState(false);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
-  const storeIdFallback = product.storeId;
 
   return (
     <div className="group relative">
@@ -38,7 +37,7 @@ export function QuickAddProductCard({ product, subdomainParam }: ProductCardProp
             const formData = new FormData();
             formData.set("quantity", "1");
             startTransition(async () => {
-              const result = await addToCartAction(storeIdFallback, subdomainParam, product.id, formData);
+              const result = await addToCartAction(subdomainParam, product.id, formData);
               if (result.error) {
                 // Options must be chosen, or the item is gone: the product page explains which.
                 router.push(storefrontPath(subdomainParam, `/products/${product.slug}`));

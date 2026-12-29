@@ -6,13 +6,11 @@ import { addToCartAction } from "@/lib/actions/cart-actions";
 import { Button } from "@/components/ui/button";
 
 export function AddToCartForm({
-  storeId,
   subdomainParam,
   productId,
   variantId,
   maxQuantity,
 }: {
-  storeId: string;
   subdomainParam: string;
   productId: string;
   variantId?: string;
@@ -49,7 +47,7 @@ export function AddToCartForm({
           formData.set("quantity", String(quantity));
           if (variantId) formData.set("variantId", variantId);
           startTransition(async () => {
-            const result = await addToCartAction(storeId, subdomainParam, productId, formData);
+            const result = await addToCartAction(subdomainParam, productId, formData);
             setError(result.error);
             setAdded(result.error === null);
             router.refresh();

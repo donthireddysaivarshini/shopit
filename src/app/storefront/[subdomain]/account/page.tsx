@@ -57,5 +57,5 @@ export default async function ShopperAccountPage({
     };
   }
 
-  return <ShopperAccountPanel storeId={store.id} subdomainParam={subdomain} shopper={viewData} />;
+  return <ShopperAccountPanel subdomainParam={subdomain} shopper={viewData} />;
 }

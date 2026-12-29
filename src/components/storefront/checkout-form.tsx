@@ -21,7 +21,6 @@ export type SavedCheckoutAddress = {
 const initialState: CheckoutState = { error: null };
 
 export function CheckoutForm({
-  storeId,
   subdomainParam,
   initialCoupon = "",
   initialCustomer = null,
@@ -31,7 +30,6 @@ export function CheckoutForm({
   freeShippingThresholdInPaise = 99900,
   flatShippingInPaise = 0,
 }: {
-  storeId: string;
   subdomainParam: string;
   initialCoupon?: string;
   initialCustomer?: { name: string; email: string; phone: string } | null;
@@ -55,7 +53,7 @@ export function CheckoutForm({
   const [discountCode, setDiscountCode] = useState(initialCoupon);
   const [paymentMethod, setPaymentMethod] = useState(firstEligible?.provider ?? "");
 
-  const boundAction = checkoutAction.bind(null, storeId, subdomainParam);
+  const boundAction = checkoutAction.bind(null, subdomainParam);
   const [state, formAction, pending] = useActionState(boundAction, initialState);
 
   const selectedOption = paymentOptions.find((o) => o.provider === paymentMethod) ?? firstEligible;

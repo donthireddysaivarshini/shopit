@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
+import { visitStore } from "../lib/request-context";
 
 const mockedSessionUser = vi.hoisted(() => ({ id: "", email: "" }));
 const mockedCart = vi.hoisted(() => ({ items: [] as { productId: string; variantId?: string; quantity: number }[] }));
@@ -15,6 +16,7 @@ vi.mock("next/navigation", () => ({
     throw new Error("NEXT_NOT_FOUND");
   }),
 }));
+vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(async () => (mockedSessionUser.id ? { user: mockedSessionUser } : null)),
 }));
@@ -52,6 +54,7 @@ describe("Multi-tenant isolation (Integration)", () => {
   let storeBProductId: string;
 
   beforeAll(async () => {
+    visitStore(`a-${suffix}`);
     const template = await prisma.template.findFirstOrThrow();
 
     const userA = await prisma.user.create({
@@ -180,7 +183,7 @@ describe("Multi-tenant isolation (Integration)", () => {
     const fd = new FormData();
     fd.set("quantity", "1");
 
-    await addToCartAction(storeAId, `a-${suffix}`, storeBProductId, fd);
+    await addToCartAction(`a-${suffix}`, storeBProductId, fd);
     expect(mockedCart.items).toHaveLength(0);
   });
 
@@ -194,7 +197,7 @@ describe("Multi-tenant isolation (Integration)", () => {
     fd.set("city", "Pune");
     fd.set("pincode", "411001");
 
-    const res = await checkoutAction(storeAId, `a-${suffix}`, { error: null }, fd);
+    const res = await checkoutAction(`a-${suffix}`, { error: null }, fd);
     expect(res.error).toMatch(/not currently accepting orders/i);
   });
 

@@ -1,16 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
+import { cookieJar } from "../lib/request-context";
 import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-stores";
 
 /** C0 N-8 (AC-CUS-02): an order opens only for its owner or with a valid private link. */
-const jar = vi.hoisted(() => new Map<string, string>());
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
-    set: (name: string, value: string) => void jar.set(name, value),
-    delete: (name: string) => void jar.delete(name),
-  }),
-}));
+vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
@@ -46,7 +40,7 @@ describe("Order access", () => {
       },
     });
   });
-  beforeEach(() => jar.clear());
+  beforeEach(() => cookieJar.clear());
   afterAll(async () => {
     await prisma.creditNote.deleteMany({ where: { storeId: fx.storeA.id } });
     await prisma.invoice.deleteMany({ where: { storeId: fx.storeA.id } });
@@ -83,12 +77,12 @@ describe("Order access", () => {
       expect((await openLink(req(`?t=${encodeURIComponent(t)}`), ctx(fx.storeA.subdomain))).status, t).toBe(404);
     }
     expect((await openLink(req(`?t=${good}`), ctx(fx.storeB.subdomain))).status).toBe(404);
-    expect(jar.size).toBe(0);
+    expect(cookieJar.size).toBe(0);
   });
 
   it("the owner may open it, another customer may not", async () => {
     const as = (customerId: string) =>
-      jar.set(getShopperCookieName(fx.storeA.id), createShopperToken({ customerId, storeId: fx.storeA.id, phone: "+919811111111" }));
+      cookieJar.set(getShopperCookieName(fx.storeA.id), createShopperToken({ customerId, storeId: fx.storeA.id, phone: "+919811111111" }));
     as(ownerId);
     expect(await canAccessOrder(order)).toBe(true);
     const other = await prisma.customer.create({ data: { storeId: fx.storeA.id, phone: "+919822222222", name: "Other" } });

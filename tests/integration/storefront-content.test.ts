@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
+import { visitStore } from "../lib/request-context";
 import { buildProductWhere } from "@/lib/product-discovery";
 
 const mockedSessionUser = vi.hoisted(() => ({
@@ -10,6 +11,7 @@ const mockedSessionUser = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(async () => (mockedSessionUser.id ? { user: mockedSessionUser } : null)),
 }));
@@ -133,6 +135,7 @@ describe("Phase 8 Customiser Draft/Publish, CMS Pages, Filter & Review Moderatio
     const rev = await prisma.review.findUniqueOrThrow({ where: { id: reviewId } });
     expect(rev.isApproved).toBe(false);
 
+    visitStore(suffix);
     const contactFd = new FormData();
     contactFd.set("name", "Ananya");
     contactFd.set("email", "ananya@example.com");

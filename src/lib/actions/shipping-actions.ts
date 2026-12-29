@@ -15,6 +15,7 @@ import {
   SUPPORTED_SHIPPING_PROVIDERS,
 } from "@/lib/shipping/registry";
 import type { ShippingProviderKey } from "@/lib/shipping/types";
+import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 
 export async function saveShippingIntegrationAction(
   storeId: string,
@@ -32,7 +33,10 @@ export async function saveShippingIntegrationAction(
   }
 
   const provider = providerRaw.toUpperCase() as ShippingProviderKey;
-  if (!SUPPORTED_SHIPPING_PROVIDERS.includes(provider)) {
+  if (
+    !SUPPORTED_SHIPPING_PROVIDERS.includes(provider) ||
+    (provider === "MOCK" && process.env.NODE_ENV === "production")
+  ) {
     return { error: "Unsupported shipping provider.", success: null };
   }
 
@@ -260,11 +264,15 @@ function phoneTail(p: string): string {
 }
 
 export async function requestOrderReturnAction(
-  storeId: string,
+  subdomainParam: string,
   orderNumber: string,
   phone: string,
   reason: string
 ): Promise<{ ok: boolean; error?: string; returnId?: string }> {
+  const target = await getActionStore(subdomainParam);
+  if (!target || target.isPreview) return { ok: false, error: STORE_UNAVAILABLE };
+  const { storeId } = target;
+
   const cleanReason = reason.trim();
   if (!cleanReason || cleanReason.length < 3) {
     return { ok: false, error: "Please describe why you are requesting a return." };

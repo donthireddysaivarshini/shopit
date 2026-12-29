@@ -50,7 +50,6 @@ export default async function CartPage({ params }: { params: Promise<{ subdomain
                 <span className="font-medium">{name}</span> <span className="opacity-70">— {message}</span>
               </p>
               <RemoveCartLineButton
-                storeId={store.id}
                 subdomainParam={subdomain}
                 productId={item.productId}
                 variantId={item.variantId}
@@ -86,7 +85,6 @@ export default async function CartPage({ params }: { params: Promise<{ subdomain
                     <p className="text-sm opacity-70">{formatPaise(unitPrice)}</p>
                   </div>
                   <CartQuantityForm
-                    storeId={store.id}
                     subdomainParam={subdomain}
                     productId={product.id}
                     variantId={variant?.id}
@@ -99,7 +97,6 @@ export default async function CartPage({ params }: { params: Promise<{ subdomain
             })}
           </div>
           <CartSummaryPanel
-            storeId={store.id}
             subdomainParam={subdomain}
             subtotalInPaise={subtotal}
             freeShippingThresholdInPaise={store.freeShippingThresholdInPaise}

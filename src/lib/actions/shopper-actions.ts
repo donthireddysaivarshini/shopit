@@ -10,9 +10,12 @@ import {
   getAuthenticatedShopper,
   setShopperSessionCookie,
 } from "@/lib/shopper-auth";
-import { mergeGuestCartIntoCustomer } from "@/lib/cart";
+import { getCart, mergeGuestCartIntoCustomer } from "@/lib/cart";
+import { resolveSellableLine } from "@/lib/catalog/sellable";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { mergeGuestWishlistIntoCustomer } from "@/lib/wishlist";
 import { evaluateDiscountRule } from "@/lib/discounts/evaluator";
+import { getActionStore, getClientAddress, STORE_UNAVAILABLE } from "@/lib/request-store";
 
 export type ShopperOtpSendState = {
   error: string | null;
@@ -32,19 +35,18 @@ export type ShopperFormState = {
 };
 
 export async function sendShopperOtpAction(
-  storeId: string,
+  subdomainParam: string,
   _prev: ShopperOtpSendState,
   formData: FormData
 ): Promise<ShopperOtpSendState> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return { error: STORE_UNAVAILABLE, sent: false, phone: "" };
+  const { storeId } = target;
+
   const rawPhone = String(formData.get("phone") ?? "");
   const phone = normalizeIndianPhone(rawPhone);
   if (!phone) {
     return { error: "Enter a valid 10-digit Indian mobile number.", sent: false, phone: rawPhone };
-  }
-
-  const store = await prisma.store.findUnique({ where: { id: storeId }, select: { id: true, status: true } });
-  if (!store || store.status !== "ACTIVE") {
-    return { error: "Store is not currently accepting shopper sign-ins.", sent: false, phone };
   }
 
   const issued = await issueOtpChallenge({
@@ -66,11 +68,14 @@ export async function sendShopperOtpAction(
 }
 
 export async function verifyShopperOtpAction(
-  storeId: string,
   subdomainParam: string,
   _prev: ShopperOtpVerifyState,
   formData: FormData
 ): Promise<ShopperOtpVerifyState> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return { error: STORE_UNAVAILABLE, verified: false };
+  const { storeId, path } = target;
+
   const rawPhone = String(formData.get("phone") ?? "");
   const code = String(formData.get("code") ?? "").trim();
   const phone = normalizeIndianPhone(rawPhone);
@@ -111,19 +116,23 @@ export async function verifyShopperOtpAction(
     mergeGuestWishlistIntoCustomer(storeId, customer.id),
   ]);
 
-  revalidatePath(`/storefront/${subdomainParam}`);
-  revalidatePath(`/storefront/${subdomainParam}/account`);
-  revalidatePath(`/storefront/${subdomainParam}/cart`);
-  revalidatePath(`/storefront/${subdomainParam}/wishlist`);
+  revalidatePath(path);
+  revalidatePath(`${path}/account`);
+  revalidatePath(`${path}/cart`);
+  revalidatePath(`${path}/wishlist`);
   return { error: null, verified: true };
 }
 
-export async function logoutShopperAction(storeId: string, subdomainParam: string): Promise<void> {
+export async function logoutShopperAction(subdomainParam: string): Promise<void> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return;
+  const { storeId, path } = target;
+
   await clearShopperSessionCookie(storeId);
-  revalidatePath(`/storefront/${subdomainParam}`);
-  revalidatePath(`/storefront/${subdomainParam}/account`);
-  revalidatePath(`/storefront/${subdomainParam}/cart`);
-  revalidatePath(`/storefront/${subdomainParam}/wishlist`);
+  revalidatePath(path);
+  revalidatePath(`${path}/account`);
+  revalidatePath(`${path}/cart`);
+  revalidatePath(`${path}/wishlist`);
 }
 
 const profileSchema = z.object({
@@ -132,11 +141,14 @@ const profileSchema = z.object({
 });
 
 export async function updateShopperProfileAction(
-  storeId: string,
   subdomainParam: string,
   _prev: ShopperFormState,
   formData: FormData
 ): Promise<ShopperFormState> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return { error: STORE_UNAVAILABLE, success: null };
+  const { storeId, path } = target;
+
   const shopper = await getAuthenticatedShopper(storeId);
   if (!shopper) return { error: "Please sign in to update your profile.", success: null };
 
@@ -156,7 +168,7 @@ export async function updateShopperProfileAction(
     },
   });
 
-  revalidatePath(`/storefront/${subdomainParam}/account`);
+  revalidatePath(`${path}/account`);
   return { error: null, success: "Profile saved." };
 }
 
@@ -172,11 +184,14 @@ const addressSchema = z.object({
 });
 
 export async function saveShopperAddressAction(
-  storeId: string,
   subdomainParam: string,
   _prev: ShopperFormState,
   formData: FormData
 ): Promise<ShopperFormState> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return { error: STORE_UNAVAILABLE, success: null };
+  const { storeId, path } = target;
+
   const shopper = await getAuthenticatedShopper(storeId);
   if (!shopper) return { error: "Please sign in to save addresses.", success: null };
 
@@ -244,16 +259,19 @@ export async function saveShopperAddressAction(
     }
   });
 
-  revalidatePath(`/storefront/${subdomainParam}/account`);
-  revalidatePath(`/storefront/${subdomainParam}/checkout`);
+  revalidatePath(`${path}/account`);
+  revalidatePath(`${path}/checkout`);
   return { error: null, success: "Address saved." };
 }
 
 export async function setDefaultShopperAddressAction(
-  storeId: string,
   subdomainParam: string,
   addressId: string
 ): Promise<void> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return;
+  const { storeId, path } = target;
+
   const shopper = await getAuthenticatedShopper(storeId);
   if (!shopper) return;
 
@@ -272,15 +290,18 @@ export async function setDefaultShopperAddressAction(
     });
   });
 
-  revalidatePath(`/storefront/${subdomainParam}/account`);
-  revalidatePath(`/storefront/${subdomainParam}/checkout`);
+  revalidatePath(`${path}/account`);
+  revalidatePath(`${path}/checkout`);
 }
 
 export async function deleteShopperAddressAction(
-  storeId: string,
   subdomainParam: string,
   addressId: string
 ): Promise<void> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return;
+  const { storeId, path } = target;
+
   const shopper = await getAuthenticatedShopper(storeId);
   if (!shopper) return;
 
@@ -288,29 +309,50 @@ export async function deleteShopperAddressAction(
     where: { id: addressId, storeId, customerId: shopper.id },
   });
 
-  revalidatePath(`/storefront/${subdomainParam}/account`);
-  revalidatePath(`/storefront/${subdomainParam}/checkout`);
+  revalidatePath(`${path}/account`);
+  revalidatePath(`${path}/checkout`);
 }
 
 export type CouponPreviewResult =
   | { valid: true; code: string; discountInPaise: number; label: string }
   | { valid: false; error: string };
 
-export async function previewCouponAction(
-  storeId: string,
-  rawCode: string,
-  subtotalInPaise: number
-): Promise<CouponPreviewResult> {
-  const code = rawCode.trim().toUpperCase();
+/** The discount for the shopper's real bag. Amounts sent by the browser are not used (B-19). */
+export async function previewCouponAction(subdomainParam: string, rawCode: string): Promise<CouponPreviewResult> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return { valid: false, error: STORE_UNAVAILABLE };
+  const { storeId } = target;
+
+  const code = String(rawCode).trim().toUpperCase().slice(0, 50);
   if (!code) {
     return { valid: false, error: "Enter a coupon code." };
   }
 
+  const limit = await checkRateLimit({
+    key: `coupon:${storeId}:${await getClientAddress()}`,
+    limit: 20,
+    windowSeconds: 600,
+  });
+  if (!limit.allowed) {
+    return { valid: false, error: "Too many attempts. Please try again in a few minutes." };
+  }
+
+  const items = await getCart(storeId);
+  const products = await prisma.product.findMany({
+    where: { id: { in: items.map((item) => item.productId) }, storeId },
+    include: { variants: true },
+  });
+  const subtotalInPaise = items.reduce((sum, item) => {
+    const line = resolveSellableLine(products.find((p) => p.id === item.productId), item.variantId);
+    return sum + (line.ok ? line.unitPriceInPaise * item.quantity : 0);
+  }, 0);
+
   const discount = await prisma.discount.findUnique({
     where: { storeId_code: { storeId, code } },
   });
-  if (!discount) {
-    return { valid: false, error: `Coupon "${code}" does not exist.` };
+  // One answer for unknown and switched-off codes, so codes cannot be guessed.
+  if (!discount || !discount.isActive) {
+    return { valid: false, error: "This code can't be used on this order." };
   }
 
   return evaluateDiscountRule({ discount, subtotalInPaise });

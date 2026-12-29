@@ -32,7 +32,6 @@ export function FashionProductDetail({
           <div className="flex items-start justify-between gap-4">
             <h1 className="font-serif text-3xl font-light">{product.name}</h1>
             <WishlistButton
-              storeId={store.id}
               subdomainParam={subdomainParam}
               productId={product.id}
               isWishlisted={isWishlisted}
@@ -46,7 +45,6 @@ export function FashionProductDetail({
           {hasVariants ? (
             <div className="mt-4">
               <VariantSelector
-                storeId={store.id}
                 subdomainParam={subdomainParam}
                 productId={product.id}
                 basePriceInPaise={product.priceInPaise}
@@ -60,7 +58,6 @@ export function FashionProductDetail({
               </p>
               <div className="mt-8">
                 <AddToCartForm
-                  storeId={store.id}
                   subdomainParam={subdomainParam}
                   productId={product.id}
                   maxQuantity={product.inventory}

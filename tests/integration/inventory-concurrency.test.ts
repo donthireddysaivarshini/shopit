@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
+import { visitStore } from "../lib/request-context";
 import { buildMockWebhookCall } from "@/lib/phonepe/client";
 import { POST as orderWebhookPost } from "@/app/api/webhooks/phonepe/order/route";
 import { releaseExpiredStockReservations, reserveOrDeductStockTx } from "@/lib/inventory";
@@ -34,10 +35,7 @@ vi.mock("@/lib/cart", async (importOriginal) => {
     }),
   };
 });
-vi.mock("@/lib/order-access", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/order-access")>()),
-  grantOrderAccess: vi.fn(async () => undefined),
-}));
+vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
 vi.mock("@/lib/request-origin", () => ({
   getOrigin: vi.fn(async () => "http://localhost:3000"),
   getWebhookOrigin: vi.fn(() => "http://localhost:3000"),
@@ -73,6 +71,7 @@ describe("Phase 7 Concurrency, StockReservation Lifecycle & Restock (IT-02)", ()
       },
     });
     storeId = store.id;
+    visitStore(suffix);
 
     await prisma.storeMember.create({ data: { storeId, userId, role: "OWNER", isActive: true } });
     await prisma.subscription.create({ data: { storeId, planId: growth.id, status: "ACTIVE", provider: "MOCK" } });
@@ -137,7 +136,7 @@ describe("Phase 7 Concurrency, StockReservation Lifecycle & Restock (IT-02)", ()
     };
 
     const outcomes = await Promise.allSettled(
-      Array.from({ length: 5 }, (_, i) => checkoutAction(storeId, suffix, { error: null }, makeFd(i)))
+      Array.from({ length: 5 }, (_, i) => checkoutAction(suffix, { error: null }, makeFd(i)))
     );
 
     const redirects = outcomes.filter(

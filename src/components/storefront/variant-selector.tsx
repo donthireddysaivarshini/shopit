@@ -19,13 +19,11 @@ function getVariantOptionMap(variant: ProductVariant): Record<string, string> {
 }
 
 export function VariantSelector({
-  storeId,
   subdomainParam,
   productId,
   basePriceInPaise,
   variants,
 }: {
-  storeId: string;
   subdomainParam: string;
   productId: string;
   basePriceInPaise: number;
@@ -137,7 +135,6 @@ export function VariantSelector({
 
       <div className="mt-6">
         <AddToCartForm
-          storeId={storeId}
           subdomainParam={subdomainParam}
           productId={productId}
           variantId={selected?.id}

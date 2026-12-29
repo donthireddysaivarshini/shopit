@@ -9,7 +9,7 @@ import { themeSchema } from "@/lib/theme";
 import { slugify } from "@/lib/store-resolution";
 import { isSafeHttpUrl } from "@/lib/validation";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { getStoreByParam } from "@/lib/store-resolution";
+import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 import type { ProductCardStyle } from "@/generated/prisma/client";
 
 export type ContentActionState = { error: string | null; success: string | null };
@@ -238,10 +238,11 @@ export async function submitContactMessageAction(
   formData: FormData
 ): Promise<ContentActionState> {
   void _prevState;
-  const store = await getStoreByParam(subdomainParam);
-  if (!store || store.status !== "ACTIVE") {
-    return { error: "Store unavailable.", success: null };
+  const target = await getActionStore(subdomainParam);
+  if (!target || target.isPreview) {
+    return { error: STORE_UNAVAILABLE, success: null };
   }
+  const { store } = target;
 
   const parsed = contactSchema.safeParse({
     name: formData.get("name") ?? "",

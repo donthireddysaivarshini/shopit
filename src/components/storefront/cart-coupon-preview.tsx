@@ -9,13 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export function CartSummaryPanel({
-  storeId,
   subdomainParam,
   subtotalInPaise,
   freeShippingThresholdInPaise,
   flatShippingInPaise,
 }: {
-  storeId: string;
   subdomainParam: string;
   subtotalInPaise: number;
   freeShippingThresholdInPaise: number;
@@ -76,7 +74,7 @@ export function CartSummaryPanel({
           disabled={pending || !code.trim()}
           onClick={() => {
             startTransition(async () => {
-              const res = await previewCouponAction(storeId, code, subtotalInPaise);
+              const res = await previewCouponAction(subdomainParam, code);
               setPreview(res);
             });
           }}

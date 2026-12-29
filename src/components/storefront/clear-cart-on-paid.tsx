@@ -5,11 +5,9 @@ import { useRouter } from "next/navigation";
 import { clearCartAction } from "@/lib/actions/cart-actions";
 
 export function ClearCartOnPaid({
-  storeId,
   subdomainParam,
   isPaid,
 }: {
-  storeId: string;
   subdomainParam: string;
   isPaid: boolean;
 }) {
@@ -19,10 +17,10 @@ export function ClearCartOnPaid({
   useEffect(() => {
     if (!isPaid || ranRef.current) return;
     ranRef.current = true;
-    void clearCartAction(storeId, subdomainParam).then(() => {
+    void clearCartAction(subdomainParam).then(() => {
       router.refresh();
     });
-  }, [isPaid, storeId, subdomainParam, router]);
+  }, [isPaid, subdomainParam, router]);
 
   return null;
 }

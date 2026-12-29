@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { getStoreByParam } from "@/lib/store-resolution";
+import { getActionStore } from "@/lib/request-store";
 
 export type ReviewFormState = { error: string | null };
 
@@ -24,13 +24,14 @@ export async function submitReviewAction(
     return { error: "Please select a rating from 1 to 5." };
   }
 
-  const store = await getStoreByParam(subdomainParam);
-  if (!store || store.status !== "ACTIVE") {
+  const target = await getActionStore(subdomainParam);
+  if (!target || target.isPreview) {
     return { error: "This store is not accepting reviews." };
   }
+  const { store, path } = target;
 
   const product = await prisma.product.findFirst({
-    where: { id: productId, storeId: store.id, isActive: true },
+    where: { id: productId, storeId: store.id, isActive: true, deletedAt: null },
     select: { id: true },
   });
   if (!product) {
@@ -39,7 +40,7 @@ export async function submitReviewAction(
 
   await prisma.review.create({ data: { productId, authorName, rating, comment } });
 
-  revalidatePath(`/storefront/${subdomainParam}`);
-  revalidatePath(`/storefront/${subdomainParam}/products/${productSlug}`);
+  revalidatePath(path);
+  revalidatePath(`${path}/products/${productSlug}`);
   return { error: null };
 }

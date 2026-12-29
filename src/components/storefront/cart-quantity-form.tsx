@@ -5,14 +5,12 @@ import { useRouter } from "next/navigation";
 import { setCartItemQuantityAction, removeFromCartAction } from "@/lib/actions/cart-actions";
 
 export function CartQuantityForm({
-  storeId,
   subdomainParam,
   productId,
   variantId,
   quantity,
   maxQuantity,
 }: {
-  storeId: string;
   subdomainParam: string;
   productId: string;
   variantId?: string;
@@ -31,7 +29,7 @@ export function CartQuantityForm({
           const formData = new FormData();
           formData.set("quantity", event.target.value);
           startTransition(async () => {
-            await setCartItemQuantityAction(storeId, subdomainParam, productId, variantId, formData);
+            await setCartItemQuantityAction(subdomainParam, productId, variantId, formData);
             router.refresh();
           });
         }}
@@ -48,7 +46,7 @@ export function CartQuantityForm({
         disabled={pending}
         onClick={() => {
           startTransition(async () => {
-            await removeFromCartAction(storeId, subdomainParam, productId, variantId, new FormData());
+            await removeFromCartAction(subdomainParam, productId, variantId, new FormData());
             router.refresh();
           });
         }}

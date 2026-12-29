@@ -61,7 +61,7 @@ export default async function OrderConfirmationPage({
 
   return (
     <div className="mx-auto max-w-lg text-center">
-      <ClearCartOnPaid storeId={store.id} subdomainParam={subdomain} isPaid={isGood} />
+      <ClearCartOnPaid subdomainParam={subdomain} isPaid={isGood} />
       <OrderStatusPoller
         orderId={order.id}
         initialStatus={order.status}

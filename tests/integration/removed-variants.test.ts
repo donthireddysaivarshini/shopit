@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
+import { cookieJar, visitStore } from "../lib/request-context";
 import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-stores";
 
 /**
@@ -8,17 +9,9 @@ import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-sto
  * also from a cart that already holds it, and stays readable in old orders.
  */
 const session = vi.hoisted(() => ({ id: "", email: "", name: "Owner", sessionVersion: 1 }));
-const jar = vi.hoisted(() => new Map<string, string>());
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
-    set: (name: string, value: string) => void jar.set(name, value),
-    delete: (name: string) => void jar.delete(name),
-  }),
-  headers: async () => new Headers({ host: "demo.localhost:3000" }),
-}));
+vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);
@@ -89,7 +82,8 @@ describe("C0 N-1: removed variants are not for sale", () => {
   });
 
   beforeEach(() => {
-    jar.clear();
+    cookieJar.clear();
+    visitStore(fx.storeA.subdomain);
     session.id = "";
   });
 
@@ -99,28 +93,28 @@ describe("C0 N-1: removed variants are not for sale", () => {
   });
 
   it("refuses to add a removed variant to the bag", async () => {
-    const res = await addToCartAction(storeId, "demo", productId, form({ variantId: removedId, quantity: "1" }));
+    const res = await addToCartAction("ignored", productId, form({ variantId: removedId, quantity: "1" }));
     expect(await getGuestCart(storeId)).toEqual([]);
     expect(res.error).toMatch(/no longer available/i);
   });
 
   it("refuses a product with options when none was chosen", async () => {
-    const res = await addToCartAction(storeId, "demo", productId, form({ quantity: "1" }));
+    const res = await addToCartAction("ignored", productId, form({ quantity: "1" }));
     expect(await getGuestCart(storeId)).toEqual([]);
     expect(res.error).toMatch(/choose/i);
   });
 
   it("still adds a variant that is for sale", async () => {
-    const res = await addToCartAction(storeId, "demo", productId, form({ variantId: keptId, quantity: "2" }));
+    const res = await addToCartAction("ignored", productId, form({ variantId: keptId, quantity: "2" }));
     expect(res.error).toBeNull();
     expect(await getGuestCart(storeId)).toEqual([{ productId, variantId: keptId, quantity: 2 }]);
   });
 
   it("does not change the quantity of a removed variant, but allows removing it", async () => {
     await saveGuestCart(storeId, [{ productId, variantId: removedId, quantity: 1 }]);
-    await setCartItemQuantityAction(storeId, "demo", productId, removedId, form({ quantity: "3" }));
+    await setCartItemQuantityAction("ignored", productId, removedId, form({ quantity: "3" }));
     expect(await getGuestCart(storeId)).toEqual([{ productId, variantId: removedId, quantity: 1 }]);
-    await setCartItemQuantityAction(storeId, "demo", productId, removedId, form({ quantity: "0" }));
+    await setCartItemQuantityAction("ignored", productId, removedId, form({ quantity: "0" }));
     expect(await getGuestCart(storeId)).toEqual([]);
   });
 
@@ -133,7 +127,7 @@ describe("C0 N-1: removed variants are not for sale", () => {
     ["a product line without a chosen option", () => [{ productId, quantity: 1 }]],
   ])("checkout refuses an old bag holding %s and creates no order", async (_label, items) => {
     await saveGuestCart(storeId, items());
-    const res = await checkoutAction(storeId, "demo", { error: null }, form(SHOPPER));
+    const res = await checkoutAction("ignored", { error: null }, form(SHOPPER));
     expect(res.error).toMatch(/no longer available|choose/i);
     expect(await prisma.order.count({ where: { storeId } })).toBe(0);
   });

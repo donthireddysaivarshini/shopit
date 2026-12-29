@@ -4,8 +4,13 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getGuestWishlist, saveGuestWishlist } from "@/lib/wishlist";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
+import { getActionStore } from "@/lib/request-store";
 
-export async function toggleWishlistAction(storeId: string, subdomainParam: string, productId: string): Promise<void> {
+export async function toggleWishlistAction(subdomainParam: string, productId: string): Promise<void> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return;
+  const { storeId, path } = target;
+
   const product = await prisma.product.findFirst({
     where: { id: productId, storeId, isActive: true, deletedAt: null },
     select: { id: true },
@@ -32,7 +37,7 @@ export async function toggleWishlistAction(storeId: string, subdomainParam: stri
     await saveGuestWishlist(storeId, next);
   }
 
-  revalidatePath(`/storefront/${subdomainParam}`);
-  revalidatePath(`/storefront/${subdomainParam}/wishlist`);
-  revalidatePath(`/storefront/${subdomainParam}/account`);
+  revalidatePath(path);
+  revalidatePath(`${path}/wishlist`);
+  revalidatePath(`${path}/account`);
 }

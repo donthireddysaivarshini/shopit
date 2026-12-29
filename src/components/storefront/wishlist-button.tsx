@@ -6,12 +6,10 @@ import clsx from "clsx";
 import { toggleWishlistAction } from "@/lib/actions/wishlist-actions";
 
 export function WishlistButton({
-  storeId,
   subdomainParam,
   productId,
   isWishlisted,
 }: {
-  storeId: string;
   subdomainParam: string;
   productId: string;
   isWishlisted: boolean;
@@ -25,7 +23,7 @@ export function WishlistButton({
       disabled={pending}
       onClick={() => {
         startTransition(async () => {
-          await toggleWishlistAction(storeId, subdomainParam, productId);
+          await toggleWishlistAction(subdomainParam, productId);
           router.refresh();
         });
       }}

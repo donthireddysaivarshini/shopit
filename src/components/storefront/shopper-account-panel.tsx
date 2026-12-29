@@ -52,26 +52,24 @@ const initialVerify: ShopperOtpVerifyState = { error: null, verified: false };
 const initialForm: ShopperFormState = { error: null, success: null };
 
 export function ShopperAccountPanel({
-  storeId,
   subdomainParam,
   shopper,
 }: {
-  storeId: string;
   subdomainParam: string;
   shopper: ShopperAccountViewData | null;
 }) {
   const router = useRouter();
-  const [sendState, sendAction, sending] = useActionState(sendShopperOtpAction.bind(null, storeId), initialSend);
+  const [sendState, sendAction, sending] = useActionState(sendShopperOtpAction.bind(null, subdomainParam), initialSend);
   const [verifyState, verifyAction, verifying] = useActionState(
-    verifyShopperOtpAction.bind(null, storeId, subdomainParam),
+    verifyShopperOtpAction.bind(null, subdomainParam),
     initialVerify
   );
   const [profileState, profileAction, savingProfile] = useActionState(
-    updateShopperProfileAction.bind(null, storeId, subdomainParam),
+    updateShopperProfileAction.bind(null, subdomainParam),
     initialForm
   );
   const [addressState, addressAction, savingAddress] = useActionState(
-    saveShopperAddressAction.bind(null, storeId, subdomainParam),
+    saveShopperAddressAction.bind(null, subdomainParam),
     initialForm
   );
   const [showAddressForm, setShowAddressForm] = useState(false);
@@ -157,7 +155,7 @@ export function ShopperAccountPanel({
           disabled={pendingAction}
           onClick={() => {
             startTransition(async () => {
-              await logoutShopperAction(storeId, subdomainParam);
+              await logoutShopperAction(subdomainParam);
               router.refresh();
             });
           }}
@@ -268,7 +266,7 @@ export function ShopperAccountPanel({
                       disabled={pendingAction}
                       onClick={() => {
                         startTransition(async () => {
-                          await setDefaultShopperAddressAction(storeId, subdomainParam, addr.id);
+                          await setDefaultShopperAddressAction(subdomainParam, addr.id);
                           router.refresh();
                         });
                       }}
@@ -282,7 +280,7 @@ export function ShopperAccountPanel({
                     disabled={pendingAction}
                     onClick={() => {
                       startTransition(async () => {
-                        await deleteShopperAddressAction(storeId, subdomainParam, addr.id);
+                        await deleteShopperAddressAction(subdomainParam, addr.id);
                         router.refresh();
                       });
                     }}

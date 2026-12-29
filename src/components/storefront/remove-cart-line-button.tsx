@@ -5,13 +5,11 @@ import { useRouter } from "next/navigation";
 import { removeFromCartAction } from "@/lib/actions/cart-actions";
 
 export function RemoveCartLineButton({
-  storeId,
   subdomainParam,
   productId,
   variantId,
   label,
 }: {
-  storeId: string;
   subdomainParam: string;
   productId: string;
   variantId?: string;
@@ -27,7 +25,7 @@ export function RemoveCartLineButton({
       aria-label={`Remove ${label}`}
       onClick={() =>
         startTransition(async () => {
-          await removeFromCartAction(storeId, subdomainParam, productId, variantId, new FormData());
+          await removeFromCartAction(subdomainParam, productId, variantId, new FormData());
           router.refresh();
         })
       }

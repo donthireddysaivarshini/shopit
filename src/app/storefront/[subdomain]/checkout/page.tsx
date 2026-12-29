@@ -74,7 +74,6 @@ export default async function CheckoutPage({
     <div>
       <h1 className="mb-6 text-2xl font-semibold">Checkout</h1>
       <CheckoutForm
-        storeId={store.id}
         subdomainParam={subdomain}
         initialCoupon={typeof sp.coupon === "string" ? sp.coupon.trim().toUpperCase() : ""}
         initialCustomer={
