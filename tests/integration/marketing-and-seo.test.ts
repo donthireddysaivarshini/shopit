@@ -4,9 +4,11 @@ import { prisma } from "@/lib/db";
 vi.mock("@/lib/dal", () => ({
   requireStorePermission: async () => ({ user: { id: "u1" }, role: "OWNER" }),
 }));
+vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn() }));
 
-import { subscribeNewsletterAction } from "@/lib/actions/marketing-actions";
+import { subscribeNewsletterAction } from "@/lib/actions/shop-actions";
+import { visitStore } from "../lib/request-context";
 import { GET as sitemapGet } from "@/app/api/storefront/[subdomain]/sitemap.xml/route";
 import { GET as feedGet } from "@/app/api/storefront/[subdomain]/feed.xml/route";
 
@@ -68,9 +70,11 @@ describe("Phase 15 SEO Sitemap, Product Feed & Newsletter (Integration)", () => 
     expect(feedRes.status).toBe(200);
     expect(await feedRes.text()).toContain("350.00 INR");
 
-    const sub = await subscribeNewsletterAction(storeId, "fan@example.com");
-    expect(sub.ok).toBe(true);
-    const bad = await subscribeNewsletterAction(storeId, "not-an-email");
-    expect(bad.ok).toBe(false);
+    visitStore(suffix);
+    // The store comes from the address the shopper is on, whatever the page sends.
+    expect(await subscribeNewsletterAction("another-store", " Fan@Example.com ")).toEqual({ error: null });
+    expect(await subscribeNewsletterAction(suffix, "fan@example.com")).toEqual({ error: null });
+    expect(await prisma.newsletterSubscriber.findMany({ where: { storeId }, select: { email: true } })).toEqual([{ email: "fan@example.com" }]);
+    expect((await subscribeNewsletterAction(suffix, "not-an-email")).error).toMatch(/valid email/);
   });
 });

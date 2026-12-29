@@ -1,6 +1,7 @@
 import type { CustomFieldDefinition } from "@/generated/prisma/client";
 import { fieldFormName, parseCustomFieldValues, type CustomFieldValues } from "@/lib/custom-fields";
 import { Input, Label } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 export function DynamicCustomFields({
   definitions,
@@ -50,6 +51,18 @@ export function DynamicCustomFields({
                   </option>
                 ))}
               </select>
+            </div>
+          );
+        }
+
+        if (def.fieldType === "TEXTAREA") {
+          return (
+            <div key={def.id}>
+              <Label htmlFor={name}>
+                {def.label}
+                {def.required && <span className="text-neutral-900"> *</span>}
+              </Label>
+              <Textarea id={name} name={name} rows={3} maxLength={2000} required={def.required} defaultValue={typeof currentValue === "string" ? currentValue : ""} />
             </div>
           );
         }

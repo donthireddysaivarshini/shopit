@@ -1,30 +1,10 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getCart } from "@/lib/cart";
 import { requireStorePermission } from "@/lib/dal";
 import { revalidatePath } from "next/cache";
-
-const emailSchema = z.string().trim().email("Enter a valid email address.").max(254);
-
-export async function subscribeNewsletterAction(
-  storeId: string,
-  rawEmail: string
-): Promise<{ ok: boolean; error?: string }> {
-  const parsed = emailSchema.safeParse(rawEmail.toLowerCase());
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid email." };
-  }
-
-  await prisma.newsletterSubscriber.upsert({
-    where: { storeId_email: { storeId, email: parsed.data } },
-    create: { storeId, email: parsed.data },
-    update: { unsubscribedAt: null },
-  });
-  return { ok: true };
-}
 
 export async function captureAbandonedCartAction(
   storeId: string,

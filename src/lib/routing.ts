@@ -29,6 +29,8 @@ function storePath(param: string, pathname: string): string {
   const status = pathname.match(/^\/api\/orders\/([^/]+)\/status$/);
   if (status) return `/api/storefront/${param}/orders/${status[1]}/status`;
 
+  if (pathname === "/api/search/suggest") return `/api/storefront/${param}/search/suggest`;
+
   return `/storefront/${param}${pathname === "/" ? "" : pathname}`;
 }
 

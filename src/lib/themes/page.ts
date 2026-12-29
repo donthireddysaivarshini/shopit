@@ -60,7 +60,7 @@ export async function loadThemeFrame(store: Store, param: string) {
   const frame: FrameData = {
     storeId: store.id,
     storeName: store.name,
-    paths: { home: path("/"), search: path("/search"), account: path("/account"), wishlist: path("/wishlist"), cart: path("/cart"), track: path("/track"), contact: path("/contact") },
+    paths: { home: path("/"), search: path("/search"), suggest: isPreviewParam(param) ? path("/api/search/suggest") : "/api/search/suggest", account: path("/account"), wishlist: path("/wishlist"), cart: path("/cart"), track: path("/track"), contact: path("/contact") },
     signedIn: Boolean(session),
     cartCount: cart.reduce((sum, item) => sum + item.quantity, 0),
     wishlistCount: wishlist.length,
@@ -71,5 +71,5 @@ export async function loadThemeFrame(store: Store, param: string) {
     paymentMethods: [...new Set(payments.flatMap((p) => PAYMENT_NAMES[p.provider] ?? []))],
     mustShowPoweredBy: !(plan && isSubscriptionEntitledNow(plan) && parseEntitlements(plan.plan.entitlements).removePoweredBy),
   };
-  return { ...theme, frame };
+  return { ...theme, frame, wishlist };
 }

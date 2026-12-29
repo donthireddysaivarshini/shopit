@@ -13,7 +13,7 @@ export async function GET(
   }
 
   const baseUrl = await getCanonicalOrigin(store);
-  const hidden = ["/cart", "/checkout", "/account", "/wishlist", "/order", "/track", "/preview", "/api"];
+  const hidden = ["/cart", "/checkout", "/account", "/wishlist", "/order", "/track", "/preview", "/api", "/search"];
   const body = `User-agent: *\nAllow: /\n${hidden.map((p) => `Disallow: ${p}\n`).join("")}Sitemap: ${baseUrl}/sitemap.xml\n`;
   return new NextResponse(body, {
     status: 200,

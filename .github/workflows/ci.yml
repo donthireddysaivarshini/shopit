@@ -88,6 +88,14 @@ jobs:
       - run: npx prisma db seed
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test --shard=${{ matrix.shard }}/3
+      # The two shops of milestone A on a computer and a phone, for a look by a person.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: two-shops-screenshots-${{ matrix.shard }}
+          path: two-shops-screenshots
+          if-no-files-found: ignore
+          retention-days: 30
 
   container:
     name: Image starts as migrate, web and worker (AC-OPS-03)

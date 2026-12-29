@@ -9,13 +9,14 @@ import { fontClasses } from "./fonts";
 import type { FashionGlobals } from "./manifest";
 import type * as defs from "./sections";
 import { Announcements, BackToTop, MobileMenu, StickyShell } from "./sections/client";
+import { Messages, NewsletterForm, SearchField, ShopProvider, WhatsAppButton } from "./shop-client";
 import { Heading, Photo, RichText, SmartLink } from "./ui";
 
 /** Everything the frame of a page needs to know about the store and the shopper. */
 export type FrameData = {
   storeId: string;
   storeName: string;
-  paths: { home: string; search: string; account: string; wishlist: string; cart: string; track: string; contact: string };
+  paths: { home: string; search: string; suggest: string; account: string; wishlist: string; cart: string; track: string; contact: string };
   signedIn: boolean;
   cartCount: number;
   wishlistCount: number;
@@ -28,7 +29,7 @@ export type FrameData = {
   mustShowPoweredBy: boolean;
 };
 
-export function PageRoot({ globals, children }: { globals: FashionGlobals; children: ReactNode }) {
+export function PageRoot({ globals, shop, children }: { globals: FashionGlobals; shop: { param: string; storeId: string; wishlist: string[] }; children: ReactNode }) {
   const t = globals.typography;
   return (
     <div
@@ -40,7 +41,10 @@ export function PageRoot({ globals, children }: { globals: FashionGlobals; child
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-(--c-bg) focus:p-3 focus:text-(--c-text)">
         Skip to content
       </a>
-      {children}
+      <ShopProvider shop={shop}>
+        {children}
+        <Messages />
+      </ShopProvider>
     </div>
   );
 }
@@ -147,12 +151,7 @@ export function Header({ section, globals, frame }: { section: SectionOf<typeof 
             <Logo globals={globals} frame={frame} dot={s.logoAccentDot} />
           </div>
           <div className="order-3 flex items-center justify-end">
-            {search && s.searchStyle === "box" && (
-              <form action={frame.paths.search} role="search" className="mr-3 flex items-center border-b border-(--line) max-lg:hidden">
-                <Search {...icon} className="h-4 w-4" />
-                <input type="search" name="q" aria-label="Search products" placeholder="Search" className="h-10 w-36 bg-transparent px-2 text-xs outline-none placeholder:text-(--quiet) xl:w-48" />
-              </form>
-            )}
+            {s.searchStyle === "box" && <SearchField action={frame.paths.search} suggestPath={frame.paths.suggest} />}
             {search && (
               <Link href={frame.paths.search} aria-label="Search" className={clsx("flex h-11 w-11 items-center justify-center", s.searchStyle === "box" && "lg:hidden")}>
                 <Search {...icon} />
@@ -257,7 +256,13 @@ export function Footer({ section, globals, frame }: { section: SectionOf<typeof 
         </div>,
       ];
     }
-    return [];
+    return [
+      <div key={block.id}>
+        <Heading size="sm" className="mb-3">{block.settings.heading}</Heading>
+        {block.settings.text && <p className="mb-3 text-(--quiet)">{block.settings.text}</p>}
+        <NewsletterForm buttonLabel={block.settings.buttonLabel || "Sign up"} successMessage="Thank you for signing up." />
+      </div>,
+    ];
   });
   return (
     <footer data-section={section.id} className="mt-auto text-[0.9em]" style={schemeStyle(s.colorScheme)}>
@@ -292,9 +297,7 @@ export function FloatingButtons({ globals, frame }: { globals: FashionGlobals; f
     <>
       {globals.social.backToTop && <BackToTop />}
       {globals.social.whatsappButton && digits.length >= 10 && (
-        <a href={`https://wa.me/${digits.length === 10 ? `91${digits}` : digits}`} target="_blank" rel="noopener noreferrer" className="fixed right-4 bottom-5 z-40 inline-flex min-h-11 items-center rounded-full bg-(--c-primary) px-5 text-xs font-medium text-(--c-primary-text) shadow-lg">
-          Chat on WhatsApp
-        </a>
+        <WhatsAppButton number={digits.length === 10 ? `91${digits}` : digits} />
       )}
     </>
   );

@@ -81,6 +81,7 @@ export const config = {
     "/feed.xml",
     "/order/:path*",
     "/api/orders/:path*",
+    "/api/search/:path*",
     "/storefront/:path*",
     "/api/storefront/:path*",
     "/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)",

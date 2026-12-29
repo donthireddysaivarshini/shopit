@@ -5,9 +5,9 @@ import { AnnouncementBar, FloatingButtons, Footer, Header, PageRoot } from "@/te
 
 /** The frame of every page of a store with the fashion template. */
 export async function FashionShell({ store, param, notice, children }: { store: Parameters<typeof loadThemeFrame>[0]; param: string; notice: ReactNode; children: ReactNode }) {
-  const { globals, sections, frame } = await loadThemeFrame(store, param);
+  const { globals, sections, frame, wishlist } = await loadThemeFrame(store, param);
   return (
-    <PageRoot globals={globals}>
+    <PageRoot globals={globals} shop={{ param, storeId: store.id, wishlist }}>
       {notice}
       {sections.header.map((section) => {
         const s = section as never;

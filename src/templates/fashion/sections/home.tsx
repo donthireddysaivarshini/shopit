@@ -8,6 +8,7 @@ import type { IconKey, ResolvedCategory, ResolvedImage } from "../../core/settin
 import type { FashionGlobals } from "../manifest";
 import type * as defs from "../sections";
 import { Band, ButtonLink, Container, Heading, Photo, PhotoPlaceholder, ProductCard, ProductGrid, RichText, SectionTitle, SmartLink, Stars } from "../ui";
+import { NewsletterForm } from "../shop-client";
 import { Slides } from "./client";
 
 type Props<D> = { section: SectionOf<D>; globals: FashionGlobals; preview: boolean; promises: string[] };
@@ -405,6 +406,19 @@ export function RichTextSection({ section }: Props<typeof defs.richText>) {
       <div className={clsx("mx-auto space-y-5", s.width === "narrow" && "max-w-2xl", { left: "text-left", center: "text-center", right: "text-right" }[s.align])}>
         <Heading>{s.heading}</Heading>
         {s.text && <RichText text={s.text} />}
+      </div>
+    </Band>
+  );
+}
+
+export function Newsletter({ section }: Props<typeof defs.newsletter>) {
+  const { settings: s } = section;
+  return (
+    <Band id={section.id} settings={s} label={s.heading}>
+      <div className="mx-auto max-w-lg text-center">
+        <Heading>{s.heading}</Heading>
+        {s.text && <p className="mt-2 text-(--quiet)">{s.text}</p>}
+        <div className="mt-6"><NewsletterForm buttonLabel={s.buttonLabel || "Sign up"} successMessage={s.successMessage || "Thank you for signing up."} /></div>
       </div>
     </Band>
   );

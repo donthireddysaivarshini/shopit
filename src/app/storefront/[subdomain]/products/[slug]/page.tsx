@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { pageMetadata, plainExcerpt } from "@/lib/storefront-seo";
 import { storefrontPath } from "@/lib/storefront-url";
-import { FashionProductDetail } from "@/components/storefront/templates/fashion/ProductDetail";
+import { FashionProductPage, fashionProductMetadata } from "@/components/storefront/fashion-product";
 import { isSectioned } from "@/lib/themes/page";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { getRelatedProducts } from "@/lib/related-products";
@@ -21,6 +21,7 @@ export async function generateMetadata({
   const { subdomain, slug } = await params;
   const store = await getStoreByParam(subdomain);
   if (!store) return {};
+  if (isSectioned(store)) return fashionProductMetadata(store, slug);
   const product = await prisma.product.findFirst({
     where: { storeId: store.id, slug, ...SELLABLE_PRODUCT_WHERE },
     select: { name: true, slug: true, seoTitle: true, seoDescription: true, description: true, images: true },
@@ -36,12 +37,15 @@ export async function generateMetadata({
 
 export default async function StorefrontProductPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ subdomain: string; slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { subdomain, slug } = await params;
   const store = await getStoreByParam(subdomain);
   if (!store) notFound();
+  if (isSectioned(store)) return <FashionProductPage store={store} param={subdomain} slug={slug} searchParams={await searchParams} />;
 
   const product = await prisma.product.findUnique({
     where: { storeId_slug: { storeId: store.id, slug } },
@@ -73,7 +77,7 @@ export default async function StorefrontProductPage({
     getWishlist(store.id),
   ]);
 
-  const ProductDetail = isSectioned(store) ? FashionProductDetail : getTemplateComponents(store.template.key).ProductDetail;
+  const { ProductDetail } = getTemplateComponents(store.template.key);
   const chartHeaders = Array.isArray(product.sizeChart?.headers) ? (product.sizeChart.headers as string[]) : [];
   const chartImage = product.sizeChart?.imageMediaId
     ? await prisma.mediaAsset.findFirst({ where: { id: product.sizeChart.imageMediaId, storeId: store.id }, select: { url: true, alt: true } })

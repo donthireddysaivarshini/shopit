@@ -6,6 +6,7 @@ import { formatPaise } from "@/lib/money";
 import type { ColorScheme, ProductCardData, ResolvedImage, ResolvedLink } from "../core/settings";
 import { schemeStyle } from "./css";
 import type { FashionGlobals } from "./manifest";
+import { WishlistHeart } from "./shop-client";
 
 const SPACE = { none: 0, small: 1.5, medium: 3.5, large: 6 } as const;
 type Space = keyof typeof SPACE;
@@ -131,7 +132,7 @@ export function Stars({ value, label }: { value: number; label: string }) {
 
 const percentOff = (p: ProductCardData) => (p.mrpInPaise ? Math.floor((1 - p.priceInPaise / p.mrpInPaise) * 100) : 0);
 
-export function ProductCard({ product, globals, sizes = "(min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw", actions }: { product: ProductCardData; globals: FashionGlobals; sizes?: string; actions?: ReactNode }) {
+export function ProductCard({ product, globals, sizes = "(min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw" }: { product: ProductCardData; globals: FashionGlobals; sizes?: string }) {
   const card = globals.productCard;
   const off = percentOff(product);
   const badge = !product.inStock ? "Sold out" : product.isNew ? "New" : off > 0 ? `${off}% off` : null;
@@ -189,18 +190,22 @@ export function ProductCard({ product, globals, sizes = "(min-width: 1024px) 25v
           </p>
         )}
       </div>
-      {actions && <div className="absolute top-2 right-2 z-10">{actions}</div>}
+      {card.showWishlist && (
+        <div className="absolute top-0 right-0 z-10">
+          <WishlistHeart productId={product.id} name={product.name} />
+        </div>
+      )}
     </article>
   );
 }
 
 const GRID = { "3": "lg:grid-cols-3", "4": "lg:grid-cols-4", "5": "lg:grid-cols-5" } as const;
 
-export function ProductGrid({ products, globals, columns = "4", mobileColumns = "2" }: { products: ProductCardData[]; globals: FashionGlobals; columns?: keyof typeof GRID; mobileColumns?: "1" | "2" }) {
+export function ProductGrid({ products, globals, columns = "4", mobileColumns = "2", id }: { id?: string; products: ProductCardData[]; globals: FashionGlobals; columns?: keyof typeof GRID; mobileColumns?: "1" | "2" }) {
   return (
-    <ul className={clsx("grid gap-x-(--gap-grid) gap-y-10", mobileColumns === "1" ? "grid-cols-1" : "grid-cols-2", "md:grid-cols-3", GRID[columns])}>
+    <ul id={id} className={clsx("grid gap-x-(--gap-grid) gap-y-10", mobileColumns === "1" ? "grid-cols-1" : "grid-cols-2", "md:grid-cols-3", GRID[columns])}>
       {products.map((product) => (
-        <li key={product.id}>
+        <li key={product.id} data-product={product.id}>
           <ProductCard product={product} globals={globals} />
         </li>
       ))}

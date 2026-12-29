@@ -12,6 +12,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag, unstable_cach
 vi.mock("next/font/google", async () => (await import("../lib/fonts-mock")).default);
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
+  useRouter: () => ({}),
   redirect: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
@@ -234,7 +235,7 @@ describe("Phase 4: store designs", () => {
         const out = renderToStaticMarkup(createElement("div", null, createElement(Sections, { sections: sections.home, globals: globals as unknown as FashionGlobals, preview: true, promises: ["Secure online payment"] })));
         expect(out, def.type).not.toMatch(/undefined|\[object|NaN/);
         const words = Object.values(section.settings).filter((v): v is string => typeof v === "string" && v.startsWith("T-heading"));
-        if (full && words.length > 0 && !sections.home[0].empty && !["recently_viewed", "newsletter"].includes(def.type)) expect(out, def.type).toContain("T-heading");
+        if (full && words.length > 0 && !sections.home[0].empty && def.type !== "recently_viewed") expect(out, def.type).toContain("T-heading");
       }
     }
   });

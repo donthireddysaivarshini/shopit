@@ -3,8 +3,9 @@ import type { RenderedSection } from "@/lib/themes/resolve";
 import type { FashionGlobals } from "./manifest";
 import { fashionManifest } from "./manifest";
 import * as home from "./sections/home";
+import { RecentlyViewed } from "./sections/recent";
 
-type SectionProps = { section: RenderedSection; globals: FashionGlobals; preview: boolean; promises: string[] };
+type SectionProps = { section: RenderedSection; globals: FashionGlobals; preview: boolean; promises: string[]; /** The product this page is about. */ exclude?: string };
 
 /** Which component draws which section. Main parts of pages are drawn by their page. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each component declares the settings of its own section
@@ -24,6 +25,8 @@ const COMPONENTS: Record<string, ComponentType<any>> = {
   trust_badges: home.TrustBadges,
   video: home.VideoSection,
   rich_text: home.RichTextSection,
+  newsletter: home.Newsletter,
+  recently_viewed: RecentlyViewed,
 };
 
 export function Sections({ sections, main, ...rest }: Omit<SectionProps, "section"> & { sections: RenderedSection[]; main?: Record<string, React.ReactNode> }) {

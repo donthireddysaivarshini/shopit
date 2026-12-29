@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
@@ -24,12 +25,8 @@ export async function createCustomFieldDefinitionAction(
   }
 
   const label = String(formData.get("label") ?? "").trim();
-  const fieldType = String(formData.get("fieldType") ?? "TEXT") as
-    | "TEXT"
-    | "NUMBER"
-    | "BOOLEAN"
-    | "SELECT"
-    | "COLOR_SWATCH";
+  const fieldType = z.enum(["TEXT", "TEXTAREA", "NUMBER", "BOOLEAN", "SELECT", "COLOR_SWATCH"]).safeParse(formData.get("fieldType") ?? "TEXT").data;
+  if (!fieldType) return { error: "Choose the kind of field." };
   const required = formData.get("required") === "on";
   const optionsRaw = String(formData.get("options") ?? "");
 

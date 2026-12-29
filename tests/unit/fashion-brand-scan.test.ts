@@ -12,7 +12,7 @@ const FORBIDDEN = [
 
 describe("Fashion template contains no store content", () => {
   it("has no brand name, phone number, email, picture address or price in any file", () => {
-    const roots = ["src/templates", "src/components/storefront/templates/fashion"];
+    const roots = ["src/templates", "src/components/storefront"];
     const offenders = roots.flatMap((root) =>
       readdirSync(root, { recursive: true, encoding: "utf8" })
         .filter((file) => /\.tsx?$/.test(file))

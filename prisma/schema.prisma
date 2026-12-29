@@ -512,6 +512,7 @@ enum CustomFieldType {
   BOOLEAN
   SELECT
   COLOR_SWATCH
+  TEXTAREA
 }
 
 model CustomFieldDefinition {
@@ -592,6 +593,8 @@ model Product {
   @@index([storeId, status, createdAt(sort: Desc)])
   @@index([storeId, deletedAt, status, createdAt(sort: Desc)])
   @@index([storeId, categoryId])
+  /// "Product_name_trgm_idx" on lower(name) exists too; Prisma cannot describe it (migration phase5_search).
+  @@index([tags], type: Gin)
 }
 
 model Category {

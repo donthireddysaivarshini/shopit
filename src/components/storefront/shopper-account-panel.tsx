@@ -97,7 +97,7 @@ export function ShopperAccountPanel({
                 id="shopper-phone"
                 name="phone"
                 type="tel"
-                placeholder="9876543210"
+                placeholder="10-digit mobile number"
                 defaultValue={sendState.phone}
                 required
                 className="bg-white text-neutral-900"

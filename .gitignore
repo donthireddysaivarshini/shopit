@@ -17,3 +17,4 @@ playwright/.cache/
 
 # Images uploaded while developing (production uses object storage)
 /public/uploads/
+/two-shops-screenshots/

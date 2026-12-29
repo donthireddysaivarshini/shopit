@@ -9,6 +9,7 @@ const initialState: FormState = { error: null };
 
 const FIELD_TYPES = [
   { value: "TEXT", label: "Text" },
+  { value: "TEXTAREA", label: "Long text" },
   { value: "NUMBER", label: "Number" },
   { value: "BOOLEAN", label: "Yes / No" },
   { value: "SELECT", label: "Dropdown" },

@@ -60,6 +60,15 @@ export async function createStoreAction(_prevState: FormState, formData: FormDat
     await tx.domain.create({ data: subdomainDomainRow(created) });
     await createSystemCollectionsTx(tx, created.id);
     await ensureStoreThemeTx(tx, created.id, template.key);
+    if (template.key === "fashion") {
+      // Shown as "Fabric & care" on the product page; ordinary fields the merchant can change or delete.
+      await tx.customFieldDefinition.createMany({
+        data: [
+          { storeId: created.id, scope: "PRODUCT", key: "fabric", label: "Fabric", fieldType: "TEXT", sortOrder: 0 },
+          { storeId: created.id, scope: "PRODUCT", key: "care_instructions", label: "Care instructions", fieldType: "TEXTAREA", sortOrder: 1 },
+        ],
+      });
+    }
     await tx.storeMember.create({
       data: { storeId: created.id, userId: user.id, role: "OWNER", isActive: true },
     });
