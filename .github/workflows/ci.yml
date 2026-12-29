@@ -103,7 +103,12 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-      - run: docker build --build-arg NEXT_PUBLIC_ROOT_DOMAIN=shopit.test -t shopit-app .
+      - name: Build the image
+        # The reason of a failure becomes an annotation, readable without opening the log.
+        run: |
+          set -o pipefail
+          docker build --progress=plain --build-arg NEXT_PUBLIC_ROOT_DOMAIN=shopit.test -t shopit-app . 2>&1 | tee build.log || {
+            echo "::error title=Image build::$(grep -iE 'error|failed|fetch' build.log | tail -12 | cut -c1-200 | tr '\n' '|')"; exit 1; }
       - name: Refuses to start without settings, and names them (AC-OPS-07)
         run: |
           set +e
