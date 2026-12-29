@@ -27,9 +27,11 @@ export default defineConfig({
   },
   webServer: {
     command: "npm run dev",
-    url: baseURL,
+    // The health endpoint compiles fast and needs no outside downloads, unlike the landing page.
+    url: `${baseURL}/api/health`,
+    stdout: "pipe",
     reuseExistingServer: !process.env.CI,
-    timeout: 120000,
+    timeout: 240000,
   },
   projects: [
     {
