@@ -36,7 +36,7 @@ test("change, preview, publish, go back, and share a private link", async ({ pag
   // A colour: at once, without asking the server.
   await sections.getByRole("button", { name: "Colours" }).click();
   await page.route("**/customize**", (route) => (route.request().method() === "POST" ? new Promise(() => undefined) : route.continue()));
-  await settings.getByLabel("Main colour").locator("xpath=following-sibling::input").fill("#1f3d7a");
+  await settings.getByLabel("Main colour", { exact: true }).locator("xpath=following-sibling::input").fill("#1f3d7a");
   await expect(preview.locator('[data-template="fashion"]')).toHaveCSS("--c-primary", "#1f3d7a", { timeout: 1000 });
   await page.unroute("**/customize**", undefined);
   await page.reload();
@@ -123,7 +123,7 @@ test("a menu and a page made in the dashboard appear in the shop", async ({ page
   test.setTimeout(150_000);
   const storeId = await newFashionStore(page, Date.now());
   await page.goto(`/dashboard/stores/${storeId}/pages/new`);
-  await page.getByLabel("Title").fill("Our dyers");
+  await page.getByLabel("Title", { exact: true }).fill("Our dyers");
   await page.getByLabel("Text", { exact: true }).fill("## Who we are\n\nWe work with **indigo**.");
   await expect(page.getByRole("region", { name: "Result" }).getByRole("heading", { name: "Who we are" })).toBeVisible();
   await page.getByLabel("Add to a menu").selectOption({ label: "Main menu" });
