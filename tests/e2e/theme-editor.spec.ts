@@ -58,8 +58,10 @@ test("change, preview, publish, go back, and share a private link", async ({ pag
   await expect(preview.getByRole("heading", { name: "Made to order" })).toBeVisible({ timeout: 25_000 });
 
   // A click in the preview opens the settings of that section.
-  await preview.getByRole("heading", { name: "Dyed in small vats" }).click();
+  // The whole slide is a link: the first click selects and does not leave the page.
+  await preview.getByRole("link", { name: "Shop now" }).click();
   await expect(settings.getByRole("heading", { name: "Hero slider" })).toBeVisible();
+  await expect(preview.getByRole("heading", { name: "Dyed in small vats" })).toBeVisible();
 
   // A private link for a person without an account; the store itself is not open yet.
   await page.getByLabel("More").selectOption("share");

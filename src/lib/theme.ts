@@ -1,3 +1,4 @@
+import { readableOn } from "@/templates/core/colors";
 import { z } from "zod";
 import { isSafeMediaUrl } from "@/lib/validation";
 
@@ -27,6 +28,8 @@ export const DEFAULT_THEME: StoreTheme = {
 export function themeCssVars(theme: StoreTheme): React.CSSProperties {
   return {
     "--store-primary": theme.primaryColor,
+    // Text on buttons in the main colour: black or white, whichever is easier to read.
+    "--c-primary-text": readableOn(theme.primaryColor),
     "--store-secondary": theme.secondaryColor,
     "--store-glow": `0 8px 30px -6px color-mix(in srgb, ${theme.primaryColor} 45%, transparent)`,
     "--store-primary-soft": `color-mix(in srgb, ${theme.primaryColor} 12%, transparent)`,
