@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { DeleteProductButton } from "@/components/dashboard/delete-product-button";
+import { BulkEdit, ProductRowButton } from "@/components/dashboard/product-list-tools";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -21,12 +22,13 @@ export default async function ProductsPage({ params, searchParams }: { params: P
     return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="view products" />;
   }
   const canWrite = hasStorePermission(ctx.role, "CATALOG_WRITE");
+  const canEditRows = canWrite && query.status !== "DELETED";
   const base = `/dashboard/stores/${storeId}/products`;
 
   const [{ items, total, page, pages }, categories, collections] = await Promise.all([
     listProducts(storeId, query),
     getCategoryChoices(storeId),
-    prisma.collection.findMany({ where: { storeId }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.collection.findMany({ where: { storeId }, orderBy: { name: "asc" }, select: { id: true, name: true, type: true } }),
   ]);
   const { page: _page, ...filters } = query;
   void _page;
@@ -61,6 +63,7 @@ export default async function ProductsPage({ params, searchParams }: { params: P
           <option value="ACTIVE">Active</option>
           <option value="DRAFT">Draft</option>
           <option value="ARCHIVED">Archived</option>
+          <option value="DELETED">Deleted</option>
         </Select>
         <Select name="category" defaultValue={query.category ?? ""} aria-label="Category" className="max-w-44">
           <option value="">All categories</option>
@@ -87,10 +90,12 @@ export default async function ProductsPage({ params, searchParams }: { params: P
           {active.length > 0 ? "No matching products found." : "No products yet. Add your first product, or import a spreadsheet."}
         </div>
       ) : (
+        <BulkEdit storeId={storeId} categories={categories} collections={collections.filter((c) => c.type === "MANUAL")}>
         <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
           <table className="w-full text-sm">
             <thead className="border-b border-neutral-200 bg-neutral-50 text-left text-xs uppercase text-neutral-500">
               <tr>
+                {canEditRows && <th className="px-4 py-3"><span className="sr-only">Select</span></th>}
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Stock</th>
@@ -105,6 +110,11 @@ export default async function ProductsPage({ params, searchParams }: { params: P
                 const stock = counts.reduce((sum, n) => sum + n, 0);
                 return (
                   <tr key={product.id}>
+                    {canEditRows && (
+                      <td className="px-4 py-3">
+                        <input type="checkbox" name="productId" value={product.id} aria-label={`Select ${product.name}`} />
+                      </td>
+                    )}
                     <td className="px-4 py-3 font-medium text-neutral-900">
                       <span className="flex items-center gap-3">
                         {product.images[0] ? (
@@ -120,7 +130,7 @@ export default async function ProductsPage({ params, searchParams }: { params: P
                         </span>
                       </span>
                     </td>
-                    <td className="px-4 py-3">{STATUS_LABEL[product.status]}</td>
+                    <td className="px-4 py-3">{product.deletedAt ? "Deleted" : STATUS_LABEL[product.status]}</td>
                     <td className="px-4 py-3">
                       {product.trackInventory ? stock : "Not tracked"}
                       {product.trackInventory && product.variants.length > 0 && ` in ${product.variants.length} variants`}
@@ -131,9 +141,11 @@ export default async function ProductsPage({ params, searchParams }: { params: P
                     <td className="px-4 py-3">{formatPaise(product.priceInPaise)}</td>
                     <td className="px-4 py-3 text-neutral-500">{product.category?.name ?? "-"}</td>
                     <td className="px-4 py-3 text-right">
-                      {canWrite && (
+                      {canWrite && product.deletedAt && <ProductRowButton storeId={storeId} productId={product.id} name={product.name} action="restore" />}
+                      {canEditRows && (
                         <span className="flex justify-end gap-3">
                           <Link href={`${base}/${product.id}`} className="text-sm text-neutral-900 hover:underline">Edit</Link>
+                          <ProductRowButton storeId={storeId} productId={product.id} name={product.name} action="duplicate" />
                           <DeleteProductButton storeId={storeId} productId={product.id} />
                         </span>
                       )}
@@ -144,6 +156,7 @@ export default async function ProductsPage({ params, searchParams }: { params: P
             </tbody>
           </table>
         </div>
+        </BulkEdit>
       )}
       <nav aria-label="Pages" className="flex items-center gap-4 text-sm text-neutral-600">
         {page > 1 && <Link href={pageLink(page - 1)} className="underline">Previous</Link>}

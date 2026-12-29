@@ -256,3 +256,129 @@ export async function deleteProduct(storeId: string, productId: string): Promise
   ]);
   return true;
 }
+
+async function freeSlugTx(tx: Tx, storeId: string, wanted: string): Promise<string> {
+  const taken = new Set((await tx.product.findMany({ where: { storeId, slug: { startsWith: wanted } }, select: { slug: true } })).map((p) => p.slug));
+  if (!taken.has(wanted)) return wanted;
+  let n = 2;
+  while (taken.has(`${wanted}-${n}`)) n++;
+  return `${wanted}-${n}`;
+}
+
+/** A draft copy with the same details, photos and variants. Stock and codes are not copied: they belong to real pieces. */
+export async function duplicateProduct(storeId: string, productId: string): Promise<{ id: string; name: string }> {
+  return prisma
+    .$transaction(async (tx) => {
+      const source = await tx.product.findFirst({
+        where: { id: productId, storeId, deletedAt: null },
+        include: {
+          variants: { where: { isActive: true } },
+          options: { include: { values: true } },
+          media: { include: { optionValue: { include: { option: true } } } },
+          faqs: true,
+          collections: { where: { collection: { type: "MANUAL" } } },
+        },
+      });
+      if (!source) throw new ProductSaveError("Product not found.");
+      const {
+        id: _id, createdAt: _created, updatedAt: _updated, variants, options, media, faqs, collections, imageAlts, customFields, dimensionsCm, ...details
+      } = source;
+      void [_id, _created, _updated];
+      const copy = await tx.product.create({
+        data: {
+          ...details,
+          imageAlts: imageAlts ?? {},
+          customFields: customFields ?? {},
+          dimensionsCm: dimensionsCm ?? undefined,
+          name: `${source.name.slice(0, 190)} (copy)`,
+          slug: await freeSlugTx(tx, storeId, `${source.slug}-copy`),
+          status: "DRAFT",
+          isActive: false,
+          isSample: false,
+          publishedAt: null,
+          salesCount: 0,
+          inventory: 0,
+          sku: null,
+          barcode: null,
+          variants: {
+            create: variants.map((v) => ({
+              title: v.title, optionValues: v.optionValues ?? {}, optionName: v.optionName, optionValue: v.optionValue, priceInPaise: v.priceInPaise,
+              mrpInPaise: v.mrpInPaise, priceAdjustmentInPaise: v.priceAdjustmentInPaise, weightGrams: v.weightGrams, sortOrder: v.sortOrder, inventory: 0,
+            })),
+          },
+          options: {
+            create: options.map((o) => ({
+              name: o.name, position: o.position, values: { create: o.values.map(({ value, position, swatchHex }) => ({ value, position, swatchHex })) },
+            })),
+          },
+          faqs: { create: faqs.map(({ question, answer, sortOrder }) => ({ question, answer, sortOrder })) },
+          collections: { create: collections.map(({ collectionId, position }) => ({ collectionId, position })) },
+        },
+        include: { options: { include: { values: true } } },
+      });
+      await tx.productMedia.createMany({
+        data: media.map((m) => ({
+          storeId, productId: copy.id, mediaId: m.mediaId, position: m.position, altOverride: m.altOverride,
+          optionValueId: copy.options.find((o) => o.name === m.optionValue?.option.name)?.values.find((v) => v.value === m.optionValue?.value)?.id ?? null,
+        })),
+      });
+      return { id: copy.id, name: copy.name };
+    }, TX)
+    .catch(uniqueSlugError);
+}
+
+/** Brings a deleted product back as a draft, under its old address when that is still free. */
+export async function restoreProduct(storeId: string, productId: string): Promise<void> {
+  await prisma
+    .$transaction(async (tx) => {
+      const product = await tx.product.findFirst({ where: { id: productId, storeId, deletedAt: { not: null } }, select: { slug: true } });
+      if (!product) throw new ProductSaveError("This product was already restored.");
+      const slug = await freeSlugTx(tx, storeId, product.slug.replace(/-deleted-[a-z0-9]{8}$/, ""));
+      await tx.product.update({ where: { id: productId, storeId }, data: { deletedAt: null, status: "DRAFT", isActive: false, slug } });
+    }, TX)
+    .catch(uniqueSlugError);
+}
+
+export type BulkChange =
+  | { kind: "status"; value: "DRAFT" | "ACTIVE" | "ARCHIVED" }
+  | { kind: "category"; value: string | null }
+  | { kind: "collection"; value: string }
+  | { kind: "tag"; value: string };
+
+/** One change for many products, all or nothing. Returns how many were changed. */
+export async function bulkChangeProducts(storeId: string, productIds: string[], change: BulkChange): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    const where = { storeId, deletedAt: null, id: { in: productIds } };
+    switch (change.kind) {
+      case "status": {
+        const active = change.value === "ACTIVE";
+        if (active) await tx.product.updateMany({ where: { ...where, publishedAt: null }, data: { publishedAt: new Date() } });
+        return (await tx.product.updateMany({ where, data: { status: change.value, isActive: active } })).count;
+      }
+      case "category": {
+        if (change.value && !(await tx.category.findFirst({ where: { id: change.value, storeId }, select: { id: true } }))) {
+          throw new ProductSaveError("This category no longer exists.");
+        }
+        return (await tx.product.updateMany({ where, data: { categoryId: change.value } })).count;
+      }
+      case "collection": {
+        const collection = await tx.collection.findFirst({ where: { id: change.value, storeId, type: "MANUAL" }, select: { id: true } });
+        if (!collection) throw new ProductSaveError("Choose a collection whose products you pick yourself.");
+        const products = await tx.product.findMany({ where, select: { id: true } });
+        const last = await tx.productCollection.aggregate({ where: { collectionId: collection.id }, _max: { position: true } });
+        const start = (last._max.position ?? -1) + 1;
+        const { count } = await tx.productCollection.createMany({
+          data: products.map((p, i) => ({ productId: p.id, collectionId: collection.id, position: start + i })),
+          skipDuplicates: true,
+        });
+        return count;
+      }
+      case "tag": {
+        const products = await tx.product.findMany({ where: { ...where, NOT: { tags: { has: change.value } } }, select: { id: true, tags: true, name: true } });
+        const full = products.find((p) => p.tags.length >= 20);
+        if (full) throw new ProductSaveError(`"${full.name}" already has 20 tags.`);
+        return (await tx.product.updateMany({ where: { storeId, id: { in: products.map((p) => p.id) } }, data: { tags: { push: change.value } } })).count;
+      }
+    }
+  }, TX);
+}

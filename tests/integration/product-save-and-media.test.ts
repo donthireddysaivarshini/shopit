@@ -23,7 +23,14 @@ vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => (session.id ? { user: ses
 import { POST as upload } from "@/app/api/uploads/route";
 import { deleteMediaAssetAction, updateMediaAssetAction } from "@/lib/actions/media-actions";
 import { saveStoreOptionPresetAction } from "@/lib/actions/option-preset-actions";
-import { createProductAction, deleteProductAction, updateProductAction } from "@/lib/actions/product-actions";
+import {
+  bulkUpdateProductsAction,
+  createProductAction,
+  deleteProductAction,
+  duplicateProductAction,
+  restoreProductAction,
+  updateProductAction,
+} from "@/lib/actions/product-actions";
 
 const COLOURS = ["Red", "Blue", "Green", "Black"];
 const SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
@@ -224,6 +231,43 @@ describe("Phase 3: saving products and the photo library", () => {
     await update(draft.id, { name: "Later", status: "ARCHIVED" });
     await update(draft.id, { name: "Later", status: "ACTIVE" });
     expect(await bySlug("later")).toMatchObject({ isActive: true, publishedAt });
+  });
+
+  it("duplicates as a draft without stock and codes, and restores a deleted product", async () => {
+    const photo = (await send(png)).body;
+    await create({
+      name: "Original", sku: "ORG", inventory: "0", mediaJson: [{ mediaId: photo.mediaId, alt: "Side", optionName: "Color", optionValue: "Red" }],
+      optionsJson: [{ name: "Color", values: [{ value: "Red", swatchHex: "#ff0000" }] }], variantsJson: [{ optionValues: { Color: "Red" }, inventory: 4, sku: "ORG-R" }],
+    });
+    const source = await bySlug("original");
+    await expect(duplicateProductAction(storeId, source.id)).rejects.toThrow("NEXT_REDIRECT");
+    await expect(duplicateProductAction(storeId, source.id)).rejects.toThrow("NEXT_REDIRECT");
+    const copy = await bySlug("original-copy");
+    expect(await bySlug("original-copy-2")).toBeTruthy();
+    expect(copy).toMatchObject({ name: "Original (copy)", status: "DRAFT", isActive: false, publishedAt: null, sku: null, images: source.images });
+    expect(copy.variants).toMatchObject([{ title: "Red", inventory: 0, sku: null }]);
+    expect(copy.media[0].optionValue).toMatchObject({ value: "Red", swatchHex: "#ff0000" });
+    expect(copy.media[0].optionValueId).not.toBe(source.media[0].optionValueId);
+
+    await deleteProductAction(storeId, source.id);
+    expect(await restoreProductAction(storeId, source.id)).toEqual({ error: null });
+    expect(await bySlug("original")).toMatchObject({ id: source.id, deletedAt: null, status: "DRAFT" });
+    expect((await restoreProductAction(storeId, source.id)).error).toMatch(/already restored/);
+  });
+
+  it("changes many products at once, but never those of another store", async () => {
+    await create({ name: "Bulk A", status: "DRAFT" });
+    await create({ name: "Bulk B", status: "DRAFT", tags: "sale" });
+    const [a, b] = [await bySlug("bulk-a"), await bySlug("bulk-b")];
+    const foreign = await prisma.product.create({ data: { storeId: fx.storeB.id, name: "F", slug: "f", description: "d", priceInPaise: 1, status: "DRAFT", isActive: false } });
+    const productIds = [a.id, b.id, foreign.id];
+    expect(await bulkUpdateProductsAction(storeId, { productIds, change: { kind: "status", value: "ACTIVE" } })).toEqual({ error: null, changed: 2 });
+    expect(await bySlug("bulk-a")).toMatchObject({ isActive: true, publishedAt: expect.any(Date) });
+    expect(await prisma.product.findUniqueOrThrow({ where: { id: foreign.id } })).toMatchObject({ status: "DRAFT" });
+    expect(await bulkUpdateProductsAction(storeId, { productIds, change: { kind: "tag", value: " Sale " } })).toEqual({ error: null, changed: 1 });
+    expect((await bySlug("bulk-b")).tags).toEqual(["sale"]);
+    const category = await prisma.category.create({ data: { storeId: fx.storeB.id, name: "B", slug: "b" } });
+    expect((await bulkUpdateProductsAction(storeId, { productIds, change: { kind: "category", value: category.id } })).error).toMatch(/no longer exists/);
   });
 
   it("saves reusable option lists for one store only", async () => {

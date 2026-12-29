@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
@@ -9,7 +10,15 @@ import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
 import { extractAndValidateCustomFields } from "@/lib/custom-fields";
 import { refreshStoreCollections } from "@/lib/catalog/collections";
 import { readProductForm } from "@/lib/catalog/product-input";
-import { createProduct, deleteProduct, ProductSaveError, updateProduct } from "@/lib/catalog/product-service";
+import {
+  bulkChangeProducts,
+  createProduct,
+  deleteProduct,
+  duplicateProduct,
+  ProductSaveError,
+  restoreProduct,
+  updateProduct,
+} from "@/lib/catalog/product-service";
 
 export type FormState = { error: string | null };
 
@@ -91,4 +100,63 @@ export async function deleteProductAction(storeId: string, productId: string): P
     });
   }
   revalidatePath(`/dashboard/stores/${storeId}/products`);
+}
+
+export async function duplicateProductAction(storeId: string, productId: string): Promise<FormState> {
+  let copyId: string;
+  try {
+    const { user } = await requireStorePermission(storeId, "CATALOG_WRITE");
+    await assertEntitlement(storeId, "create_product");
+    const copy = await duplicateProduct(storeId, productId);
+    copyId = copy.id;
+    await logActivity({ storeId, actorUserId: user.id, action: "PRODUCT_DUPLICATED", entityType: "Product", entityId: copy.id, metadata: { name: copy.name, from: productId } });
+  } catch (err) {
+    if (isExpected(err)) return { error: err.message };
+    throw err;
+  }
+  redirect(`/dashboard/stores/${storeId}/products/${copyId}`);
+}
+
+export async function restoreProductAction(storeId: string, productId: string): Promise<FormState> {
+  try {
+    const { user } = await requireStorePermission(storeId, "CATALOG_WRITE");
+    await assertEntitlement(storeId, "create_product");
+    await restoreProduct(storeId, productId);
+    await logActivity({ storeId, actorUserId: user.id, action: "PRODUCT_RESTORED", entityType: "Product", entityId: productId });
+  } catch (err) {
+    if (isExpected(err)) return { error: err.message };
+    throw err;
+  }
+  revalidatePath(`/dashboard/stores/${storeId}/products`);
+  return { error: null };
+}
+
+const bulkSchema = z.object({
+  productIds: z.array(z.string()).min(1, "Select at least one product.").max(100),
+  change: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("status"), value: z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]) }),
+    z.object({ kind: z.literal("category"), value: z.string().min(1).nullable() }),
+    z.object({ kind: z.literal("collection"), value: z.string().min(1) }),
+    z.object({
+      kind: z.literal("tag"),
+      value: z.string().trim().toLowerCase().min(1, "Type a tag.").max(40, "A tag can have at most 40 characters.").refine((v) => !v.includes(","), "Add one tag at a time."),
+    }),
+  ]),
+});
+
+export async function bulkUpdateProductsAction(storeId: string, input: z.input<typeof bulkSchema>): Promise<FormState & { changed?: number }> {
+  try {
+    const { user } = await requireStorePermission(storeId, "CATALOG_WRITE");
+    const parsed = bulkSchema.safeParse(input);
+    if (!parsed.success) return { error: parsed.error.issues[0].message };
+    const { productIds, change } = parsed.data;
+    const changed = await bulkChangeProducts(storeId, productIds, change);
+    await refreshStoreCollections(storeId);
+    await logActivity({ storeId, actorUserId: user.id, action: "PRODUCTS_BULK_UPDATED", entityType: "Product", metadata: { change: change.kind, value: change.value, changed } });
+    revalidatePath(`/dashboard/stores/${storeId}/products`);
+    return { error: null, changed };
+  } catch (err) {
+    if (isExpected(err)) return { error: err.message };
+    throw err;
+  }
 }

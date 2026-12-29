@@ -27,7 +27,7 @@ export async function listProducts(storeId: string, query: ProductListQuery) {
     and.push({ id: { in: low.map((row) => row.id) } });
   }
 
-  const where: Prisma.ProductWhereInput = { storeId, deletedAt: null, AND: and };
+  const where: Prisma.ProductWhereInput = { storeId, deletedAt: query.status === "DELETED" ? { not: null } : null, AND: and };
   const total = await prisma.product.count({ where });
   const pages = Math.max(1, Math.ceil(total / PRODUCTS_PER_PAGE));
   const page = Math.min(pages, Math.max(1, Math.floor(Number(query.page)) || 1));
