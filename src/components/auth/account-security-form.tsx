@@ -23,13 +23,14 @@ function Message({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function AccountSecurityForm({ email }: { email: string }) {
+export function AccountSecurityForm({ email, passwordChanged = false }: { email: string; passwordChanged?: boolean }) {
   const [state, formAction, pending] = useActionState(changePasswordAction, initialState);
   const [emailState, emailAction, sendingCode] = useActionState(requestEmailChangeAction, initialEmail);
   const [confirmState, confirmAction, confirming] = useActionState(confirmEmailChangeAction, initialState);
 
   return (
     <div className="space-y-8">
+      {passwordChanged && <Message>Password changed. All other devices were signed out.</Message>}
       <section className="rounded-2xl border border-neutral-200 bg-white p-6">
         <h2 className="text-base font-semibold text-black">Change password</h2>
         <p className="mt-1 text-xs text-neutral-500">
@@ -69,7 +70,7 @@ export function AccountSecurityForm({ email }: { email: string }) {
               autoComplete="new-password"
             />
           </div>
-          {(state.error || state.success) && <Message>{state.error ?? state.success}</Message>}
+          {state.error && <Message>{state.error}</Message>}
           <Button type="submit" disabled={pending}>
             {pending ? "Updating..." : "Update password"}
           </Button>

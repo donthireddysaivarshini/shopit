@@ -26,7 +26,7 @@ test("sign up with a template, change password and email, close and reopen the s
   await page.locator("#confirmPassword").fill("Second-Pass-123");
   await page.getByRole("button", { name: "Update password" }).click();
   await expect(page.getByText(/All other devices were signed out/)).toBeVisible({ timeout: 25_000 });
-  await page.reload();
+  await page.goto("/dashboard/account");
   await expect(page.getByRole("heading", { name: "Account security" })).toBeVisible();
   await other.goto("/dashboard/account");
   await expect(other).toHaveURL(/\/login/, { timeout: 25_000 });

@@ -17,6 +17,8 @@ vi.mock("next/navigation", () => ({
     throw new Error("NEXT_NOT_FOUND");
   },
 }));
+// Messages are delivered at once here; the queue itself is covered by email-outbox.test.ts.
+vi.mock("@/lib/queues", async (original) => ({ ...(await original<typeof import("@/lib/queues")>()), getQueue: () => null }));
 vi.mock("next-auth", () => ({ AuthError: class AuthError extends Error {} }));
 vi.mock("@/lib/auth", () => ({
   auth: async () => (session.id ? { user: { ...session } } : null),
@@ -167,7 +169,7 @@ describe("Merchant accounts", () => {
     const change = (currentPassword: string) =>
       changePasswordAction({ error: null }, form({ currentPassword, newPassword: "Another-Pass-1", confirmPassword: "Another-Pass-1" }));
     expect((await change("wrong")).error).toMatch(/incorrect/);
-    expect((await change(PASSWORD)).error).toBeNull();
+    expect(await redirectOf(change(PASSWORD))).toBe("/dashboard/account?password-changed=1");
     expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).sessionVersion).toBe(2);
     expect(signIn).toHaveBeenCalledWith("credentials", expect.objectContaining({ password: "Another-Pass-1", redirect: false }));
     expect(getCapturedEmails().at(-1)).toMatchObject({ to: user.email, subject: expect.stringMatching(/password was changed/) });
