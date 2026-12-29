@@ -37,7 +37,7 @@ describe("Phase 6 Catalog v2: Matrix Variants, SlugRedirects, Collections, CSV &
 
   beforeAll(async () => {
     const [template, growth] = await Promise.all([
-      prisma.template.findFirstOrThrow(),
+      prisma.template.findUniqueOrThrow({ where: { key: "minimal" } }),
       prisma.plan.findUniqueOrThrow({ where: { key: "growth" } }),
     ]);
 

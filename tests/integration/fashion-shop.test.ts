@@ -26,6 +26,8 @@ import { parseListingParams, type SearchParams } from "@/lib/catalog/listing";
 import { getListing, loadListingRows, type ListingBase } from "@/lib/catalog/listing-data";
 import { loadProductPage, loadRelated } from "@/lib/catalog/product-page";
 import { decideRoute } from "@/lib/routing";
+import { storeMetadata } from "@/lib/storefront-seo";
+import { getThemeForEditing, publishTheme, saveThemeDraft } from "@/lib/themes/store-themes";
 
 describe("Phase 5: fashion shop pages", () => {
   let fx: TwoStoreFixture;
@@ -142,6 +144,19 @@ describe("Phase 5: fashion shop pages", () => {
     expect(scripts).toHaveLength(1);
     expect(scripts[0]).not.toContain("</script>");
     expect(JSON.parse(scripts[0])).toMatchObject({ "@type": "Product", brand: { name: "Loomworks" }, offers: { price: "5000.00", priceCurrency: "INR", availability: "https://schema.org/InStock" } });
+  });
+
+  it("describes the shop with the words and pictures of its own design", async () => {
+    const photo = await prisma.mediaAsset.create({ data: { storeId: a, url: "https://a.example/stores/s/media/m/1080.webp" } });
+    const { document, revision } = await getThemeForEditing(a, "fashion");
+    Object.assign(document.templates.home.sections.hero.blocks!["slide-1"].settings, { heading: "Woven in Kutch", subheading: "Since 1970", desktopImage: { mediaId: photo.id, alt: "" } });
+    document.settings.brand.favicon = { mediaId: photo.id, alt: "" };
+    const actor = { storeId: a, templateKey: "fashion", userId: fx.storeA.ownerId };
+    await saveThemeDraft(actor, document, revision);
+    await publishTheme(actor);
+    expect(await storeMetadata(sub)).toMatchObject({
+      description: "Woven in Kutch. Since 1970", openGraph: { images: [photo.url] }, icons: { icon: "https://a.example/stores/s/media/m/320.webp" },
+    });
   });
 
   it("old addresses move for good, unknown and hidden ones are not found", async () => {

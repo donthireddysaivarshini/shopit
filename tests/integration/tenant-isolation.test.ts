@@ -55,7 +55,7 @@ describe("Multi-tenant isolation (Integration)", () => {
 
   beforeAll(async () => {
     visitStore(`a-${suffix}`);
-    const template = await prisma.template.findFirstOrThrow();
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
 
     const userA = await prisma.user.create({
       data: { email: `a_${suffix}@test.local`, name: "Merchant A", passwordHash: "x" },

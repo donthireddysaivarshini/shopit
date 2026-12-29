@@ -11,7 +11,7 @@ export async function createTwoStoreFixture(prefix: string): Promise<TwoStoreFix
   const suffix = `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const passwordHash = await bcrypt.hash("test-fixture-pass-123", 10);
 
-  const template = await prisma.template.findFirstOrThrow();
+  const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
   const [ownerA, ownerB] = await Promise.all([
     prisma.user.create({
       data: { email: `${suffix}_a@test.local`, name: "Fixture Owner A", passwordHash },

@@ -8,7 +8,7 @@ describe("Phase 17 Analytics v2 SQL KPIs & Customer CRM (Integration)", () => {
   let storeId: string;
 
   beforeAll(async () => {
-    const template = await prisma.template.findFirstOrThrow();
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
     const user = await prisma.user.create({
       data: { email: `${suffix}@test.local`, name: "P17 Owner", passwordHash: "x" },
     });

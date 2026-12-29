@@ -28,7 +28,7 @@ describe("Phase 13 Shipping, Courier Webhook, Returns & COD Remittance (Integrat
   let orderNumber: string;
 
   beforeAll(async () => {
-    const template = await prisma.template.findFirstOrThrow();
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
     const user = await prisma.user.create({
       data: { email: `${suffix}@test.local`, name: "P13 Owner", passwordHash: "x" },
     });

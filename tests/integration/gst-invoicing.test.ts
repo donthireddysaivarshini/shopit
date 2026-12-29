@@ -9,7 +9,7 @@ describe("Phase 14 Atomic GST InvoiceSequence, CreditNote & PDF (IT-05 Integrati
   const orderIds: string[] = [];
 
   beforeAll(async () => {
-    const template = await prisma.template.findFirstOrThrow();
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
     const user = await prisma.user.create({
       data: { email: `${suffix}@test.local`, name: "P14 Owner", passwordHash: "x" },
     });

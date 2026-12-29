@@ -30,7 +30,7 @@ describe("Phase 9 Custom Domains, Caddy On-Demand TLS Ask & Host Resolution (Int
 
   beforeAll(async () => {
     const [template, growth] = await Promise.all([
-      prisma.template.findFirstOrThrow(),
+      prisma.template.findUniqueOrThrow({ where: { key: "minimal" } }),
       prisma.plan.findUniqueOrThrow({ where: { key: "growth" } }),
     ]);
 

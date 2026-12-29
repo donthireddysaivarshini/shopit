@@ -30,7 +30,7 @@ describe("Phase 12 Orders v2 Transitions, Idempotent Restock, Manual Orders & CS
   let productId: string;
 
   beforeAll(async () => {
-    const template = await prisma.template.findFirstOrThrow();
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "minimal" } });
     const user = await prisma.user.create({
       data: { email: `${suffix}@test.local`, name: "P12 Owner", passwordHash: "x" },
     });

@@ -44,7 +44,7 @@ describe("Phase 5 Billing, Razorpay Webhooks, Dunning & Entitlements (IT-06, IT-
 
   beforeAll(async () => {
     const [template, starter, growth] = await Promise.all([
-      prisma.template.findFirstOrThrow(),
+      prisma.template.findUniqueOrThrow({ where: { key: "minimal" } }),
       prisma.plan.findUniqueOrThrow({ where: { key: "starter" } }),
       prisma.plan.findUniqueOrThrow({ where: { key: "growth" } }),
     ]);
