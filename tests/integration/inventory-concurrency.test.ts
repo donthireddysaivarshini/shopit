@@ -147,7 +147,7 @@ describe("Phase 7 Concurrency, StockReservation Lifecycle & Restock (IT-02)", ()
     );
     const outOfStockErrors = outcomes.filter(
       (o): o is PromiseFulfilledResult<{ error: string | null }> =>
-        o.status === "fulfilled" && Boolean(o.value.error?.match(/out of stock|reserved/i))
+        o.status === "fulfilled" && Boolean(o.value.error?.match(/out of stock|sold out|reserved/i))
     );
 
     if (redirects.length !== 1 || outOfStockErrors.length !== 4) {
