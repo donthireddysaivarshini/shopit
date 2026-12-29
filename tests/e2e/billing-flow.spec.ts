@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { signUp } from "./helpers";
 
 test("Merchant upgrades plan with promo coupon via Razorpay mock & sees GST invoice (E2E-12)", async ({
   page,
@@ -8,12 +9,7 @@ test("Merchant upgrades plan with promo coupon via Razorpay mock & sees GST invo
   const email = `e2e_bill_${ts}@test.local`;
   const subdomain = `e2e-bill-${ts}`;
 
-  await page.goto("/signup");
-  await page.fill("#name", "Billing Merchant");
-  await page.fill("#email", email);
-  await page.fill("#password", "Password123!");
-  await page.getByRole("button", { name: "Create account" }).click();
-  await page.waitForURL("**/dashboard**", { timeout: 25_000 });
+  await signUp(page, { name: "Billing Merchant", email: email, password: "Password123!" });
 
   await page.goto("/dashboard/stores/new");
   await page.fill("#name", "Billing Craft");

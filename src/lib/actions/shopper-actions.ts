@@ -12,10 +12,10 @@ import {
 } from "@/lib/shopper-auth";
 import { getCart, mergeGuestCartIntoCustomer } from "@/lib/cart";
 import { resolveSellableLine } from "@/lib/catalog/sellable";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
 import { mergeGuestWishlistIntoCustomer } from "@/lib/wishlist";
 import { evaluateDiscountRule } from "@/lib/discounts/evaluator";
-import { getActionStore, getClientAddress, STORE_UNAVAILABLE } from "@/lib/request-store";
+import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 
 export type ShopperOtpSendState = {
   error: string | null;
@@ -328,13 +328,8 @@ export async function previewCouponAction(subdomainParam: string, rawCode: strin
     return { valid: false, error: "Enter a coupon code." };
   }
 
-  const limit = await checkRateLimit({
-    key: `coupon:${storeId}:${await getClientAddress()}`,
-    limit: 20,
-    windowSeconds: 600,
-  });
-  if (!limit.allowed) {
-    return { valid: false, error: "Too many attempts. Please try again in a few minutes." };
+  if (!(await allowAttempt(`coupon:${storeId}`, { limit: 20, windowSeconds: 600 }))) {
+    return { valid: false, error: TOO_MANY };
   }
 
   const items = await getCart(storeId);

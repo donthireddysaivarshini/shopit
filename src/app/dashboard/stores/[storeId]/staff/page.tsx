@@ -23,12 +23,18 @@ export default async function StaffPage({ params }: { params: Promise<{ storeId:
     }),
   ]);
 
+  const messages = await prisma.notificationLog.findMany({
+    where: { storeId, dedupeKey: { in: invites.map((inv) => `invite:${inv.id}`) } },
+    select: { dedupeKey: true, status: true },
+  });
+  const deliveryOf = new Map(messages.map((m) => [m.dedupeKey, m.status]));
+
   return (
     <div className="max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-extrabold text-neutral-900">Staff &amp; permissions</h1>
         <p className="mt-1 text-sm text-neutral-500">
-          Invite team members with role-based access. Revoking access signs them out immediately.
+          Invite team members with role-based access. Removing someone ends their access to this store at once.
         </p>
       </div>
 
@@ -46,6 +52,7 @@ export default async function StaffPage({ params }: { params: Promise<{ storeId:
           email: inv.email,
           role: inv.role as StoreRoleType,
           expiresAt: inv.expiresAt.toISOString(),
+          emailStatus: deliveryOf.get(`invite:${inv.id}`) ?? null,
         }))}
       />
     </div>

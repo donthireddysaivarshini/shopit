@@ -1,7 +1,8 @@
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { sendEmailVerificationCode } from "@/lib/email/provider";
+import { isPlatformEmailConfigured } from "@/lib/email/provider";
+import { deliverSoon, queueEmail } from "@/lib/notifications/outbox";
 import type { OtpPurpose } from "@/generated/prisma/client";
 
 export interface OtpDeliveryResult {
@@ -10,7 +11,7 @@ export interface OtpDeliveryResult {
 }
 
 export interface OtpProvider {
-  send(target: string, code: string, purpose: OtpPurpose): Promise<OtpDeliveryResult>;
+  send(target: string, code: string, purpose: OtpPurpose, challengeId: string, expiresAt: Date): Promise<OtpDeliveryResult>;
 }
 
 class MockOtpProvider implements OtpProvider {
@@ -25,10 +26,20 @@ class MockOtpProvider implements OtpProvider {
   }
 }
 
+/** Emails go through the outbox, so a busy provider means a retry and not a lost code. */
 class EmailOtpProvider implements OtpProvider {
-  async send(target: string, code: string, purpose: OtpPurpose): Promise<OtpDeliveryResult> {
-    const result = await sendEmailVerificationCode({ to: target, code, purpose });
-    return { delivered: result.ok, channel: "email" };
+  async send(target: string, code: string, purpose: OtpPurpose, challengeId: string, expiresAt: Date): Promise<OtpDeliveryResult> {
+    if (!isPlatformEmailConfigured()) return { delivered: false, channel: "email" };
+    const logId = await queueEmail(prisma, {
+      type: purpose === "EMAIL_CHANGE" ? "EMAIL_CHANGE_CODE" : "VERIFY_EMAIL",
+      vars: {},
+      secrets: { code },
+      to: target,
+      dedupeKey: `otp:${challengeId}`,
+      notAfter: expiresAt,
+    });
+    await deliverSoon(logId);
+    return { delivered: true, channel: "email" };
   }
 }
 
@@ -116,7 +127,7 @@ export async function issueOtpChallenge(input: {
   });
 
   const provider = getOtpProvider(target);
-  const delivery = await provider.send(target, code, input.purpose);
+  const delivery = await provider.send(target, code, input.purpose, challenge.id, expiresAt);
   if (!delivery.delivered) {
     return { ok: false, error: "Could not deliver verification code. Please try again." };
   }

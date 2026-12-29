@@ -49,7 +49,7 @@ describe("RBAC, staff invitations, and session revocation (IT-08, SEC-01)", () =
     const template = await prisma.template.findFirstOrThrow();
 
     const owner = await prisma.user.create({
-      data: { email: `owner_${suffix}@test.local`, name: "Store Owner", passwordHash: "x" },
+      data: { email: `owner_${suffix}@test.local`, name: "Store Owner", passwordHash: "x", emailVerified: new Date() },
     });
     const staff = await prisma.user.create({
       data: { email: `staff_${suffix}@test.local`, name: "Staff Member", passwordHash: "x" },
@@ -220,7 +220,7 @@ describe("RBAC, staff invitations, and session revocation (IT-08, SEC-01)", () =
     await expect(updateOrderStatusAction(storeId, orderId, "FULFILLED")).rejects.toThrow(ForbiddenError);
   });
 
-  it("immediately invalidates existing JWT sessionVersion when owner revokes staff", async () => {
+  it("ends a removed person's access at their next click, without signing them out of other stores", async () => {
     const member = await prisma.storeMember.findUniqueOrThrow({
       where: { storeId_userId: { storeId, userId: staffId } },
     });
@@ -228,20 +228,13 @@ describe("RBAC, staff invitations, and session revocation (IT-08, SEC-01)", () =
     mockedSessionUser.id = ownerId;
     mockedSessionUser.email = `owner_${suffix}@test.local`;
     mockedSessionUser.sessionVersion = 1;
-
     await revokeStaffAction(storeId, member.id);
 
-    const updatedStaff = await prisma.user.findUniqueOrThrow({ where: { id: staffId } });
-    expect(updatedStaff.sessionVersion).toBe(2);
-
-    // Old JWT still carries sessionVersion: 1 -> must immediately redirect to /login
+    // Their session is untouched (A:R9), but this store no longer exists for them.
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: staffId } })).sessionVersion).toBe(1);
     mockedSessionUser.id = staffId;
     mockedSessionUser.email = `staff_${suffix}@test.local`;
-    mockedSessionUser.sessionVersion = 1;
-
-    await expect(updateOrderStatusAction(storeId, orderId, "FULFILLED")).rejects.toThrow(
-      "NEXT_REDIRECT:/login"
-    );
+    await expect(updateOrderStatusAction(storeId, orderId, "FULFILLED")).rejects.toThrow("NEXT_NOT_FOUND");
 
     const logs = await prisma.activityLog.findMany({
       where: { storeId },

@@ -509,6 +509,15 @@ export async function publishStoreAction(
     const ctx = await requireStorePermission(storeId, "BILLING_MANAGE");
     actorId = ctx.user.id;
     ownerId = ctx.store.ownerId;
+    // Only the platform lifts a suspension; a closed store is reopened in its settings.
+    if (ctx.store.status === "SUSPENDED") {
+      return {
+        error: ctx.store.deletionRequestedAt
+          ? "This store is closed. Reopen it in the store settings first."
+          : "This store is suspended. Please contact support.",
+        success: null,
+      };
+    }
   } catch (err) {
     if (err instanceof ForbiddenError) return { error: err.message, success: null };
     throw err;
@@ -542,7 +551,7 @@ export async function publishStoreAction(
   }
 
   await prisma.$transaction(async (tx) => {
-    await tx.store.update({ where: { id: storeId }, data: { status: "ACTIVE" } });
+    await tx.store.updateMany({ where: { id: storeId, status: { not: "SUSPENDED" } }, data: { status: "ACTIVE" } });
     await tx.storeProfile.upsert({
       where: { storeId },
       create: { storeId, onboardingStep: 8, onboardingCompletedAt: new Date() },

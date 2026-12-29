@@ -17,12 +17,13 @@ const initialState: FormState = { error: null };
 const initialOtpState: OtpSendState = { error: null, sentTo: null, devCode: null };
 
 export function LoginForm({
-  resetSuccess = false,
+  notice = null,
   googleEnabled = false,
   smsOtpEnabled = false,
   callbackUrl = "/dashboard",
 }: {
-  resetSuccess?: boolean;
+  /** Result of an earlier step, such as a finished password reset. */
+  notice?: string | null;
   googleEnabled?: boolean;
   smsOtpEnabled?: boolean;
   /** Page asked for before login; checked again on the server. */
@@ -36,9 +37,9 @@ export function LoginForm({
 
   return (
     <div className="space-y-4">
-      {resetSuccess && (
+      {notice && (
         <div className="rounded-lg border border-black bg-neutral-50 px-3 py-2 text-xs font-medium text-black">
-          Password updated. Sign in with your new password.
+          {notice}
         </div>
       )}
 
@@ -150,7 +151,9 @@ export function LoginForm({
 
       <p className="text-center text-sm text-neutral-500">
         No account?{" "}
-        <Link href="/signup" className="font-medium text-neutral-900 hover:underline">
+        <Link
+          href={callbackUrl === "/dashboard" ? "/signup" : `/signup?callbackUrl=${encodeURIComponent(callbackUrl)}`}
+          className="font-medium text-neutral-900 hover:underline">
           Sign up
         </Link>
       </p>

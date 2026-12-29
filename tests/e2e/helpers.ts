@@ -25,3 +25,18 @@ export async function fillCheckout(page: Page, name: string): Promise<void> {
   await page.getByLabel("City").fill("Bengaluru");
   await page.getByLabel("Pincode").fill("560038");
 }
+
+/** Signs up, enters the emailed code (shown on the page in test mode) and lands in the dashboard. */
+export async function signUp(page: Page, input: { name: string; email: string; password: string }): Promise<void> {
+  await page.goto("/signup");
+  await page.fill("#name", input.name);
+  await page.fill("#email", input.email);
+  await page.fill("#password", input.password);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/signup\/verify/, { timeout: 25_000 });
+  const code = (await page.getByText(/Dev OTP:/).innerText()).match(/\d{6}/)![0];
+  await page.getByLabel("6-digit code").fill(code);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.waitForURL(/\/dashboard/, { timeout: 25_000 });
+}

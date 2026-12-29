@@ -3,6 +3,7 @@ import { getRedisProducer } from "@/lib/redis";
 
 export const SHOPIT_QUEUES = {
   SYSTEM_PING: "shopit-system-ping",
+  NOTIFICATIONS: "shopit-notifications",
 } as const;
 
 export type QueueName = (typeof SHOPIT_QUEUES)[keyof typeof SHOPIT_QUEUES];
@@ -11,6 +12,9 @@ export type SystemPingJobData = {
   requestId: string;
   ts: number;
 };
+
+/** Ids only: job data is readable in Redis (API-14). */
+export type NotificationJobData = { logId?: string };
 
 const globalForQueues = globalThis as unknown as {
   queues: Partial<Record<QueueName, Queue>> | undefined;

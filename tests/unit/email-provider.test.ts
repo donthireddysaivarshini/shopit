@@ -5,7 +5,6 @@ import {
   getPlatformEmailProvider,
   LocalCaptureEmailProvider,
   ResendEmailProvider,
-  sendPasswordResetEmail,
 } from "@/lib/email/provider";
 
 describe("Phase 2: Platform EmailProvider adapter", () => {
@@ -22,10 +21,7 @@ describe("Phase 2: Platform EmailProvider adapter", () => {
     vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("RESEND_API_KEY", "");
 
-    const res = await sendPasswordResetEmail({
-      to: "merchant@example.com",
-      resetUrl: "http://localhost:3000/reset-password?token=abc",
-    });
+    const res = await getPlatformEmailProvider().send({ to: "merchant@example.com", subject: "Hi", text: "Hello" });
 
     expect(res.ok).toBe(true);
     expect(res.provider).toBe("LOCAL_CAPTURE");
@@ -76,5 +72,16 @@ describe("Phase 2: Platform EmailProvider adapter", () => {
     const [url, init] = fetchSpy.mock.calls[0];
     expect(url).toBe("https://api.resend.com/emails");
     expect((init?.headers as Record<string, string>)?.Authorization).toBe("Bearer re_test_key_123");
+  });
+
+  it.each([
+    [500, true],
+    [429, true],
+    [422, false],
+    [401, false],
+  ])("a provider answer of %i is retryable: %s", async (status, retryable) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("{}", { status }));
+    const res = await new ResendEmailProvider("k", "a@example.com").send({ to: "b@example.com", subject: "s", text: "t", idempotencyKey: "log1" });
+    expect(res).toMatchObject({ ok: false, retryable });
   });
 });

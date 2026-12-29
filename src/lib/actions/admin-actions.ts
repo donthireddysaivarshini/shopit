@@ -56,7 +56,10 @@ export async function adminLogoutAction(): Promise<void> {
 export async function toggleStoreSuspensionAction(storeId: string, suspend: boolean): Promise<void> {
   const admin = await requireAdmin();
   const nextStatus = suspend ? "SUSPENDED" : "ACTIVE";
-  await prisma.store.update({ where: { id: storeId }, data: { status: nextStatus } });
+  await prisma.store.update({
+    where: { id: storeId },
+    data: { status: nextStatus, ...(suspend ? {} : { deletionRequestedAt: null }) },
+  });
   await prisma.adminAuditLog.create({
     data: {
       adminUserId: admin.id,

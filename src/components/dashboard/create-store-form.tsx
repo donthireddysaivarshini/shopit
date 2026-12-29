@@ -10,9 +10,19 @@ type TemplateOption = { id: string; key: string; name: string; description: stri
 
 const initialState: FormState = { error: null };
 
-export function CreateStoreForm({ templates, storeRootDomain }: { templates: TemplateOption[]; storeRootDomain: string }) {
+export function CreateStoreForm({
+  templates,
+  storeRootDomain,
+  initialTemplateKey,
+}: {
+  templates: TemplateOption[];
+  storeRootDomain: string;
+  initialTemplateKey?: string;
+}) {
   const [state, formAction, pending] = useActionState(createStoreAction, initialState);
-  const [selectedTemplateId, setSelectedTemplateId] = useState(templates[0]?.id ?? "");
+  const [selectedTemplateId, setSelectedTemplateId] = useState(
+    (templates.find((t) => t.key === initialTemplateKey) ?? templates[0])?.id ?? ""
+  );
   const [subdomain, setSubdomain] = useState("");
   const [availability, setAvailability] = useState<{
     checked: boolean;

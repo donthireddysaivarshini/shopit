@@ -4,12 +4,13 @@ export type EmailMessage = {
   text: string;
   html?: string;
   replyTo?: string;
-  tags?: Record<string, string>;
+  /** Lets the provider drop a repeated request for the same message. */
+  idempotencyKey?: string;
 };
 
 export type EmailSendResult =
   | { ok: true; provider: string; messageId?: string }
-  | { ok: false; provider: string; error: string };
+  | { ok: false; provider: string; error: string; /** True when a later try can succeed. */ retryable: boolean };
 
 export interface EmailProvider {
   readonly name: string;
@@ -40,6 +41,7 @@ export class LocalCaptureEmailProvider implements EmailProvider {
         ok: false,
         provider: this.name,
         error: "Email provider is not configured in production.",
+        retryable: false,
       };
     }
     capturedEmails.push(message);
@@ -64,7 +66,7 @@ export class ResendEmailProvider implements EmailProvider {
 
   async send(message: EmailMessage): Promise<EmailSendResult> {
     if (!this.apiKey || !this.fromAddress) {
-      return { ok: false, provider: this.name, error: "Resend API key or EMAIL_FROM is missing." };
+      return { ok: false, provider: this.name, error: "Resend API key or EMAIL_FROM is missing.", retryable: false };
     }
 
     try {
@@ -73,7 +75,9 @@ export class ResendEmailProvider implements EmailProvider {
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
           "Content-Type": "application/json",
+          ...(message.idempotencyKey ? { "Idempotency-Key": message.idempotencyKey } : {}),
         },
+        signal: AbortSignal.timeout(10_000),
         body: JSON.stringify({
           from: this.fromAddress,
           to: [message.to],
@@ -89,6 +93,7 @@ export class ResendEmailProvider implements EmailProvider {
           ok: false,
           provider: this.name,
           error: `Resend HTTP ${response.status}`,
+          retryable: response.status === 429 || response.status >= 500,
         };
       }
 
@@ -99,9 +104,19 @@ export class ResendEmailProvider implements EmailProvider {
         ok: false,
         provider: this.name,
         error: err instanceof Error ? err.message : "Network error sending email.",
+        retryable: true,
       };
     }
   }
+}
+
+/** False only where a message could not reach anyone: production without a provider. */
+export function isPlatformEmailConfigured(): boolean {
+  return (
+    Boolean(process.env.RESEND_API_KEY?.trim()) ||
+    process.env.NODE_ENV !== "production" ||
+    process.env.DEV_EXPOSE_TOKENS === "true"
+  );
 }
 
 export function getPlatformEmailProvider(): EmailProvider {
@@ -111,63 +126,4 @@ export function getPlatformEmailProvider(): EmailProvider {
     return new ResendEmailProvider(resendApiKey, fromAddress);
   }
   return new LocalCaptureEmailProvider();
-}
-
-export async function sendPasswordResetEmail(input: {
-  to: string;
-  resetUrl: string;
-}): Promise<EmailSendResult> {
-  const provider = getPlatformEmailProvider();
-  return provider.send({
-    to: input.to,
-    subject: "Reset your Shopit password",
-    text: [
-      "We received a request to reset your Shopit password.",
-      "",
-      `Open this link within 30 minutes: ${input.resetUrl}`,
-      "",
-      "If you did not request this, you can safely ignore this email.",
-    ].join("\n"),
-    tags: { purpose: "password_reset" },
-  });
-}
-
-export async function sendStaffInviteEmail(input: {
-  to: string;
-  storeName: string;
-  role: string;
-  inviteUrl: string;
-}): Promise<EmailSendResult> {
-  const provider = getPlatformEmailProvider();
-  return provider.send({
-    to: input.to,
-    subject: `You are invited to join ${input.storeName} on Shopit`,
-    text: [
-      `You have been invited as ${input.role} on ${input.storeName}.`,
-      "",
-      `Accept your invitation within 7 days: ${input.inviteUrl}`,
-      "",
-      "If you were not expecting this invitation, you can ignore this email.",
-    ].join("\n"),
-    tags: { purpose: "staff_invite" },
-  });
-}
-
-export async function sendEmailVerificationCode(input: {
-  to: string;
-  code: string;
-  purpose: string;
-}): Promise<EmailSendResult> {
-  const provider = getPlatformEmailProvider();
-  return provider.send({
-    to: input.to,
-    subject: "Your Shopit verification code",
-    text: [
-      `Your verification code is: ${input.code}`,
-      "",
-      `Purpose: ${input.purpose}`,
-      "This code expires in 10 minutes. Do not share it with anyone.",
-    ].join("\n"),
-    tags: { purpose: "email_otp" },
-  });
 }

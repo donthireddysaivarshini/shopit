@@ -26,7 +26,14 @@ export type PendingInviteRow = {
   email: string;
   role: StoreRoleType;
   expiresAt: string;
+  emailStatus: string | null;
 };
+
+function emailStatusLabel(status: string | null): string {
+  if (status === "SENT") return "Email sent";
+  if (status === "QUEUED" || status === "SENDING") return "Email is being sent";
+  return "Email not sent — copy the link instead";
+}
 
 const initialState: InviteFormState = { error: null, inviteUrl: null };
 
@@ -108,7 +115,10 @@ export function StaffManager({
             <TableBody>
               {invites.map((invite) => (
                 <tr key={invite.id}>
-                  <td className="px-4 py-3 font-medium text-neutral-900">{invite.email}</td>
+                  <td className="px-4 py-3 font-medium text-neutral-900">
+                    {invite.email}
+                    <span className="block text-xs font-normal text-neutral-500">{emailStatusLabel(invite.emailStatus)}</span>
+                  </td>
                   <td className="px-4 py-3">{getRoleLabel(invite.role)}</td>
                   <td className="px-4 py-3 text-neutral-500">
                     {new Date(invite.expiresAt).toLocaleDateString("en-IN")}

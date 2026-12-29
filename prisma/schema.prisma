@@ -18,6 +18,10 @@ model User {
   email               String               @unique
   emailVerified       DateTime?
   phone               String?              @unique
+  /// New address waiting for its confirmation code (AU-05).
+  pendingEmail        String?
+  termsAcceptedAt     DateTime?
+  termsVersion        String?
   phoneVerifiedAt     DateTime?
   passwordHash        String?
   image               String?
@@ -121,6 +125,7 @@ enum OtpPurpose {
   MERCHANT_LOGIN
   MERCHANT_VERIFY
   MERCHANT_2FA
+  EMAIL_CHANGE
   SHOPPER_LOGIN
   COD_CONFIRM
 }
@@ -139,6 +144,8 @@ model Store {
   theme                        Json
   draftTheme                   Json?
   draftTemplateId              String?
+  /// Set when the owner closes the store; the data is purged 30 days later (AU-14).
+  deletionRequestedAt          DateTime?
   status                       StoreStatus             @default(DRAFT)
   maintenanceMode              Boolean                 @default(false)
   maintenanceMessage           String?
@@ -436,21 +443,35 @@ model NotificationTemplate {
 }
 
 model NotificationLog {
-  id           String    @id @default(cuid())
-  storeId      String
-  store        Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  orderId      String?
-  eventType    String
-  channel      String
-  recipient    String
-  status       String    @default("SENT") // "QUEUED" | "SENT" | "FAILED" | "SKIPPED_UNSUBSCRIBED"
-  provider     String    @default("MOCK")
-  errorMessage String?
-  attempts     Int       @default(1)
-  createdAt    DateTime  @default(now())
-  sentAt       DateTime?
+  id                String    @id @default(cuid())
+  /// Empty for platform messages such as sign-up codes.
+  storeId           String?
+  store             Store?    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orderId           String?
+  eventType         String
+  channel           String
+  audience          String    @default("CUSTOMER") // "CUSTOMER" | "MERCHANT"
+  recipient         String
+  status            String    @default("SENT") // "QUEUED" | "SENDING" | "SENT" | "FAILED" | "SKIPPED" | "SKIPPED_UNSUBSCRIBED"
+  provider          String    @default("MOCK")
+  providerMessageId String?
+  /// Makes a repeated request or job harmless.
+  dedupeKey         String?   @unique
+  /// Values for the template. Never a code, link or password.
+  payload           Json?
+  /// Codes and links, encrypted, removed as soon as the message is finished.
+  secretEnc         String?
+  errorMessage      String?
+  attempts          Int       @default(1)
+  nextAttemptAt     DateTime?
+  /// After this time the message is useless (an expired code) and is not sent.
+  notAfter          DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
+  sentAt            DateTime?
 
   @@index([storeId, createdAt(sort: Desc)])
+  @@index([status, nextAttemptAt])
 }
 
 // ---------- Analytics Funnel Events (Phase 17 / M15) ----------

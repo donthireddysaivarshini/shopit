@@ -10,6 +10,9 @@ import { themeSchema } from "@/lib/theme";
 import { extractAndValidateCustomFields } from "@/lib/custom-fields";
 import { getStoreRootDomain } from "@/lib/hosts";
 import { subdomainDomainRow } from "@/lib/domains";
+import bcrypt from "bcryptjs";
+import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
+import { deliverSoon, queueEmail } from "@/lib/notifications/outbox";
 
 export type FormState = { error: string | null };
 
@@ -248,4 +251,75 @@ export async function updateStoreShippingSettingsAction(
 
   revalidatePath(`/dashboard/stores/${storeId}/settings`);
   return { error: null };
+}
+
+const STORE_KEEP_DAYS = 30;
+
+/** AU-14: closes the store at once and keeps its data for 30 days. */
+export async function requestStoreDeletionAction(storeId: string, _prevState: FormState, formData: FormData): Promise<FormState> {
+  let ctx: Awaited<ReturnType<typeof requireStorePermission>>;
+  try {
+    ctx = await requireStorePermission(storeId, "STORE_DELETE");
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message };
+    throw err;
+  }
+  const { user, store } = ctx;
+
+  if (String(formData.get("confirmName") ?? "").trim() !== store.name.trim()) {
+    return { error: "The store name does not match." };
+  }
+  if (!(await allowAttempt("password-confirm", null, { key: user.id!, limit: 5, windowSeconds: 900 }))) {
+    return { error: TOO_MANY };
+  }
+  const owner = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { email: true, passwordHash: true } });
+  if (!owner.passwordHash || !(await bcrypt.compare(String(formData.get("password") ?? ""), owner.passwordHash))) {
+    return { error: "Password is incorrect." };
+  }
+
+  const requestedAt = new Date();
+  const purgeOn = new Date(requestedAt.getTime() + STORE_KEEP_DAYS * 24 * 60 * 60 * 1000);
+  const logId = await prisma.$transaction(async (tx) => {
+    const closed = await tx.store.updateMany({
+      where: { id: storeId, status: { not: "SUSPENDED" } },
+      data: { status: "SUSPENDED", deletionRequestedAt: requestedAt },
+    });
+    if (closed.count === 0) return "SUSPENDED" as const;
+    return queueEmail(tx, {
+      type: "STORE_CLOSED",
+      vars: {
+        storeName: store.name,
+        purgeOn: purgeOn.toLocaleDateString("en-IN", { dateStyle: "long", timeZone: "Asia/Kolkata" }),
+      },
+      to: owner.email,
+      storeId,
+      dedupeKey: `store-closed:${storeId}:${requestedAt.getTime()}`,
+    });
+  });
+  if (logId === "SUSPENDED") return { error: "This store is already closed or suspended." };
+  await deliverSoon(logId);
+
+  await logActivity({
+    storeId,
+    actorUserId: user.id!,
+    action: "STORE_CLOSED",
+    entityType: "Store",
+    entityId: storeId,
+    metadata: { purgeAfter: purgeOn.toISOString() },
+  });
+  revalidatePath(`/dashboard/stores/${storeId}`, "layout");
+  return { error: null };
+}
+
+/** Within the 30 days the owner can reopen the store. It comes back as a draft. */
+export async function cancelStoreDeletionAction(storeId: string): Promise<void> {
+  const { user } = await requireStorePermission(storeId, "STORE_DELETE");
+  const reopened = await prisma.store.updateMany({
+    // Only a store closed by its owner; a suspension by the platform has no deletionRequestedAt.
+    where: { id: storeId, status: "SUSPENDED", deletionRequestedAt: { not: null } },
+    data: { status: "DRAFT", deletionRequestedAt: null },
+  });
+  if (reopened.count === 0) return;
+  await logActivity({ storeId, actorUserId: user.id!, action: "STORE_REOPENED", entityType: "Store", entityId: storeId });
+  revalidatePath(`/dashboard/stores/${storeId}`, "layout");
 }

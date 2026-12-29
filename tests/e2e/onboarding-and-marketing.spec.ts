@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { storeUrl } from "./helpers";
+import { signUp, storeUrl } from "./helpers";
 
 test.describe("Phase 4 Marketing Site, Pricing, Legal Pages & Onboarding Wizard", () => {
   test("marketing landing page, /pricing annual toggle, and legal pages render cleanly (E2E-01)", async ({
@@ -26,12 +26,7 @@ test.describe("Phase 4 Marketing Site, Pricing, Legal Pages & Onboarding Wizard"
     const email = `e2e_onb_${ts}@test.local`;
     const subdomain = `e2e-onb-${ts}`;
 
-    await page.goto("/signup");
-    await page.fill("#name", "Onboarding Merchant");
-    await page.fill("#email", email);
-    await page.fill("#password", "StrongPass123!");
-    await page.getByRole("button", { name: "Create account" }).click();
-    await page.waitForURL("**/dashboard**", { timeout: 25_000 });
+    await signUp(page, { name: "Onboarding Merchant", email: email, password: "StrongPass123!" });
 
     await page.goto("/dashboard/stores/new");
     await page.fill("#name", "Onboard Coffee Craft");
@@ -45,12 +40,7 @@ test.describe("Phase 4 Marketing Site, Pricing, Legal Pages & Onboarding Wizard"
     await page.goto(`/dashboard/stores/${storeId}/onboarding`);
     await expect(page.getByRole("heading", { name: "Store setup wizard" })).toBeVisible({ timeout: 20_000 });
 
-    // Verify email using dev OTP banner
-    await page.getByRole("button", { name: "Send email OTP" }).click();
-    const devOtpText = await page.getByText(/Dev OTP:/).innerText({ timeout: 15_000 });
-    const otpCode = devOtpText.replace("Dev OTP:", "").trim();
-    await page.locator('input[name="code"]').fill(otpCode);
-    await page.getByRole("button", { name: "Verify", exact: true }).click();
+    // The address was verified during sign-up.
     await expect(page.getByText("Verified", { exact: true })).toBeVisible({ timeout: 15_000 });
 
     // Step 3: Load sample products

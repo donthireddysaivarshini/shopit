@@ -60,6 +60,7 @@ export default async function OnboardingPage({
     <OnboardingWizard
       storeId={ctx.store.id}
       storeName={ctx.store.name}
+      smsEnabled={Boolean(process.env.MSG91_AUTH_KEY && process.env.MSG91_TEMPLATE_ID)}
       liveUrl={getStorefrontUrl(ctx.store.subdomain)}
       storeStatus={ctx.store.status}
       productCardStyle={ctx.store.productCardStyle}

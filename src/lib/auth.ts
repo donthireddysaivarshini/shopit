@@ -7,10 +7,16 @@ import { prisma } from "@/lib/db";
 import { getRedisProducer } from "@/lib/redis";
 import { normalizeIndianPhone } from "@/lib/gstin";
 import { verifyOtpChallenge } from "@/lib/otp";
+import { GOOGLE_LINK_COOKIE, readSessionTicket, setFlowCookie, type GoogleLinkFlow } from "@/lib/flow-cookies";
+import { decideGoogleSignIn } from "@/lib/google-sign-in";
+import { deliverSoon, queueEmail } from "@/lib/notifications/outbox";
+import { getAppOrigin } from "@/lib/storefront-url";
 
 const SESSION_CHECK_INTERVAL_MS = 30_000;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MINUTES = 15;
+// Compared when the account does not exist, so the answer takes equally long (AC-AUTH-02).
+const UNKNOWN_USER_HASH = bcrypt.hash("no such account", 10);
 
 async function readSessionVersion(userId: string): Promise<number | null> {
   const redis = getRedisProducer();
@@ -60,7 +66,10 @@ const providers = [
 
       const normalizedEmail = email.trim().toLowerCase();
       const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
-      if (!user?.passwordHash) return null;
+      if (!user?.passwordHash) {
+        await bcrypt.compare(password, await UNKNOWN_USER_HASH);
+        return null;
+      }
 
       if (user.lockedUntil && user.lockedUntil > new Date()) {
         return null;
@@ -70,13 +79,21 @@ const providers = [
       if (!isValid) {
         const nextAttempts = (user.lockedUntil && user.lockedUntil <= new Date() ? 0 : user.failedLoginAttempts) + 1;
         const shouldLock = nextAttempts >= MAX_FAILED_ATTEMPTS;
+        const lockedUntil = shouldLock ? new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000) : null;
         await prisma.user.update({
           where: { id: user.id },
-          data: {
-            failedLoginAttempts: nextAttempts,
-            lockedUntil: shouldLock ? new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000) : null,
-          },
+          data: { failedLoginAttempts: nextAttempts, lockedUntil },
         });
+        if (lockedUntil) {
+          // The login page never says "locked"; the owner of the mailbox is told instead (AU-02).
+          const logId = await queueEmail(prisma, {
+            type: "ACCOUNT_LOCKED",
+            vars: { resetUrl: `${getAppOrigin()}/forgot-password` },
+            to: user.email,
+            dedupeKey: `locked:${user.id}:${lockedUntil.getTime()}`,
+          });
+          await deliverSoon(logId);
+        }
         return null;
       }
 
@@ -88,6 +105,17 @@ const providers = [
       }
 
       return { id: user.id, email: user.email, name: user.name, sessionVersion: user.sessionVersion };
+    },
+  }),
+  /** Opens a session for a user the server has just proven itself (end of sign-up). */
+  Credentials({
+    id: "session-ticket",
+    name: "session-ticket",
+    credentials: { ticket: { type: "text" } },
+    authorize: async (credentials) => {
+      const userId = readSessionTicket(credentials?.ticket);
+      const user = userId ? await prisma.user.findUnique({ where: { id: userId } }) : null;
+      return user ? { id: user.id, email: user.email, name: user.name, sessionVersion: user.sessionVersion } : null;
     },
   }),
   Credentials({
@@ -146,7 +174,31 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     signIn: "/login",
   },
   providers,
+  events: {
+    // Google has verified the address of a new account; decideGoogleSignIn refused all others.
+    createUser: async ({ user }) => {
+      if (user.id) {
+        await prisma.user.updateMany({ where: { id: user.id, emailVerified: null }, data: { emailVerified: new Date() } });
+      }
+    },
+  },
   callbacks: {
+    signIn: async ({ account, profile }) => {
+      if (account?.provider !== "google") return true;
+      const decision = await decideGoogleSignIn({
+        providerAccountId: account.providerAccountId,
+        email: profile?.email,
+        emailVerified: profile?.email_verified === true,
+      });
+      if (decision === "ALLOW") return true;
+      if (decision === "REFUSE") return "/login?error=google";
+      const flow: GoogleLinkFlow = {
+        email: String(profile?.email).trim().toLowerCase(),
+        providerAccountId: account.providerAccountId,
+      };
+      await setFlowCookie(GOOGLE_LINK_COOKIE, flow, 10 * 60);
+      return "/login/link";
+    },
     jwt: async ({ token, user }) => {
       if (user) {
         token.id = user.id;

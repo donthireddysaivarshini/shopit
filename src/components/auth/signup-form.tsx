@@ -8,12 +8,23 @@ import { Input, Label } from "@/components/ui/input";
 
 const initialState: FormState = { error: null };
 
-export function SignupForm({ googleEnabled = false }: { googleEnabled?: boolean }) {
+export function SignupForm({
+  googleEnabled = false,
+  template = "",
+  callbackUrl = "",
+}: {
+  googleEnabled?: boolean;
+  /** Template chosen on the marketing site. */
+  template?: string;
+  callbackUrl?: string;
+}) {
   const [state, formAction, pending] = useActionState(signupAction, initialState);
 
   return (
     <div className="space-y-4">
       <form action={formAction} className="space-y-4">
+      <input type="hidden" name="template" value={template} />
+      <input type="hidden" name="callbackUrl" value={callbackUrl} />
       <div>
         <Label htmlFor="name">Full name</Label>
         <Input id="name" name="name" type="text" required autoComplete="name" />
@@ -23,28 +34,27 @@ export function SignupForm({ googleEnabled = false }: { googleEnabled?: boolean 
         <Input id="email" name="email" type="email" required autoComplete="email" />
       </div>
       <div>
-        <Label htmlFor="phone">Mobile number (optional, +91)</Label>
-        <Input id="phone" name="phone" type="tel" placeholder="9876543210" autoComplete="tel" />
-      </div>
-      <div>
         <Label htmlFor="password">Password</Label>
         <Input id="password" name="password" type="password" required minLength={8} autoComplete="new-password" />
       </div>
+      <label className="flex items-start gap-2 text-xs text-neutral-600">
+        <input type="checkbox" name="terms" required className="mt-0.5" />
+        <span>
+          I accept the{" "}
+          <Link href="/terms" className="underline hover:text-black">
+            Terms
+          </Link>{" "}
+          and the{" "}
+          <Link href="/privacy" className="underline hover:text-black">
+            Privacy Policy
+          </Link>
+          .
+        </span>
+      </label>
       {state.error && <p className="rounded-lg border border-black bg-neutral-50 px-3 py-2 text-xs font-medium text-black">{state.error}</p>}
       <Button type="submit" disabled={pending} className="w-full">
         {pending ? "Creating account..." : "Create account"}
       </Button>
-      <p className="text-center text-xs text-neutral-500">
-        By creating an account you agree to our{" "}
-        <Link href="/terms" className="underline hover:text-black">
-          Terms
-        </Link>{" "}
-        and{" "}
-        <Link href="/privacy" className="underline hover:text-black">
-          Privacy Policy
-        </Link>
-        .
-      </p>
       <p className="text-center text-sm text-neutral-500">
         Already have an account?{" "}
         <Link href="/login" className="font-medium text-black underline underline-offset-4">

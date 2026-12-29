@@ -34,9 +34,3 @@ export async function getActionStore(param: string) {
   if (!store || storeStatusResponse(store)) return null;
   return { store, storeId: store.id, path: `/storefront/${hostParam}`, isPreview: false };
 }
-
-/** Caller address for rate limits. The reverse proxy sets the header; the last entry is its own. */
-export async function getClientAddress(): Promise<string> {
-  const forwarded = (await headers()).get("x-forwarded-for");
-  return forwarded?.split(",").at(-1)?.trim() || "unknown";
-}

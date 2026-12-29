@@ -123,8 +123,9 @@ export async function POST(request: Request) {
         },
       });
 
-      await tx.store.update({
-        where: { id: subscription.storeId },
+      // A payment never lifts a suspension.
+      await tx.store.updateMany({
+        where: { id: subscription.storeId, status: { not: "SUSPENDED" } },
         data: { status: "ACTIVE" },
       });
     } else if (state === "FAILED") {

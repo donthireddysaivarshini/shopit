@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { signUp } from "./helpers";
 
-test("Staff RBAC, invite acceptance, 403 gating, and immediate session revocation (E2E-14)", async ({
+test("Staff RBAC, invite acceptance, 403 gating, and access that ends at once (E2E-14)", async ({
   browser,
 }) => {
   test.setTimeout(120_000);
@@ -17,12 +18,7 @@ test("Staff RBAC, invite acceptance, 403 gating, and immediate session revocatio
 
   try {
     // 1. Owner signs up and creates a store
-    await ownerPage.goto("/signup");
-    await ownerPage.fill("#name", "E2E Owner");
-    await ownerPage.fill("#email", ownerEmail);
-    await ownerPage.fill("#password", "Password123!");
-    await ownerPage.getByRole("button", { name: "Create account" }).click();
-    await ownerPage.waitForURL("**/dashboard**", { timeout: 25_000 });
+    await signUp(ownerPage, { name: "E2E Owner", email: ownerEmail, password: "Password123!" });
 
     await ownerPage.goto("/dashboard/stores/new");
     await ownerPage.fill("#name", storeName);
@@ -44,12 +40,7 @@ test("Staff RBAC, invite acceptance, 403 gating, and immediate session revocatio
     const inviteUrl = await inviteInput.inputValue();
 
     // 3. Staff signs up in separate browser context and accepts invite
-    await staffPage.goto("/signup");
-    await staffPage.fill("#name", "E2E Staff");
-    await staffPage.fill("#email", staffEmail);
-    await staffPage.fill("#password", "Password123!");
-    await staffPage.getByRole("button", { name: "Create account" }).click();
-    await staffPage.waitForURL("**/dashboard**", { timeout: 25_000 });
+    await signUp(staffPage, { name: "E2E Staff", email: staffEmail, password: "Password123!" });
 
     await staffPage.goto(inviteUrl);
     await expect(staffPage.getByText(`Join ${storeName}`)).toBeVisible({ timeout: 20_000 });
@@ -74,10 +65,12 @@ test("Staff RBAC, invite acceptance, 403 gating, and immediate session revocatio
     await ownerPage.getByRole("button", { name: "Revoke access" }).click({ timeout: 20_000 });
     await expect(ownerPage.getByText(staffEmail)).toHaveCount(0, { timeout: 20_000 });
 
-    // Staff reloads protected page and is forced back to /login due to sessionVersion increment
-    await staffPage.goto(`/dashboard/stores/${storeId}/orders`);
-    await staffPage.waitForURL("**/login**", { timeout: 25_000 });
-    await expect(staffPage.getByRole("heading", { name: "Welcome back" })).toBeVisible({ timeout: 15_000 });
+    // The next click ends their access to this store; their own login stays valid.
+    const denied = await staffPage.goto(`/dashboard/stores/${storeId}/orders`);
+    expect(denied?.status()).toBe(404);
+    await staffPage.goto("/dashboard");
+    await expect(staffPage).toHaveURL(/\/dashboard$/);
+    await expect(staffPage.getByText(storeName)).toHaveCount(0);
   } finally {
     await ownerContext.close();
     await staffContext.close();

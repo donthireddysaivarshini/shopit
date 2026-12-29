@@ -8,6 +8,7 @@ import { StoreNameForm } from "@/components/dashboard/store-name-form";
 import { DomainForm, type DomainRow } from "@/components/dashboard/domain-form";
 import { StoreCustomFieldsForm } from "@/components/dashboard/store-custom-fields-form";
 import { StoreShippingForm } from "@/components/dashboard/store-shipping-form";
+import { CloseStoreForm } from "@/components/dashboard/close-store-form";
 import { TaxSettingsForm } from "@/components/dashboard/tax-settings-form";
 
 export default async function StoreSettingsPage({ params }: { params: Promise<{ storeId: string }> }) {
@@ -100,6 +101,17 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Store details</h2>
         <StoreCustomFieldsForm storeId={storeId} definitions={storeFieldDefinitions} values={store.customFields} />
       </section>
+
+      {hasStorePermission(role, "STORE_DELETE") && (
+        <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
+          <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Close this store</h2>
+          <CloseStoreForm
+            storeId={storeId}
+            storeName={store.name}
+            closedAt={store.deletionRequestedAt?.toISOString() ?? null}
+          />
+        </section>
+      )}
     </div>
   );
 }

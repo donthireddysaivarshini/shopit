@@ -45,6 +45,7 @@ export function OnboardingWizard({
   storeId,
   storeName,
   liveUrl,
+  smsEnabled,
   storeStatus,
   productCardStyle,
   currentTemplateId,
@@ -65,6 +66,8 @@ export function OnboardingWizard({
   initialStep,
 }: {
   storeId: string;
+  /** Phone codes need an SMS provider. */
+  smsEnabled: boolean;
   storeName: string;
   /** Public address, built on the server where the store domain is known. */
   liveUrl: string;
@@ -244,6 +247,7 @@ export function OnboardingWizard({
                 {otpSendState.sentTo && (
                   <form action={otpConfirmAction} className="space-y-2 rounded-xl border border-neutral-300 bg-neutral-50 p-4">
                     <input type="hidden" name="channel" value={otpSendState.sentTo.startsWith("+") ? "phone" : "email"} />
+                    <input type="hidden" name="phone" value={otpSendState.sentTo} />
                     <p className="text-xs font-semibold text-neutral-900">
                       Enter 6-digit OTP sent to {otpSendState.sentTo}
                     </p>
@@ -260,7 +264,7 @@ export function OnboardingWizard({
                   </form>
                 )}
 
-                {!otpSendState.sentTo && (
+                {smsEnabled && !otpSendState.sentTo && (
                   <form action={otpSendAction} className="space-y-2 rounded-xl border border-neutral-200 p-4">
                     <input type="hidden" name="channel" value="phone" />
                     <Label htmlFor="verify-phone">Or verify Indian mobile (+91)</Label>

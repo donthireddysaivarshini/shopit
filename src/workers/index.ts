@@ -2,7 +2,8 @@ import "dotenv/config";
 import { Worker, type Job } from "bullmq";
 import { createRedisWorkerConnection } from "../lib/redis";
 import { exitOnEnvProblems } from "../lib/env-check";
-import { SHOPIT_QUEUES, type SystemPingJobData } from "../lib/queues";
+import { deliverNotification, sweepNotifications } from "../lib/notifications/outbox";
+import { getQueue, SHOPIT_QUEUES, type NotificationJobData, type SystemPingJobData } from "../lib/queues";
 
 export const WORKER_HEARTBEAT_KEY = "shopit:worker:heartbeat";
 const HEARTBEAT_INTERVAL_MS = 15_000;
@@ -26,6 +27,24 @@ async function startWorker() {
     console.error(`[worker] job ${job?.id} failed:`, err.message);
   });
 
+  const notificationWorker = new Worker<NotificationJobData>(
+    SHOPIT_QUEUES.NOTIFICATIONS,
+    async (job: Job<NotificationJobData>) => {
+      if (job.name === "notification.sweep") return sweepNotifications();
+      return job.data.logId ? deliverNotification(job.data.logId) : null;
+    },
+    { connection: createRedisWorkerConnection(), concurrency: 5 }
+  );
+  notificationWorker.on("failed", (job, err) => {
+    console.error(`[worker] ${job?.name} ${job?.data.logId ?? ""} failed:`, err.message);
+  });
+  // One schedule for all workers: the scheduler id makes repeated registration harmless.
+  await getQueue(SHOPIT_QUEUES.NOTIFICATIONS)?.upsertJobScheduler(
+    "notification.sweep",
+    { every: 2 * 60_000 },
+    { name: "notification.sweep", data: {} }
+  );
+
   const beat = async () => {
     try {
       await heartbeatRedis.set(WORKER_HEARTBEAT_KEY, String(Date.now()), "EX", HEARTBEAT_TTL_SEC);
@@ -40,7 +59,7 @@ async function startWorker() {
   const shutdown = async (signal: string) => {
     console.log(`[worker] received ${signal}, shutting down gracefully...`);
     clearInterval(timer);
-    await pingWorker.close();
+    await Promise.all([pingWorker.close(), notificationWorker.close()]);
     await heartbeatRedis.quit();
     process.exit(0);
   };
