@@ -18,10 +18,18 @@ export function PreviewBridge() {
       if (event.data.type === "design:refresh") router.refresh();
       if (event.data.type === "design:show") document.querySelector(`[data-section="${CSS.escape(event.data.sectionId)}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
     };
+    let selected: string | null = null;
     const select = (event: MouseEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       const section = target?.closest("[data-section]")?.getAttribute("data-section");
-      if (section) tell({ type: "design:select", sectionId: section });
+      if (!section) return;
+      // The first click on a section only selects it; clicking it again follows its link. Menus always work.
+      if (section !== selected && target?.closest("main") && target.closest("a[href]")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      selected = section;
+      tell({ type: "design:select", sectionId: section });
     };
     window.addEventListener("message", listen);
     document.addEventListener("click", select, true);
