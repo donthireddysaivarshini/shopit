@@ -727,21 +727,35 @@ model ProductMedia {
 /// Append-only history of every stock change (roadmap Phase 3). `variantId` has no foreign key on
 /// purpose: history must survive the variant.
 model StockMovement {
-  id          String   @id @default(cuid())
-  storeId     String
-  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  productId   String
-  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  variantId   String?
-  previousQty Int
-  nextQty     Int
-  delta       Int
-  reason      String
-  actorUserId String?
-  createdAt   DateTime @default(now())
+  id            String              @id @default(cuid())
+  storeId       String
+  store         Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId     String?
+  delta         Int
+  balanceAfter  Int
+  reason        StockMovementReason
+  referenceType String? // "ORDER" | "RETURN" | "CSV_IMPORT"
+  referenceId   String?
+  note          String?
+  actorUserId   String?
+  createdAt     DateTime            @default(now())
 
-  @@index([storeId, productId, createdAt(sort: Desc)])
-  @@index([storeId, variantId, createdAt(sort: Desc)])
+  @@index([storeId, productId, variantId, createdAt(sort: Desc)])
+  @@index([referenceType, referenceId])
+}
+
+enum StockMovementReason {
+  INITIAL
+  MANUAL_ADJUSTMENT
+  IMPORT
+  ORDER_COMMITTED
+  ORDER_CANCELLED
+  RETURN_RESTOCKED
+  RTO_RESTOCKED
+  DAMAGE
+  CORRECTION
 }
 
 model ContactSubmission {
@@ -894,7 +908,7 @@ model StockReservation {
   variantId String?
   variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
   quantity  Int
-  status    String          @default("ACTIVE") // "ACTIVE" | "CONVERTED" | "RELEASED"
+  status    String          @default("ACTIVE") // "ACTIVE" | "CONVERTED" | "RELEASED" | "RESTOCKED"
   expiresAt DateTime
   createdAt DateTime        @default(now())
 

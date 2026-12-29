@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import Link from "next/link";
 import { createProductAction, updateProductAction, type FormState } from "@/lib/actions/product-actions";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -180,7 +181,7 @@ export function ProductForm({
         <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Inventory &amp; Stock Alerts</p>
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <Label htmlFor="inventory">Stock quantity</Label>
+            <Label htmlFor="inventory">{product ? "Stock now" : "Opening stock"}</Label>
             <Input
               id="inventory"
               name="inventory"
@@ -188,7 +189,13 @@ export function ProductForm({
               min="0"
               step="1"
               defaultValue={product?.inventory ?? 0}
+              disabled={Boolean(product)}
             />
+            {product && (
+              <Link href={`/dashboard/stores/${storeId}/inventory/${product.id}`} className="mt-1 block text-xs underline">
+                Change stock and see its history
+              </Link>
+            )}
           </div>
           <div>
             <Label htmlFor="lowStockThreshold">Low-stock alert threshold</Label>

@@ -3,6 +3,7 @@ import { Worker, type Job } from "bullmq";
 import { createRedisWorkerConnection } from "../lib/redis";
 import { exitOnEnvProblems } from "../lib/env-check";
 import { deliverNotification, sweepNotifications } from "../lib/notifications/outbox";
+import { releaseExpiredStockReservations } from "../lib/inventory";
 import { getQueue, SHOPIT_QUEUES, type NotificationJobData, type SystemPingJobData } from "../lib/queues";
 
 export const WORKER_HEARTBEAT_KEY = "shopit:worker:heartbeat";
@@ -45,6 +46,21 @@ async function startWorker() {
     { name: "notification.sweep", data: {} }
   );
 
+  const maintenanceWorker = new Worker(
+    SHOPIT_QUEUES.MAINTENANCE,
+    async (job: Job) => {
+      if (job.name === "inventory.releaseExpired") return { released: await releaseExpiredStockReservations() };
+      return null;
+    },
+    { connection: createRedisWorkerConnection(), concurrency: 1 }
+  );
+  maintenanceWorker.on("failed", (job, err) => console.error(`[worker] ${job?.name} failed:`, err.message));
+  await getQueue(SHOPIT_QUEUES.MAINTENANCE)?.upsertJobScheduler(
+    "inventory.releaseExpired",
+    { every: 5 * 60_000 },
+    { name: "inventory.releaseExpired", data: {} }
+  );
+
   const beat = async () => {
     try {
       await heartbeatRedis.set(WORKER_HEARTBEAT_KEY, String(Date.now()), "EX", HEARTBEAT_TTL_SEC);
@@ -59,7 +75,7 @@ async function startWorker() {
   const shutdown = async (signal: string) => {
     console.log(`[worker] received ${signal}, shutting down gracefully...`);
     clearInterval(timer);
-    await Promise.all([pingWorker.close(), notificationWorker.close()]);
+    await Promise.all([pingWorker.close(), notificationWorker.close(), maintenanceWorker.close()]);
     await heartbeatRedis.quit();
     process.exit(0);
   };

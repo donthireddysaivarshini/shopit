@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
+import { reserveOrDeductStockTx } from "@/lib/inventory";
 import { visitStore } from "../lib/request-context";
 
 let mockActorUserId = "";
@@ -78,6 +79,10 @@ describe("Phase 13 Shipping, Courier Webhook, Returns & COD Remittance (Integrat
       },
     });
     orderId = order.id;
+    // The order took its piece from stock, as checkout does; the return must bring exactly that back.
+    await prisma.$transaction((tx) =>
+      reserveOrDeductStockTx(tx, { storeId, orderId, lines: [{ productId, quantity: 1 }], immediateDeduct: true })
+    );
   });
 
   afterAll(async () => {
@@ -132,6 +137,6 @@ describe("Phase 13 Shipping, Courier Webhook, Returns & COD Remittance (Integrat
     expect((await updateReturnRequestAction(storeId, retReq.returnId, "REFUNDED")).ok).toBe(true);
 
     const prod = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
-    expect(prod.inventory).toBe(6);
+    expect(prod.inventory).toBe(5);
   }, 35_000);
 });

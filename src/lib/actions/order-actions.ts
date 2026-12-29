@@ -7,7 +7,12 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
-import { OutOfStockError, reserveOrDeductStockTx, restockCancelledOrderTx } from "@/lib/inventory";
+import {
+  convertReservationsAndDeductStockTx,
+  OutOfStockError,
+  reserveOrDeductStockTx,
+  returnOrderStockTx,
+} from "@/lib/inventory";
 import { resolveSellableLine, SELLABLE_MESSAGES } from "@/lib/catalog/sellable";
 import {
   canTransitionOrderStatus,
@@ -40,11 +45,8 @@ export async function updateOrderStatusAction(
 
     let didRestock = false;
     if (status === "CANCELLED") {
-      const existingRestock = await tx.orderEvent.findFirst({
-        where: { orderId, type: "INVENTORY_RESTOCKED" },
-      });
-      if (!existingRestock) {
-        await restockCancelledOrderTx(tx, orderId);
+      const { restockedUnits } = await returnOrderStockTx(tx, { orderId, reason: "ORDER_CANCELLED", actorUserId: user.id });
+      if (restockedUnits > 0) {
         didRestock = true;
         await tx.orderEvent.create({
           data: {
@@ -139,12 +141,14 @@ export async function updateOrderStatusV2Action(
         return { ok: false as const, error: "Order status changed concurrently. Please refresh." };
       }
 
+      // Confirming an order by hand takes the stock it was holding.
+      if (nextStatus === "PAID" || nextStatus === "CONFIRMED") {
+        await convertReservationsAndDeductStockTx(tx, orderId);
+      }
+
       if (nextStatus === "CANCELLED") {
-        const existingRestock = await tx.orderEvent.findFirst({
-          where: { orderId, type: "INVENTORY_RESTOCKED" },
-        });
-        if (!existingRestock) {
-          await restockCancelledOrderTx(tx, orderId);
+        const { restockedUnits } = await returnOrderStockTx(tx, { orderId, reason: "ORDER_CANCELLED", actorUserId: actorId });
+        if (restockedUnits > 0) {
           await tx.orderEvent.create({
             data: {
               orderId,

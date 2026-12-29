@@ -1,11 +1,10 @@
 import Link from "next/link";
 import clsx from "clsx";
 import { checkPagePermission } from "@/lib/dal";
-import { hasStorePermission } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
-import { releaseExpiredStockReservations } from "@/lib/inventory";
+import { SELLABLE_VARIANTS } from "@/lib/catalog/sellable";
 import { AccessDenied } from "@/components/dashboard/access-denied";
-import { InventoryTable, type InventoryRow } from "@/components/dashboard/inventory-table";
+import { InventoryTable, isLow, isOut, type InventoryRow } from "@/components/dashboard/inventory-table";
 
 export default async function InventoryPage({
   params,
@@ -21,54 +20,53 @@ export default async function InventoryPage({
     return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="view inventory" />;
   }
 
-  // Sweep any expired 10-minute checkout holds before displaying counts
-  await releaseExpiredStockReservations();
-
-  const now = new Date();
-  const [products, activeReservations] = await Promise.all([
+  const [products, holds] = await Promise.all([
     prisma.product.findMany({
       where: { storeId, deletedAt: null },
-      orderBy: { inventory: "asc" },
+      orderBy: { name: "asc" },
+      include: { variants: SELLABLE_VARIANTS },
     }),
+    // Expired holds are ignored here and released by the worker.
     prisma.stockReservation.groupBy({
-      by: ["productId"],
+      by: ["productId", "variantId"],
       _sum: { quantity: true },
-      where: { storeId, status: "ACTIVE", expiresAt: { gt: now } },
+      where: { storeId, status: "ACTIVE", expiresAt: { gt: new Date() } },
     }),
   ]);
 
-  const reservedByProduct = new Map(activeReservations.map((r) => [r.productId, r._sum.quantity ?? 0]));
-  const allRows: InventoryRow[] = products.map((p) => {
-    const reservedQty = reservedByProduct.get(p.id) ?? 0;
-    return {
-      id: p.id,
+  const heldOf = new Map(holds.map((h) => [`${h.productId}:${h.variantId ?? ""}`, h._sum.quantity ?? 0]));
+  const allRows = products.flatMap((p): InventoryRow[] => {
+    const base = {
+      productId: p.id,
       name: p.name,
-      sku: p.sku,
-      priceInPaise: p.priceInPaise,
-      onHand: p.inventory,
-      reservedQty,
-      available: Math.max(0, p.inventory - reservedQty),
       lowStockThreshold: p.lowStockThreshold,
       trackInventory: p.trackInventory,
       continueSellingOutOfStock: p.continueSellingOutOfStock,
     };
+    if (p.variants.length === 0) {
+      return [{ ...base, variantId: null, option: null, sku: p.sku, onHand: p.inventory, held: heldOf.get(`${p.id}:`) ?? 0 }];
+    }
+    return p.variants.map((v) => ({
+      ...base,
+      variantId: v.id,
+      option: v.title || `${v.optionName}: ${v.optionValue}`,
+      sku: v.sku,
+      onHand: v.inventory,
+      held: heldOf.get(`${p.id}:${v.id}`) ?? 0,
+    }));
   });
 
   const filter = sp.filter === "low" || sp.filter === "out" ? sp.filter : "all";
-  const visibleRows = allRows.filter((r) => {
-    if (filter === "out") return r.trackInventory && r.available <= 0;
-    if (filter === "low") return r.trackInventory && r.available <= r.lowStockThreshold;
-    return true;
-  });
+  const visibleRows = allRows.filter((r) => (filter === "out" ? isOut(r) : filter === "low" ? isLow(r) : true));
 
   const baseHref = `/dashboard/stores/${storeId}/inventory`;
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-extrabold text-neutral-900">Inventory &amp; Stock Locks</h1>
+        <h1 className="text-3xl font-extrabold text-neutral-900">Inventory</h1>
         <p className="mt-1 text-sm text-neutral-500">
-          Prepaid checkouts hold stock cleanly for 10 minutes using PostgreSQL row locks to eliminate overselling.
+          Stock is held while a shopper pays online, and released again if they do not.
         </p>
       </div>
 
@@ -77,12 +75,12 @@ export default async function InventoryPage({
           { key: "all", label: `All (${allRows.length})`, href: baseHref },
           {
             key: "low",
-            label: `Low stock (${allRows.filter((r) => r.trackInventory && r.available <= r.lowStockThreshold).length})`,
+            label: `Low stock (${allRows.filter(isLow).length})`,
             href: `${baseHref}?filter=low`,
           },
           {
             key: "out",
-            label: `Out of stock (${allRows.filter((r) => r.trackInventory && r.available <= 0).length})`,
+            label: `Out of stock (${allRows.filter(isOut).length})`,
             href: `${baseHref}?filter=out`,
           },
         ].map((tab) => (
@@ -106,7 +104,7 @@ export default async function InventoryPage({
           No products match this inventory filter.
         </div>
       ) : (
-        <InventoryTable storeId={storeId} canWrite={hasStorePermission(ctx.role, "CATALOG_WRITE")} rows={visibleRows} />
+        <InventoryTable storeId={storeId} rows={visibleRows} />
       )}
     </div>
   );

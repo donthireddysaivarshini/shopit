@@ -4,6 +4,7 @@ import { getRedisProducer } from "@/lib/redis";
 export const SHOPIT_QUEUES = {
   SYSTEM_PING: "shopit-system-ping",
   NOTIFICATIONS: "shopit-notifications",
+  MAINTENANCE: "shopit-maintenance",
 } as const;
 
 export type QueueName = (typeof SHOPIT_QUEUES)[keyof typeof SHOPIT_QUEUES];

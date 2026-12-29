@@ -7,6 +7,7 @@ import { logActivity } from "@/lib/audit";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
 import { slugify } from "@/lib/store-resolution";
 import { parseProductsCsv } from "@/lib/catalog";
+import { moveStockTx, recordOpeningStockTx } from "@/lib/inventory";
 
 export type CatalogActionState = { error: string | null; success: string | null };
 
@@ -128,48 +129,6 @@ export async function createSizeChartAction(
   return { error: null, success: `Saved size chart "${name}".` };
 }
 
-export async function bulkUpdateInventoryAction(
-  storeId: string,
-  formData: FormData
-): Promise<{ error: string | null }> {
-  let actorId: string;
-  try {
-    const ctx = await requireStorePermission(storeId, "CATALOG_WRITE");
-    actorId = ctx.user.id;
-  } catch (err) {
-    if (err instanceof ForbiddenError) return { error: err.message };
-    throw err;
-  }
-
-  const productId = String(formData.get("productId") ?? "");
-  const inventory = Math.max(0, Math.floor(Number(formData.get("inventory") ?? 0)));
-  const priceRupees = Number(formData.get("priceRupees") ?? 0);
-  if (!productId || !Number.isFinite(priceRupees) || priceRupees <= 0) {
-    return { error: "Valid productId and price are required." };
-  }
-
-  await prisma.product.updateMany({
-    where: { id: productId, storeId, deletedAt: null },
-    data: {
-      inventory,
-      priceInPaise: Math.round(priceRupees * 100),
-    },
-  });
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "PRODUCT_BULK_ADJUSTED",
-    entityType: "Product",
-    entityId: productId,
-    metadata: { inventory, priceRupees },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/products`);
-  revalidatePath(`/dashboard/stores/${storeId}/inventory`);
-  return { error: null };
-}
-
 export async function importProductsCsvAction(
   storeId: string,
   _prevState: CatalogActionState,
@@ -212,7 +171,15 @@ export async function importProductsCsvAction(
     const existing = await prisma.product.findUnique({ where: { storeId_slug: { storeId, slug } } });
 
     if (existing) {
-      await prisma.product.update({
+      await prisma.$transaction(async (tx) => {
+        await moveStockTx(tx, {
+          storeId,
+          productId: existing.id,
+          delta: row.inventory - existing.inventory,
+          reason: "IMPORT",
+          actorUserId: actorId,
+        });
+        await tx.product.update({
         where: { id: existing.id },
         data: {
           name: row.name,
@@ -222,13 +189,13 @@ export async function importProductsCsvAction(
           sku: row.sku,
           hsnCode: row.hsnCode,
           gstRatePercent: row.gstRatePercent,
-          inventory: row.inventory,
           images: row.images.length > 0 ? row.images : existing.images,
           categoryId,
           status: row.status,
           isActive: row.status === "ACTIVE",
           deletedAt: null,
         },
+      });
       });
       updatedCount++;
     } else {
@@ -241,7 +208,8 @@ export async function importProductsCsvAction(
         });
         continue;
       }
-      await prisma.product.create({
+      await prisma.$transaction(async (tx) => {
+      const product = await tx.product.create({
         data: {
           storeId,
           name: row.name,
@@ -258,6 +226,8 @@ export async function importProductsCsvAction(
           status: row.status,
           isActive: row.status === "ACTIVE",
         },
+      });
+      await recordOpeningStockTx(tx, storeId, [product.id], actorId);
       });
       createdCount++;
     }

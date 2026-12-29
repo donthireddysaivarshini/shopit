@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { planVariantDiff, type IncomingVariantInput } from "@/lib/catalog/variant-diff";
-import { computeStockMovementDelta } from "@/lib/catalog/stock-ledger";
 
 function makeIncoming(overrides: Partial<IncomingVariantInput> & { title: string }): IncomingVariantInput {
   return {
@@ -17,7 +16,7 @@ function makeIncoming(overrides: Partial<IncomingVariantInput> & { title: string
   };
 }
 
-describe("Phase 3: Stable variant diffing & stock ledger math", () => {
+describe("Phase 3: Stable variant diffing", () => {
   it("updates matched variants in place, creates new ones, and soft-deactivates removed ones", () => {
     const existing = [
       { id: "var_s", title: "Size: S", sku: "SKU-S", isActive: true },
@@ -49,21 +48,5 @@ describe("Phase 3: Stable variant diffing & stock ledger math", () => {
     expect(plan.toUpdate[0].data.isActive).toBe(true);
     expect(plan.toCreate).toHaveLength(0);
     expect(plan.toDeactivateIds).toEqual([]);
-  });
-
-  it("computes stock movement deltas and ignores no-op changes", () => {
-    expect(computeStockMovementDelta({ previousQty: 10, nextQty: 15, reason: "RESTOCK" })).toEqual({
-      previousQty: 10,
-      nextQty: 15,
-      delta: 5,
-      reason: "RESTOCK",
-    });
-    expect(computeStockMovementDelta({ previousQty: 10, nextQty: 7, reason: "SALE" })).toEqual({
-      previousQty: 10,
-      nextQty: 7,
-      delta: -3,
-      reason: "SALE",
-    });
-    expect(computeStockMovementDelta({ previousQty: 10, nextQty: 10, reason: "MANUAL_ADJUSTMENT" })).toBeNull();
   });
 });

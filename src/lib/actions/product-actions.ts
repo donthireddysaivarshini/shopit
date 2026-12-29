@@ -12,6 +12,7 @@ import { rupeesToPaise } from "@/lib/money";
 import { extractAndValidateCustomFields } from "@/lib/custom-fields";
 import { isSafeMediaUrl } from "@/lib/validation";
 import { planVariantDiff } from "@/lib/catalog/variant-diff";
+import { recordOpeningStockTx } from "@/lib/inventory";
 
 export type FormState = { error: string | null };
 
@@ -310,6 +311,7 @@ export async function createProductAction(storeId: string, _prevState: FormState
       }
     }
 
+    await recordOpeningStockTx(tx, storeId, [prod.id], actorId);
     return prod;
   });
 
@@ -324,6 +326,13 @@ export async function createProductAction(storeId: string, _prevState: FormState
 
   revalidatePath(`/dashboard/stores/${storeId}/products`);
   redirect(`/dashboard/stores/${storeId}/products`);
+}
+
+/** Saving a product never changes the stock of what already exists; that is done on the stock page. */
+function withoutStock<T extends { inventory: number }>(data: T): Omit<T, "inventory"> {
+  const { inventory, ...rest } = data;
+  void inventory;
+  return rest;
 }
 
 export async function updateProductAction(
@@ -352,7 +361,6 @@ export async function updateProductAction(
   const mrpRupees = mrpRaw ? Number(mrpRaw) : null;
   const costRaw = String(formData.get("costRupees") ?? "").trim();
   const costRupees = costRaw ? Number(costRaw) : null;
-  const inventory = Number(formData.get("inventory") ?? 0);
   const { images, error: imagesError } = parseImages(String(formData.get("images") ?? ""));
   if (imagesError) return { error: imagesError };
 
@@ -430,7 +438,6 @@ export async function updateProductAction(
         weightGrams: weightRaw ? Math.max(0, Math.round(Number(weightRaw))) : null,
         seoTitle: String(formData.get("seoTitle") ?? "").trim() || null,
         seoDescription: String(formData.get("seoDescription") ?? "").trim() || null,
-        inventory: Math.max(0, Math.floor(inventory)),
         trackInventory,
         lowStockThreshold: Number.isFinite(lowStockRaw) && lowStockRaw >= 0 ? Math.floor(lowStockRaw) : 5,
         continueSellingOutOfStock,
@@ -458,7 +465,7 @@ export async function updateProductAction(
     for (const upd of variantPlan.toUpdate) {
       await tx.productVariant.update({
         where: { id: upd.id, productId },
-        data: upd.data,
+        data: withoutStock(upd.data),
       });
     }
     if (variantPlan.toDeactivateIds.length > 0) {
@@ -471,6 +478,7 @@ export async function updateProductAction(
       await tx.productVariant.createMany({
         data: variantPlan.toCreate.map((v) => ({ ...v, productId })),
       });
+      await recordOpeningStockTx(tx, storeId, [productId], actorId);
     }
 
     await tx.productOption.deleteMany({ where: { productId } });

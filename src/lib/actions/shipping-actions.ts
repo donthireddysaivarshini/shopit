@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { processOrderRefundAction } from "@/lib/actions/integration-actions";
-import { restockCancelledOrderTx } from "@/lib/inventory";
+import { returnOrderStockTx } from "@/lib/inventory";
 import {
   buildShippingAdapter,
   decryptShippingCredentials,
@@ -377,11 +377,12 @@ export async function updateReturnRequestAction(
     });
 
     if (nextStatus === "RECEIVED" || nextStatus === "REFUNDED") {
-      const existingRestock = await tx.orderEvent.findFirst({
-        where: { orderId: ret.orderId, type: "INVENTORY_RESTOCKED" },
+      const { restockedUnits } = await returnOrderStockTx(tx, {
+        orderId: ret.orderId,
+        reason: "RETURN_RESTOCKED",
+        actorUserId: actorId,
       });
-      if (!existingRestock) {
-        await restockCancelledOrderTx(tx, ret.orderId);
+      if (restockedUnits > 0) {
         await tx.orderEvent.create({
           data: {
             orderId: ret.orderId,

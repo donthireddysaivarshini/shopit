@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
+import { recordOpeningStockTx } from "@/lib/inventory";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
@@ -211,7 +212,8 @@ export async function loadSampleProductsAction(storeId: string): Promise<Onboard
   });
   const presets = getSampleProductsForCategory(profile?.businessCategory);
 
-  await prisma.product.createMany({
+  await prisma.$transaction(async (tx) => {
+    const created = await tx.product.createManyAndReturn({
     data: presets.map((item, i) => ({
       storeId,
       name: item.name,
@@ -225,6 +227,9 @@ export async function loadSampleProductsAction(storeId: string): Promise<Onboard
       isSample: true,
     })),
     skipDuplicates: true,
+    select: { id: true },
+  });
+    await recordOpeningStockTx(tx, storeId, created.map((p) => p.id), actorId);
   });
 
   await prisma.storeProfile.upsert({

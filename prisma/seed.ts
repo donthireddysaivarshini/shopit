@@ -477,6 +477,16 @@ async function main() {
     }
   }
 
+  // Opening entries for the stock history. The seed cannot use the inventory service, which needs
+  // the application's module aliases.
+  await prisma.$executeRaw`INSERT INTO "StockMovement" ("id", "storeId", "productId", "delta", "balanceAfter", "reason")
+    SELECT 'init_' || p."id", p."storeId", p."id", p."inventory", p."inventory", 'INITIAL' FROM "Product" p
+    WHERE p."inventory" <> 0 AND NOT EXISTS (SELECT 1 FROM "StockMovement" m WHERE m."productId" = p."id" AND m."variantId" IS NULL)`;
+  await prisma.$executeRaw`INSERT INTO "StockMovement" ("id", "storeId", "productId", "variantId", "delta", "balanceAfter", "reason")
+    SELECT 'init_' || v."id", p."storeId", p."id", v."id", v."inventory", v."inventory", 'INITIAL'
+    FROM "ProductVariant" v JOIN "Product" p ON p."id" = v."productId"
+    WHERE v."inventory" <> 0 AND NOT EXISTS (SELECT 1 FROM "StockMovement" m WHERE m."variantId" = v."id")`;
+
   await Promise.all([
     prisma.merchantIntegration.upsert({
       where: { storeId_provider: { storeId: demoStore.id, provider: "MOCK" } },

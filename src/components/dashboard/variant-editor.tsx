@@ -6,6 +6,8 @@ import { generateVariantMatrixCombinations } from "@/lib/catalog";
 import type { ProductOption, ProductOptionValue, ProductVariant } from "@/generated/prisma/client";
 
 export type VariantRow = {
+  /** Set for options that are already saved; their stock is changed on the stock page. */
+  id?: string;
   title: string;
   optionValues: Record<string, string>;
   optionName: string;
@@ -19,6 +21,7 @@ type OptionAxisDraft = { name: string; valuesCsv: string };
 
 function toRows(variants: ProductVariant[], basePriceInPaise: number): VariantRow[] {
   return variants.map((v) => ({
+    id: v.id,
     title: v.title || `${v.optionName}: ${v.optionValue}`,
     optionValues:
       v.optionValues && typeof v.optionValues === "object" && !Array.isArray(v.optionValues)
@@ -89,6 +92,7 @@ export function VariantEditor({
       const prev = existingMap.get(combo.title);
       const keys = Object.keys(combo.optionValues);
       return {
+        id: prev?.id,
         title: combo.title,
         optionValues: combo.optionValues,
         optionName: keys.length === 1 ? keys[0] : "Variant",
@@ -232,6 +236,9 @@ export function VariantEditor({
                   type="number"
                   className={`${inputClasses} col-span-2`}
                   value={row.inventory}
+                  disabled={Boolean(row.id)}
+                  title={row.id ? "Change stock on the stock page" : undefined}
+                  aria-label={`Stock of ${row.title || row.optionValue}`}
                   onChange={(e) => updateRow(i, { inventory: Math.max(0, Number(e.target.value) || 0) })}
                 />
                 <input

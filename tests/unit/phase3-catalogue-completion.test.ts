@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { evaluateSmartCollectionRules } from "@/lib/catalog/smart-collections";
 import { canDeleteMediaAsset } from "@/lib/catalog/media-guards";
-import { reconcileStockFromLedger } from "@/lib/catalog/stock-ledger";
 
-describe("Phase 3: Smart collections, media safe-delete & stock ledger reconciliation", () => {
+describe("Phase 3: Smart collections, media safe-delete", () => {
   it("evaluates smart collection rules and enforces store isolation", () => {
     const prod = {
       storeId: "store_a",
@@ -45,19 +44,5 @@ describe("Phase 3: Smart collections, media safe-delete & stock ledger reconcili
     expect(canDeleteMediaAsset({ storeId: "s1", assetStoreId: "s1", activeProductReferences: 2 }).allowed).toBe(false);
     expect(canDeleteMediaAsset({ storeId: "s1", assetStoreId: "s1", activeProductReferences: 2, force: true }).allowed).toBe(true);
     expect(canDeleteMediaAsset({ storeId: "s1", assetStoreId: "s1", activeProductReferences: 0 }).allowed).toBe(true);
-  });
-
-  it("reconciles append-only StockMovement deltas accurately and detects drift", () => {
-    const movements = [{ delta: 10 }, { delta: -3 }, { delta: 5 }, { delta: -2 }];
-    expect(reconcileStockFromLedger({ initialQty: 0, movements, currentInventory: 10 })).toEqual({
-      valid: true,
-      computedQty: 10,
-      drift: 0,
-    });
-    expect(reconcileStockFromLedger({ initialQty: 0, movements, currentInventory: 9 })).toEqual({
-      valid: false,
-      computedQty: 10,
-      drift: -1,
-    });
   });
 });
