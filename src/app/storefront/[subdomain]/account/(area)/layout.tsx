@@ -13,7 +13,7 @@ export default async function AccountLayout({ children, params }: { children: Re
   const to = (path: string) => storefrontPath(subdomain, path);
   return (
     <div className="grid gap-8 md:grid-cols-[12rem_1fr] md:gap-12">
-      <div>
+      <div className="min-w-0">
         <p className="mb-3 px-3 text-sm opacity-75">Hello{shopper.firstName && `, ${shopper.firstName}`}</p>
         <AccountNav
           param={subdomain}
