@@ -7,3 +7,7 @@ export function formatPaise(paise: number): string {
 export function rupeesToPaise(rupees: number): number {
   return Math.round(rupees * 100);
 }
+
+/** Rounded down, so a saving is never overstated. Whole numbers first: (1 - 0.9) * 100 is 9.99. */
+export const percentOff = (mrpInPaise: number | null | undefined, priceInPaise: number): number =>
+  mrpInPaise && mrpInPaise > priceInPaise ? Math.floor(((mrpInPaise - priceInPaise) * 100) / mrpInPaise) : 0;

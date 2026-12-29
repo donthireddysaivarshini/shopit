@@ -9,7 +9,7 @@ import type { FashionGlobals } from "../manifest";
 import type * as defs from "../sections";
 import { Band, ButtonLink, Container, Heading, Photo, PhotoPlaceholder, ProductCard, ProductGrid, RichText, SectionTitle, SmartLink, Stars } from "../ui";
 import { NewsletterForm } from "../shop-client";
-import { Slides } from "./client";
+import { Slides, TimelineTrack } from "./client";
 
 type Props<D> = { section: SectionOf<D>; globals: FashionGlobals; preview: boolean; promises: string[] };
 
@@ -218,11 +218,10 @@ export function BrandTimeline({ section }: Props<typeof defs.brandTimeline>) {
         {s.eyebrow && <p className="mb-2 text-[11px] tracking-[0.2em] text-(--quiet) uppercase">{s.eyebrow}</p>}
         <Heading size="lg">{s.heading}</Heading>
       </div>
-      <ol className="relative mx-auto max-w-4xl space-y-12 border-l border-(--line) pl-8 md:border-l-0 md:pl-0">
-        <span aria-hidden className="absolute inset-y-0 left-1/2 hidden w-px bg-(--line) md:block" />
+      <TimelineTrack>
         {stages.map((stage, i) => (
-          <li key={stage.id} className={clsx("relative md:w-1/2", i % 2 === 0 ? "md:pr-12 md:text-right" : "md:ml-auto md:pl-12")}>
-            <span aria-hidden className={clsx("absolute top-1 -left-[37px] h-2.5 w-2.5 rounded-full bg-(--mark)", i % 2 === 0 ? "md:-right-[5px] md:left-auto" : "md:-left-[5px]")} />
+          <li key={stage.id} data-stage className={clsx("group/stage relative md:w-1/2", i % 2 === 0 ? "md:pr-12 md:text-right" : "md:ml-auto md:pl-12")}>
+            <span aria-hidden className={clsx("absolute top-1 -left-[37px] h-2.5 w-2.5 rounded-full bg-(--mark) transition-all duration-500 group-data-[lit=no]/stage:bg-(--line) group-data-[lit=yes]/stage:scale-150", i % 2 === 0 ? "md:-right-[5px] md:left-auto" : "md:-left-[5px]")} />
             <p className="text-[11px] tracking-[0.2em] text-(--quiet) uppercase">
               {s.stageLabel} {String(i + 1).padStart(2, "0")}
             </p>
@@ -230,7 +229,7 @@ export function BrandTimeline({ section }: Props<typeof defs.brandTimeline>) {
             <p className="mt-2 whitespace-pre-line text-(--quiet)">{stage.settings.text}</p>
           </li>
         ))}
-      </ol>
+      </TimelineTrack>
     </Band>
   );
 }
@@ -252,7 +251,9 @@ export function Testimonials({ section }: Props<typeof defs.testimonials>) {
             <blockquote className="flex-1 leading-relaxed whitespace-pre-line">{q.quote}</blockquote>
             {q.name && (
               <p className="flex items-center gap-3 text-xs">
-                {s.showPhoto && q.photo && <Photo image={q.photo} alt="" sizes="40px" className="h-10 w-10 rounded-full" />}
+                {s.showPhoto && (q.photo
+                  ? <Photo image={q.photo} alt="" sizes="40px" className="h-10 w-10 rounded-full" />
+                  : <span aria-hidden className="flex h-10 w-10 items-center justify-center rounded-full bg-(--mark) font-(family-name:--font-logo) text-base text-(--bg)">{[...q.name.trim()][0]?.toUpperCase()}</span>)}
                 <span>
                   <span className="block font-medium">{q.name}</span>
                   <span className="text-(--quiet)">{q.location}</span>

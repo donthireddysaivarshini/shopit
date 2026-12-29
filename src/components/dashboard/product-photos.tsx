@@ -1,11 +1,44 @@
 "use client";
 
 import { useState } from "react";
-import { MediaPicker, type LibraryPhoto } from "@/components/dashboard/media-picker";
+import { MediaPicker, uploadPhoto, type LibraryPhoto } from "@/components/dashboard/media-picker";
 import { MAX_PRODUCT_PHOTOS } from "@/lib/catalog/limits";
 import { thumbnailUrl } from "@/lib/image-sizes";
 
 export type ProductPhotoDraft = LibraryPhoto & { optionName?: string; optionValue?: string };
+
+/** One video, shown after the photos. */
+export function ProductVideo({ storeId, initial }: { storeId: string; initial: { mediaId: string; url: string } | null }) {
+  const [video, setVideo] = useState(initial);
+  const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  return (
+    <fieldset className="space-y-3 rounded-xl border border-neutral-200 p-4">
+      <legend className="px-1 text-sm font-medium text-neutral-700">Video (optional)</legend>
+      <input type="hidden" name="videoMediaId" value={video?.mediaId ?? ""} />
+      {video && <video src={video.url} controls preload="metadata" className="max-h-64 rounded-lg" />}
+      <div className="flex flex-wrap items-center gap-4 text-xs">
+        <label className="cursor-pointer rounded-lg border border-neutral-300 px-3 py-1.5 font-semibold focus-within:ring-2 focus-within:ring-neutral-500">
+          {state.busy ? "Uploading..." : video ? "Replace video" : "Upload video"}
+          <input type="file" accept="video/mp4,video/webm" disabled={state.busy} className="sr-only" onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            setState({ busy: true, error: null });
+            try {
+              setVideo(await uploadPhoto(storeId, file, "products"));
+              setState({ busy: false, error: null });
+            } catch (err) {
+              setState({ busy: false, error: err instanceof Error ? err.message : "The upload failed." });
+            }
+          }} />
+        </label>
+        {video && <button type="button" className="underline" onClick={() => setVideo(null)}>Take the video off this product</button>}
+      </div>
+      <p className="text-xs text-neutral-600">MP4 or WebM. Keep it short: shoppers watch it on their phones.</p>
+      {state.error && <p role="alert" className="text-xs">{state.error}</p>}
+    </fieldset>
+  );
+}
 
 /** Photos of a product in order. The first is the main one; a photo can belong to one colour. */
 export function ProductPhotos({

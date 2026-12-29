@@ -59,6 +59,31 @@ export function validateImageBuffer(buf: Buffer, maxBytes = MAX_IMAGE_BYTES): { 
   return { ok: true, mime };
 }
 
+export const VIDEO_FILES = { "video/mp4": "video.mp4", "video/webm": "video.webm" } as const;
+export type VideoMime = keyof typeof VIDEO_FILES;
+/** MAX_VIDEO_MB in the environment; 30 MB is about a minute of a phone video made for the web. */
+export const maxVideoBytes = () => Math.min(200, Math.max(1, Number(process.env.MAX_VIDEO_MB) || 30)) * 1024 * 1024;
+
+/** Looks at the file itself, as for photos. Phone videos in "QuickTime" format do not play everywhere. */
+export function detectVideoMime(buf: Buffer): VideoMime | null {
+  if (buf.length < 12) return null;
+  if (buf.readUInt32BE(0) === 0x1a45dfa3) return "video/webm";
+  const brand = buf.subarray(8, 12).toString("ascii");
+  return buf.subarray(4, 8).toString("ascii") === "ftyp" && !["qt  ", "avif", "avis", "heic", "heix", "mif1", "msf1"].includes(brand) ? "video/mp4" : null;
+}
+
+/** Phones write the place of the recording into the file. The box is marked as empty, sizes stay the same. */
+export function removeVideoPlace(buf: Buffer): Buffer {
+  const clean = Buffer.from(buf);
+  for (const marker of [Buffer.from([0xa9, 0x78, 0x79, 0x7a]), Buffer.from("loci")]) {
+    for (let at = clean.indexOf(marker); at !== -1; at = clean.indexOf(marker, at + 4)) clean.write("free", at, "ascii");
+  }
+  // "+12.9716+077.5946/", as iPhones also store it in a list of values.
+  const text = clean.toString("latin1");
+  for (const found of text.matchAll(/[+-]\d{2}\.\d{3,}[+-]\d{3}\.\d{3,}/g)) clean.fill("0", found.index, found.index + found[0].length, "ascii");
+  return clean;
+}
+
 export type DerivedImage = {
   width: number;
   height: number;
@@ -126,7 +151,7 @@ function localFolder(storageKey: string): string {
 }
 
 /** Stores the files under one folder and returns the public address of that folder. */
-export async function storeFiles(storageKey: string, files: { name: string; body: Buffer }[]): Promise<string> {
+export async function storeFiles(storageKey: string, files: { name: string; body: Buffer }[], contentType = "image/webp"): Promise<string> {
   const s3 = getS3Config();
   if (s3) {
     await Promise.all(
@@ -136,7 +161,7 @@ export async function storeFiles(storageKey: string, files: { name: string; body
             Bucket: s3.bucket,
             Key: `${storageKey}/${file.name}`,
             Body: file.body,
-            ContentType: "image/webp",
+            ContentType: contentType,
             CacheControl: "public, max-age=31536000, immutable",
           })
         )
@@ -153,9 +178,8 @@ export async function storeFiles(storageKey: string, files: { name: string; body
 export async function deleteStoredImage(storageKey: string): Promise<void> {
   const s3 = getS3Config();
   if (s3) {
-    await Promise.all(
-      IMAGE_WIDTHS.map((w) => s3.client.send(new DeleteObjectCommand({ Bucket: s3.bucket, Key: `${storageKey}/${w}.webp` })))
-    );
+    const names = [...IMAGE_WIDTHS.map((w) => `${w}.webp`), ...Object.values(VIDEO_FILES)];
+    await Promise.all(names.map((name) => s3.client.send(new DeleteObjectCommand({ Bucket: s3.bucket, Key: `${storageKey}/${name}` }))));
     return;
   }
   await rm(localFolder(storageKey), { recursive: true, force: true });

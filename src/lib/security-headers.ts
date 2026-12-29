@@ -28,6 +28,7 @@ export function buildSecurityHeadersForHost(
     "base-uri 'self'",
     "object-src 'none'",
     "img-src 'self' data: https:",
+    "media-src 'self' https:",
     "font-src 'self' data: https:",
     "style-src 'self' 'unsafe-inline' https:",
     "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:",

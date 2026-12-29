@@ -2,7 +2,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { imageSrcSet } from "@/lib/image-sizes";
-import { formatPaise } from "@/lib/money";
+import { formatPaise, percentOff } from "@/lib/money";
 import type { ColorScheme, ProductCardData, ResolvedImage, ResolvedLink } from "../core/settings";
 import { schemeStyle } from "./css";
 import type { FashionGlobals } from "./manifest";
@@ -130,12 +130,10 @@ export function Stars({ value, label }: { value: number; label: string }) {
   );
 }
 
-const percentOff = (p: ProductCardData) => (p.mrpInPaise ? Math.floor((1 - p.priceInPaise / p.mrpInPaise) * 100) : 0);
-
 export function ProductCard({ product, globals, sizes = "(min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw" }: { product: ProductCardData; globals: FashionGlobals; sizes?: string }) {
   const card = globals.productCard;
-  const off = percentOff(product);
-  const badge = !product.inStock ? "Sold out" : product.isNew ? "New" : off > 0 ? `${off}% off` : null;
+  const off = percentOff(product.mrpInPaise, product.priceInPaise);
+  const badge = !product.inStock ? "Sold out" : product.isNew ? "New" : product.isBestSeller ? "Bestseller" : off > 0 ? `${off}% off` : null;
   const [first, second] = product.images;
   return (
     <article className="group relative flex h-full flex-col">

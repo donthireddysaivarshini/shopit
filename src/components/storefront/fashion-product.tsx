@@ -264,6 +264,7 @@ export async function FashionProductPage({ store, param, slug, searchParams }: {
                 productId={product.id}
                 name={product.name}
                 photos={photos}
+                videoUrl={data.video?.url ?? null}
                 purchase={purchase}
                 wantedVariantId={first("variant") ?? null}
                 taxIncluded={tax?.pricesIncludeTax ?? true}

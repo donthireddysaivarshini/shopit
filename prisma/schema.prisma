@@ -631,6 +631,8 @@ model Product {
   categoryId                String?
   category                  Category?           @relation(fields: [categoryId], references: [id])
   sizeChartId               String?
+  /// A MediaAsset of kind VIDEO, shown after the photos.
+  videoMediaId              String?
   sizeChart                 SizeChart?          @relation(fields: [sizeChartId], references: [id], onDelete: SetNull)
   options                   ProductOption[]
   variants                  ProductVariant[]

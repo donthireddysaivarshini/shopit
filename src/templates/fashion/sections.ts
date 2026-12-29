@@ -189,7 +189,7 @@ const productSource = (st: StoredSettings): ProductQuery | null => {
 export const productCarousel = defineSection({
   type: "product_carousel",
   name: "Products",
-  allowedIn: ["home", "page", "product"],
+  allowedIn: ["home", "page", "product", "cart"],
   settings: [
     ...headings("New arrivals"),
     s.select("source", "Show", [

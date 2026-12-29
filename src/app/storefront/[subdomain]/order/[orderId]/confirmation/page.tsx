@@ -6,6 +6,7 @@ import { getStoreByParam } from "@/lib/store-resolution";
 import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { canAccessOrder, isInvoiceAvailable } from "@/lib/order-access";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
+import { OrderPhoto } from "@/components/storefront/order-photo";
 import { OrderTotals } from "@/components/storefront/order-totals";
 import { formatPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/dashboard/status-badge";
@@ -94,8 +95,9 @@ export default async function OrderConfirmationPage({
 
       <div className="mt-8 space-y-2 rounded-lg border border-current/10 p-4 text-left">
         {order.items.map((item) => (
-          <div key={item.id} className="flex justify-between text-sm">
-            <span>
+          <div key={item.id} className="flex items-center gap-4 text-sm">
+            <OrderPhoto url={item.imageUrlSnapshot} />
+            <span className="min-w-0 flex-1">
               {item.productNameSnapshot}
               {item.variantLabelSnapshot ? ` (${item.variantLabelSnapshot})` : ""} × {item.quantity}
             </span>

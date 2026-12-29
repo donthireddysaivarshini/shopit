@@ -65,7 +65,7 @@ function savedFields(p: ExistingProduct): Record<string, string> {
     hsnCode: p.hsnCode ?? "", gstRatePercent: taxChoiceValue(p), weightGrams: p.weightGrams === null ? "" : String(p.weightGrams),
     seoTitle: p.seoTitle ?? "", seoDescription: p.seoDescription ?? "", trackInventory: p.trackInventory ? "on" : "off",
     lowStockThreshold: String(p.lowStockThreshold), continueSellingOutOfStock: p.continueSellingOutOfStock ? "on" : "off",
-    categoryId: p.categoryId ?? "", sizeChartId: p.sizeChartId ?? "",
+    categoryId: p.categoryId ?? "", sizeChartId: p.sizeChartId ?? "", videoMediaId: p.videoMediaId ?? "",
   };
 }
 
