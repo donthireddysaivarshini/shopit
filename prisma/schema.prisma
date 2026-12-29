@@ -1620,6 +1620,13 @@ model MerchantIntegration {
   credentialMask      String    @default("")
   webhookSecretEnc    String?
   settings            Json      @default("{}")
+  /// Identifiers that may reach the browser, such as the Razorpay key id.
+  publicConfig        Json      @default("{}")
+  isDefault           Boolean   @default(false)
+  /// Part of the webhook address, so that it does not show the store id.
+  webhookToken        String?   @unique
+  lastWebhookAt       DateTime?
+  lastErrorAt         DateTime?
   lastTestedAt        DateTime?
   lastTestStatus      String? // "OK" | "ERROR"
   lastTestError       String?
@@ -1659,6 +1666,13 @@ model Payment {
   providerOrderId       String?
   providerPaymentId     String?
   verifiedAt            DateTime?
+  capturedAt            DateTime?
+  /// upi, card, netbanking, wallet
+  method                String?
+  failureCode           String?
+  failureMessage        String?
+  /// Money that arrived for an order that was closed or paid already. Left out of the payment status.
+  isSurplus             Boolean        @default(false)
   subscriptionId        String?
   subscription          Subscription?  @relation(fields: [subscriptionId], references: [id])
   orderId               String?
@@ -1674,23 +1688,29 @@ model Payment {
 }
 
 model Refund {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
   storeId          String
-  store            Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store            Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
   orderId          String
-  order            Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order            Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   paymentId        String
-  payment          Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  payment          Payment   @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   amountInPaise    Int
   reason           String?
-  status           String   @default("PENDING") // "PENDING" | "PROCESSED" | "FAILED"
+  status           String    @default("PENDING") // "PENDING" | "PROCESSED" | "FAILED"
   provider         String
+  /// "GATEWAY", or "MANUAL" for money the merchant sent back outside a gateway.
+  method           String    @default("GATEWAY")
+  /// Bank or UPI reference of a manual refund.
+  manualReference  String?
+  processedAt      DateTime?
+  failureMessage   String?
   providerRefundId String?
-  idempotencyKey   String   @unique
+  idempotencyKey   String    @unique
   rawResponse      Json?
   createdByUserId  String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   @@index([storeId, orderId])
   @@index([paymentId])
