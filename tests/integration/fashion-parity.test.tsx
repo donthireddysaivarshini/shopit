@@ -88,7 +88,7 @@ describe("The fashion template against the reference shop", () => {
     const document = structuredClone(theme.document);
     const actor = { storeId: a, templateKey: "fashion", userId: fx.storeA.ownerId };
     document.templates.cart.sections.main.settings = { showFreeShippingBar: false, showCoupon: false };
-    document.templates.cart.sections.extra = { type: "product_carousel", settings: { heading: "Goes well with it" } } as never;
+    document.templates.cart.sections.extra = { type: "product_carousel", settings: { heading: "Goes well with it", collection: "handle:best-sellers" } } as never;
     document.templates.cart.order.push("extra");
     expect((await saveThemeDraft(actor, document, theme.revision)).revision).toBeGreaterThan(theme.revision);
     await publishTheme(actor);
