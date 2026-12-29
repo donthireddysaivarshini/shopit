@@ -1,5 +1,8 @@
 # Shopit — Phase 1 Implementation Roadmap
 
+> **Out of date (28 Dec 2026).** This file describes an older plan with other phase numbers, and its
+> "complete" marks were not confirmed when the code was checked. Do not use it to decide what is done.
+
 This roadmap sequences Phase 1 delivery into **7 dependency-ordered modules (M1–M7)** so the existing local MVP stays functional throughout development while closing all security gaps and delivering every PRD requirement (`MKT`, `AUTH`, `ONB`, `BIL`, `INT`, `PAY`, `SHP`, `MSG`, `CAT`, `STF`, `DOM`, `SHO`, `ORD`, `GST`, `MAR`, `NOT`, `ANA`, `STA`, `ADM`, `UX`).
 
 ```mermaid

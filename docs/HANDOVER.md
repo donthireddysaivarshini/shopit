@@ -1,5 +1,8 @@
 # Shopit — Cross-Machine Project Handover & Continuation Guide
 
+> **Out of date (28 Dec 2026).** This file describes an older plan with other phase numbers, and its
+> "complete" marks were not confirmed when the code was checked. Do not use it to decide what is done.
+
 **Last Updated:** 2026-12-22  
 **Repository:** `https://github.com/donthireddysaivarshini/shopit.git` (`main`)  
 **Current Verified Milestone:** **Phase 9 Complete & Verified** — Next phase to start is **Phase 10** (`Shopper OTP Accounts, Persistent Cart & Wishlist`).
@@ -28,8 +31,8 @@
    npm run dev
    ```
 5. Demo credentials already seeded on NeonDB:
-   - **Merchant Login (`/login`):** `demo@shopit.app` / `password123`
-   - **Demo Store:** `Demo Coffee Co.` (`/storefront/demo`, `ACTIVE`, `Growth` plan)
+   - **Merchant Login (`/login`):** `demo@shopit.app`, password from `SEED_DEMO_PASSWORD`
+   - **Demo Store:** `Demo Coffee Co.` (`http://demo.localhost:3000`, `ACTIVE`, `Growth` plan)
    - **Plans Seeded:** `starter`, `growth`, `pro` + SaaS coupon `LAUNCH20`
 
 ---
@@ -112,7 +115,7 @@ Follow the phase plans in `docs/engineering-plan/08_IMPLEMENTATION_ROADMAP.md` a
 
 ## 5. Deferred Manual Testing Reminder (User Action Item)
 
-Before public launch (or once UI review begins), manually test these flows in browser (`demo@shopit.app` / `password123` + a freshly registered merchant + a staff member + an incognito shopper):
+Before public launch (or once UI review begins), manually test these flows in browser (`demo@shopit.app`, password from `SEED_DEMO_PASSWORD` + a freshly registered merchant + a staff member + an incognito shopper):
 1. Merchant signup, email/mobile OTP login, onboarding wizard & GSTIN entry.
 2. Staff invitation, accept invite, verify restricted staff role permissions & member revocation.
 3. Plan upgrade/coupon (`LAUNCH20`) & GST billing invoice generation.

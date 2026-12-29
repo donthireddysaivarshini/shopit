@@ -114,9 +114,8 @@ that's `mystore.localhost:3000` — modern Chrome/Firefox/Safari resolve any
 `*.localhost` hostname to `127.0.0.1` automatically, no `/etc/hosts` edits
 needed.
 
-If `*.localhost` doesn't resolve in your environment, every storefront page
-also works via a dev-only fallback query param: `http://localhost:3000/?store=demo`.
-The dashboard shows both links for every store you create.
+Every store is served only on its own host, locally as in production. Merchants preview a store
+that is not live yet from the dashboard (`/preview/<storeId>`).
 
 In production this is handled by `src/proxy.ts`, which reads the `Host`
 header and rewrites requests into the `/storefront/[subdomain]/...` route
