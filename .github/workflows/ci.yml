@@ -100,6 +100,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+      # Results of the 24 steps (PASS, FAIL, not tested).
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: demo-results-${{ matrix.shard }}
+          path: demo-results/results.md
+          if-no-files-found: ignore
+          retention-days: 90
+      - if: ${{ !cancelled() }}
+        run: if [ -f demo-results/results.md ]; then cat demo-results/results.md >> "$GITHUB_STEP_SUMMARY"; grep "^| [0-9]" demo-results/results.md | sed 's/^/::notice title=24 steps::/'; fi
+
   container:
     name: Image starts as migrate, web and worker (AC-OPS-03)
     runs-on: ubuntu-latest
