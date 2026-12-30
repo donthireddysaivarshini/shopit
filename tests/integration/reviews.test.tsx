@@ -72,7 +72,6 @@ describe("Reviews", () => {
     fx = await createTwoStoreFixture("rev");
     a = fx.storeA.id;
     sub = fx.storeA.subdomain;
-    people.asha = await customer(a, "asha@rev.test");
     people.ravi = await customer(a, "ravi@rev.test");
     inB.customer = await customer(fx.storeB.id, "asha@rev.test");
     inB.item = (await bought(fx.storeB.id, inB.customer, true)).item;
@@ -81,6 +80,8 @@ describe("Reviews", () => {
     resetMemoryRateLimitsForTests();
     visitStore(sub);
     session.id = fx.storeA.ownerId;
+    // A buyer of their own for each test: with Redis the limits outlive a test.
+    people.asha = await customer(a, `asha${(n += 1)}@rev.test`);
     await signIn(people.asha);
   });
   afterAll(async () => {
@@ -172,6 +173,13 @@ describe("Reviews", () => {
     await updateReviewSettingsAction(a, { enabled: true, requireApproval: true, allowPhotos: false });
     expect((await photo()).status).toBe(403);
     await updateReviewSettingsAction(a, { enabled: true, requireApproval: true, allowPhotos: true });
+  });
+
+  it("a big order can be reviewed in one go, a flood cannot", async () => {
+    const { item } = await bought(a, people.asha, true);
+    for (let i = 0; i < 19; i += 1) expect((await write("nothing")).error).toMatch(/after it was delivered/);
+    expect((await write(item)).error).toBeNull();
+    expect((await write("nothing")).error).toMatch(/Too many attempts/);
   });
 
   it("the page asks visitors to sign in, shows the form for the chosen item, or says why not", async () => {

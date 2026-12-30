@@ -29,7 +29,7 @@ export async function submitReviewAction(param: string, input: z.input<typeof re
   if (!shopper) return { error: "Please sign in to write a review." };
   const parsed = reviewSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  if (!(await allowAttempt("review", null, { key: shopper.id, limit: 5, windowSeconds: 3600 }))) return { error: TOO_MANY };
+  if (!(await allowAttempt("review", null, { key: shopper.id, limit: 20, windowSeconds: 3600 }))) return { error: TOO_MANY };
   const { photoMediaIds, title, authorLocation, ...rest } = parsed.data;
   try {
     const status = await createReview(target.store, shopper.id, { ...rest, title: title || null, authorLocation: authorLocation || null, photoIds: photoMediaIds });
@@ -90,7 +90,7 @@ export async function removeReviewPhotoAction(storeId: string, reviewId: string,
 
 export async function updateReviewSettingsAction(storeId: string, input: { enabled: boolean; requireApproval: boolean; allowPhotos: boolean }): Promise<ReviewResult> {
   try {
-    const { user } = await requireStorePermission(storeId, "THEME_WRITE");
+    const { user } = await requireStorePermission(storeId, "SETTINGS_WRITE");
     const reviews = z.object({ enabled: z.boolean(), requireApproval: z.boolean(), allowPhotos: z.boolean() }).parse(input);
     await prisma.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<{ settings: unknown }[]>`SELECT settings FROM "Store" WHERE id = ${storeId} FOR UPDATE`;
