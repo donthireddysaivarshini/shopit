@@ -3,7 +3,7 @@ import { RatingStars } from "@/components/storefront/rating-stars";
 
 export function ReviewList({ reviews }: { reviews: Review[] }) {
   if (reviews.length === 0) {
-    return <p className="text-sm opacity-60">No reviews yet — be the first to write one.</p>;
+    return <p className="text-sm opacity-60">No reviews yet.</p>;
   }
 
   return (

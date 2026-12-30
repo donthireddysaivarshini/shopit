@@ -35,3 +35,7 @@ const mail = z.union([z.literal(""), z.email().max(254)]).catch("");
 const notificationSettings = z.object({ senderName: z.string().max(60).catch(""), replyTo: mail, alertEmail: mail });
 export type NotificationSettings = z.infer<typeof notificationSettings>;
 export const readNotificationSettings = (settings: unknown): NotificationSettings => notificationSettings.parse(group(settings, "notifications"));
+
+const reviewSettings = z.object({ enabled: z.boolean().catch(true), requireApproval: z.boolean().catch(true), allowPhotos: z.boolean().catch(true) });
+export type ReviewSettings = z.infer<typeof reviewSettings>;
+export const readReviewSettings = (settings: unknown): ReviewSettings => reviewSettings.parse(group(settings, "reviews"));

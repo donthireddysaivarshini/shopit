@@ -120,9 +120,9 @@ describe("Host routing", () => {
 describe("the proxy sees every address it has a rule for", () => {
   it("names each public /api address of a store in its matcher (Next.js skips /api otherwise)", async () => {
     const { readFileSync } = await import("node:fs");
-    const rules = [...readFileSync("src/lib/routing.ts", "utf8").matchAll(/(?:pathname === "|\^\\)\/api\\?\/([a-z]+)/g)].map((m) => m[1]);
+    const rules = [...readFileSync("src/lib/routing.ts", "utf8").matchAll(/(?:pathname === "|\^\\)\/api\\?\/([a-z-]+)/g)].map((m) => m[1]);
     const matcher = readFileSync("src/proxy.ts", "utf8").split("matcher")[1];
-    expect(rules.sort()).toEqual(["orders", "pincode", "search"]);
+    expect(rules.sort()).toEqual(["orders", "pincode", "review-media", "search"]);
     for (const rule of rules) expect(matcher).toContain(`"/api/${rule}/:path*"`);
   });
 });

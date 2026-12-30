@@ -4,11 +4,13 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { BreadcrumbLd } from "@/components/storefront/fashion-listing";
 import { ProductSpecs } from "@/components/storefront/product-specs";
+import { WriteReviewLink } from "@/components/storefront/write-review-link";
 import { toResolvedImage } from "@/lib/catalog/product-cards";
 import { loadProductPage, loadRelated, type ProductPageData } from "@/lib/catalog/product-page";
 import { parseCustomFieldValues } from "@/lib/custom-fields";
 import { canCheckDelivery } from "@/lib/shipping/delivery";
 import { prisma } from "@/lib/db";
+import { reviewsAreOn } from "@/lib/review-service";
 import { safeJsonLd } from "@/lib/seo";
 import type { getStoreByParam } from "@/lib/store-resolution";
 import { getCanonicalOrigin, pageMetadata, plainExcerpt } from "@/lib/storefront-seo";
@@ -168,11 +170,22 @@ async function detailItems(store: Store, param: string, data: ProductPageData, b
   ];
 }
 
-async function Reviews({ section, productId, rating, page, path }: { section: SectionOf<typeof defs.productReviews>; productId: string; rating: ProductPageData["rating"]; page: number; path: string }) {
-  if (!rating) return null;
+async function Reviews({ section, storeId, param, slug, productId, rating, page, path }: { section: SectionOf<typeof defs.productReviews>; storeId: string; param: string; slug: string; productId: string; rating: ProductPageData["rating"]; page: number; path: string }) {
+  if (!(await reviewsAreOn(storeId))) return null;
+  if (!rating) {
+    return (
+      <Band id={section.id} settings={section.settings} label={section.settings.heading}>
+        <div id="reviews" className="space-y-3">
+          <Heading>{section.settings.heading}</Heading>
+          <p className="text-sm">No reviews yet. Did you buy this?</p>
+          <WriteReviewLink param={param} slug={slug} />
+        </div>
+      </Band>
+    );
+  }
   const pages = Math.ceil(rating.count / REVIEWS_PER_PAGE);
   const current = Math.min(page, pages);
-  const reviews = await prisma.review.findMany({ where: { productId, isApproved: true }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: (current - 1) * REVIEWS_PER_PAGE, take: REVIEWS_PER_PAGE });
+  const reviews = await prisma.review.findMany({ where: { storeId, productId, status: "APPROVED" }, include: { media: { orderBy: { position: "asc" }, include: { media: { select: { url: true } } } } }, orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }, { id: "asc" }], skip: (current - 1) * REVIEWS_PER_PAGE, take: REVIEWS_PER_PAGE });
   const { settings: s } = section;
   return (
     <Band id={section.id} settings={s} label={s.heading}>
@@ -193,16 +206,29 @@ async function Reviews({ section, productId, rating, page, path }: { section: Se
               );
             })}
           </ul>
+          <WriteReviewLink param={param} slug={slug} />
         </div>
         <div>
           <ul className="divide-y divide-(--line)">
             {reviews.map((r) => (
               <li key={r.id} className="py-5 first:pt-0">
                 <Stars value={r.rating} label={`${r.rating} of 5 stars`} />
+                {r.title && <p className="mt-2 font-medium">{r.title}</p>}
                 <p className="mt-2 whitespace-pre-line">{r.comment}</p>
+                {r.media.length > 0 && (
+                  <ul className="mt-3 flex flex-wrap gap-2">
+                    {r.media.map((m, i) => (
+                      <li key={m.id}><a href={m.media.url} target="_blank" rel="noopener">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- a small photo from a buyer, already resized */}
+                        <img src={m.media.url} alt={`Photo ${i + 1} from ${r.authorName}`} loading="lazy" className="size-20 object-cover" />
+                      </a></li>
+                    ))}
+                  </ul>
+                )}
                 <p className="mt-2 text-xs text-(--quiet)">
-                  {r.authorName}{r.isVerifiedBuyer && ", verified buyer"}, <time dateTime={r.createdAt.toISOString()}>{r.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}</time>
+                  {r.authorName}{r.authorLocation && `, ${r.authorLocation}`}{r.isVerifiedBuyer && ", verified buyer"}, <time dateTime={r.createdAt.toISOString()}>{r.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}</time>
                 </p>
+                {r.merchantReply && <div className="mt-3 border-l border-(--line) pl-4"><p className="text-xs font-medium">Answer from the store</p><p className="mt-1 whitespace-pre-line">{r.merchantReply}</p></div>}
               </li>
             ))}
           </ul>
@@ -294,7 +320,7 @@ export async function FashionProductPage({ store, param, slug, searchParams }: {
               />
             </Container>
           ),
-          product_reviews: reviewsSection && <Reviews section={reviewsSection} productId={product.id} rating={rating} page={Math.max(1, Math.floor(Number(first("reviews"))) || 1)} path={path} />,
+          product_reviews: reviewsSection && <Reviews section={reviewsSection} storeId={store.id} param={param} slug={product.slug} productId={product.id} rating={rating} page={Math.max(1, Math.floor(Number(first("reviews"))) || 1)} path={path} />,
           related_products: relatedSection && related.length > 0 && (
             <Band id={relatedSection.id} settings={relatedSection.settings} label={relatedSection.settings.heading}>
               <Heading className="mb-6">{relatedSection.settings.heading}</Heading>

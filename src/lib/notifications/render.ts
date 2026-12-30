@@ -116,6 +116,6 @@ export async function renderStoreEmail(log: Pick<NotificationLog, "storeId" | "o
         ...((order.taxInPaise ?? 0) > 0 ? [{ left: "GST in the total", right: formatPaise(order.taxInPaise!) }] : []),
       ]
     : [];
-  const url = forMerchant ? `${dashboard}/${type === "MERCHANT_RETURN_REQUESTED" ? "returns" : type === "MERCHANT_LOW_STOCK" ? "inventory" : order ? `orders/${order.id}` : "notifications"}` : `${look.origin}/order/${order!.id}/access?t=${createOrderAccessToken(order!)}`;
+  const url = forMerchant ? `${dashboard}/${type === "MERCHANT_RETURN_REQUESTED" ? "returns" : type === "MERCHANT_LOW_STOCK" ? "inventory" : order ? `orders/${order.id}` : type === "MERCHANT_REVIEW" ? "reviews" : "inbox"}` : `${look.origin}/order/${order!.id}/access?t=${createOrderAccessToken(order!)}`;
   return { subject: fillVariables(texts.subject, vars).replace(/\s+/g, " "), fromName: forMerchant ? "Shopit" : look.senderName, ...(!forMerchant && look.replyTo ? { replyTo: look.replyTo } : {}), ...layout(look, { body: fillVariables(texts.body, vars), button: def.button, url, rows, forMerchant }) };
 }

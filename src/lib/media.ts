@@ -120,7 +120,7 @@ export type MediaUse = { label: string; href: string };
 /** Every place that shows the picture, in words the merchant understands. */
 export async function findMediaUsage(storeId: string, asset: Pick<MediaAsset, "id" | "url" | "storageKey">): Promise<MediaUse[]> {
   const base = `/dashboard/stores/${storeId}`;
-  const [products, categories, collections, charts, store, sections, [themes, versions], pages, returns] = await Promise.all([
+  const [products, categories, collections, charts, store, sections, [themes, versions], pages, returns, reviews] = await Promise.all([
     prisma.product.findMany({
       where: { storeId, deletedAt: null, OR: [{ media: { some: { mediaId: asset.id } } }, { videoMediaId: asset.id }] },
       select: { id: true, name: true },
@@ -136,6 +136,7 @@ export async function findMediaUsage(storeId: string, asset: Pick<MediaAsset, "i
     ]),
     prisma.page.findMany({ where: { storeId }, select: { title: true, contentMd: true } }),
     prisma.returnRequest.findMany({ where: { storeId, photos: { array_contains: [asset.id] } }, select: { order: { select: { orderNumber: true } } } }),
+    prisma.review.findMany({ where: { storeId, media: { some: { mediaId: asset.id } } }, select: { authorName: true } }),
   ]);
   const mentions = (value: unknown) => {
     const text = JSON.stringify(value ?? null);
@@ -150,5 +151,6 @@ export async function findMediaUsage(storeId: string, asset: Pick<MediaAsset, "i
     ...(versions.some(mentions) ? [{ label: "A saved version of the store design", href: `${base}/customize` }] : []),
     ...pages.filter(mentions).map((p) => ({ label: `Page "${p.title}"`, href: `${base}/pages` })),
     ...returns.map((r) => ({ label: `Return of order ${r.order.orderNumber}`, href: `${base}/returns` })),
+    ...reviews.map((r) => ({ label: `Review by ${r.authorName}`, href: `${base}/reviews` })),
   ];
 }

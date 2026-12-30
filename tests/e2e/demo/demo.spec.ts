@@ -617,5 +617,47 @@ test("24 Return and refund", async ({ browser }) => {
   expect(orderOf(S.order1)).toMatchObject({ status: "DELIVERED", paymentStatus: "PARTIALLY_REFUNDED", creditNotes: [{ totalInPaise: 179910 }], returnRequests: [{ status: "REFUNDED" }] });
   expect(productOf(f, "Demo Silk Saree").inventory).toBe(12);
   expect(f.drift).toEqual([]);
-  notTested("reviews with approval, photo and answer: not built for the fashion template yet (Phase 13); a guest who opens an account later (covered by integration tests); a refund in Razorpay test mode");
+  notTested("a guest who opens an account later (covered by integration tests); a refund in Razorpay test mode");
+});
+
+test("24 Review with photo, approval and answer", async ({ browser }) => {
+  const shopper = await as(browser, "shopper");
+  await shopper.goto(shop(`/account/orders/${orderOf(S.order2).orderNumber}`));
+  await shopper.getByRole("link", { name: "Write a review" }).first().click({ timeout: 40_000 });
+  await expect(shopper.getByRole("heading", { name: "Write a review" })).toBeVisible({ timeout: 25_000 });
+  const slug = new URL(shopper.url()).pathname.split("/").at(-1)!;
+  await shopper.getByRole("radio", { name: "4 stars" }).locator("..").click();
+  await shopper.getByLabel("Title (optional)").fill("Worth the wait");
+  await shopper.getByLabel("Your review").fill("The cloth is soft and the colour is true.");
+  await expect(shopper.getByLabel("Name to show")).toHaveValue("Meera");
+  const picture = execFileSync(process.execPath, ["-e", `require("sharp")({create:{width:600,height:600,channels:3,background:{r:90,g:60,b:40}}}).png().toBuffer().then(b=>process.stdout.write(b))`]);
+  await shopper.getByLabel("Add photos").setInputFiles({ name: "worn.png", mimeType: "image/png", buffer: picture });
+  await expect(shopper.getByRole("img", { name: "Your photo 1" })).toBeVisible({ timeout: 25_000 });
+  const { violations } = await new AxeBuilder({ page: shopper }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes[0].target}`)).toEqual([]);
+  await shopper.getByRole("button", { name: "Send review" }).click();
+  await expect(shopper.getByText(/It will appear once the store has approved it/)).toBeVisible({ timeout: 25_000 });
+
+  // Nobody sees it before the merchant agrees.
+  const visitor = await as(browser, "visitor");
+  await visitor.goto(shop(`/products/${slug}`));
+  await expect(visitor.getByText("No reviews yet. Did you buy this?")).toBeVisible({ timeout: 40_000 });
+
+  const owner = await as(browser, "owner");
+  await owner.goto(dash("/reviews"));
+  await owner.getByRole("button", { name: "Answer" }).click({ timeout: 25_000 });
+  await owner.getByLabel("Your answer").fill("Thank you, Meera!");
+  await owner.getByRole("button", { name: "Save answer" }).click();
+  await expect(owner.getByText("Thank you, Meera!")).toBeVisible({ timeout: 25_000 });
+  await owner.getByRole("button", { name: "Approve" }).click();
+  await expect(owner.getByText("No reviews are waiting for you.")).toBeVisible({ timeout: 25_000 });
+
+  await visitor.goto(shop(`/products/${slug}`));
+  const reviews = visitor.locator("#reviews");
+  for (const words of ["Worth the wait", "Thank you, Meera!", "1 review"]) await expect(reviews.getByText(words, { exact: true })).toBeVisible({ timeout: 25_000 });
+  await expect(reviews.getByText(/verified buyer/)).toBeVisible();
+  await expect(reviews.getByRole("img", { name: "Photo 1 from Meera" })).toBeVisible();
+  await shopper.goto(shop(`/account/orders/${orderOf(S.order2).orderNumber}`));
+  await expect(shopper.getByText("You reviewed this item")).toBeVisible({ timeout: 25_000 });
+  expect(store().reviews).toMatchObject([{ rating: 4, status: "APPROVED", isVerifiedBuyer: true, media: [{ position: 0 }] }]);
 });

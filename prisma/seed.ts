@@ -469,9 +469,9 @@ async function main() {
       if (existingReviews === 0) {
         await prisma.review.createMany({
           data: [
-            { productId: savedProduct.id, authorName: "Priya S.", rating: 5, comment: "Incredibly floral and smooth — my new morning ritual." },
-            { productId: savedProduct.id, authorName: "Arjun K.", rating: 4, comment: "Great beans, arrived fresh. Slightly pricey but worth it." },
-            { productId: savedProduct.id, authorName: "Meera R.", rating: 5, comment: "Best light roast I've had delivered in India." },
+            { storeId: demoStore.id, status: "APPROVED", isApproved: true, productId: savedProduct.id, authorName: "Priya S.", rating: 5, comment: "Incredibly floral and smooth — my new morning ritual." },
+            { storeId: demoStore.id, status: "APPROVED", isApproved: true, productId: savedProduct.id, authorName: "Arjun K.", rating: 4, comment: "Great beans, arrived fresh. Slightly pricey but worth it." },
+            { storeId: demoStore.id, status: "APPROVED", isApproved: true, productId: savedProduct.id, authorName: "Meera R.", rating: 5, comment: "Best light roast I've had delivered in India." },
           ],
         });
       }

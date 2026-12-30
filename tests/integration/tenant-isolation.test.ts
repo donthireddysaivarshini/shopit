@@ -202,12 +202,7 @@ describe("Multi-tenant isolation (Integration)", () => {
   });
 
   it("blocks cross-store review submission", async () => {
-    const fd = new FormData();
-    fd.set("authorName", "Attacker");
-    fd.set("rating", "5");
-    fd.set("comment", "Spam");
-
-    const res = await submitReviewAction(storeBProductId, `a-${suffix}`, `item-${suffix}`, { error: null }, fd);
+    const res = await submitReviewAction(`a-${suffix}`, { orderItemId: storeBProductId, authorName: "Attacker", rating: 5, comment: "Spam from outside" });
     expect(res.error).toBeTruthy();
   });
 

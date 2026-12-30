@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { SELLABLE_PRODUCT_WHERE } from "@/lib/catalog/sellable";
+import { reviewsAreOn } from "@/lib/review-service";
 import { prisma } from "@/lib/db";
 import { storefrontPath } from "@/lib/storefront-url";
 import type { ProductCardData, ResolvedImage } from "@/templates/core/settings";
@@ -63,8 +64,8 @@ export async function findProductCards(
     take: query.take,
     include: cardInclude,
   });
-  const reviews = rows.length
-    ? await prisma.review.groupBy({ by: ["productId"], where: { productId: { in: rows.map((r) => r.id) }, isApproved: true }, _avg: { rating: true }, _count: true })
+  const reviews = rows.length && (await reviewsAreOn(storeId))
+    ? await prisma.review.groupBy({ by: ["productId"], where: { productId: { in: rows.map((r) => r.id) }, status: "APPROVED" }, _avg: { rating: true }, _count: true })
     : [];
   const ratings = new Map(reviews.map((r) => [r.productId, { average: r._avg.rating ?? 0, count: r._count }]));
   const now = Date.now();

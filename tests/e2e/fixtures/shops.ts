@@ -120,7 +120,7 @@ async function main() {
       const { input, error } = readProductForm(form);
       if (error !== null) throw new Error(error);
       const product = await createProduct(storeId, user.id, input, { fabric: "100% cotton", care_instructions: "Wash cold.\nDry in shade." });
-      if (n < 2) await prisma.review.createMany({ data: [5, 4].map((rating) => ({ productId: product.id, authorName: "Asha", rating, comment: "Lovely cloth and stitching.", isVerifiedBuyer: rating === 5 })) });
+      if (n < 2) await prisma.review.createMany({ data: [5, 4].map((rating) => ({ storeId, status: "APPROVED" as const, productId: product.id, authorName: "Asha", rating, comment: "Lovely cloth and stitching.", isVerifiedBuyer: rating === 5 })) });
       await prisma.product.update({ where: { id: product.id }, data: { salesCount: 10 - n } });
     }
     await refreshStoreCollections(storeId);

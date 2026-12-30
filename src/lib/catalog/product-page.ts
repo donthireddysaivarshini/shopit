@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { findProductCards, toResolvedImage } from "@/lib/catalog/product-cards";
 import type { PickerOption, PickerVariant } from "@/lib/catalog/variant-picker";
+import { reviewsAreOn } from "@/lib/review-service";
 import { prisma } from "@/lib/db";
 import type { ProductCardData, ResolvedImage } from "@/templates/core/settings";
 
@@ -29,7 +30,7 @@ export async function loadProductPage(storeId: string, slug: string, lowStockFro
   if (!product) return null;
   const [holds, reviews, video] = await Promise.all([
     prisma.stockReservation.groupBy({ by: ["variantId"], where: { storeId, productId: product.id, status: "ACTIVE", expiresAt: { gt: new Date() } }, _sum: { quantity: true } }),
-    prisma.review.groupBy({ by: ["rating"], where: { productId: product.id, isApproved: true }, _count: true }),
+    reviewsAreOn(storeId).then((on) => (on ? prisma.review.groupBy({ by: ["rating"], where: { productId: product.id, status: "APPROVED" }, _count: true }) : [])),
     product.videoMediaId ? prisma.mediaAsset.findFirst({ where: { id: product.videoMediaId, storeId, kind: "VIDEO" } }) : null,
   ]);
   const held = new Map(holds.map((h) => [h.variantId, h._sum.quantity ?? 0]));

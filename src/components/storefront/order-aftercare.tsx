@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { buyAgainAction, cancelMyOrderAction, requestOrderReturnAction, type ShopperResult } from "@/lib/actions/shopper-order-actions";
 import { storefrontPath } from "@/lib/storefront-url";
 import { accountButton, accountLink } from "./account-styles";
+import { PhotoPicker, type SentPhoto } from "./photo-picker";
 
 const CANCEL_REASONS = ["Ordered by mistake", "Found it cheaper", "Delivery takes too long", "Want to change the order", "Other"];
 const RETURN_REASONS = ["Size or fit", "Damaged or defective", "Wrong item received", "Not as described", "Changed my mind", "Other"] as const;
@@ -27,7 +28,7 @@ export function OrderAftercare({ param, orderId, canCancel, paid, canBuyAgain, r
   const [reason, setReason] = useState("");
   const [type, setType] = useState<"RETURN" | "EXCHANGE">("RETURN");
   const [note, setNote] = useState("");
-  const [photos, setPhotos] = useState<{ mediaId: string; url: string }[]>([]);
+  const [photos, setPhotos] = useState<SentPhoto[]>([]);
   const [uploading, setUploading] = useState(false);
 
   const run = (work: () => Promise<ShopperResult>) =>
@@ -43,19 +44,6 @@ export function OrderAftercare({ param, orderId, canCancel, paid, canBuyAgain, r
     setReason("");
     setOpen(open === what ? null : what);
   };
-  async function upload(files: File[]) {
-    setUploading(true);
-    setAnswer(null);
-    for (const file of files.slice(0, 4 - photos.length)) {
-      const body = new FormData();
-      body.set("file", file);
-      const res = await fetch(storefrontPath(param, `/order/${orderId}/return-photo`), { method: "POST", body }).catch(() => null);
-      const data = (await res?.json().catch(() => null)) as { mediaId?: string; url?: string; error?: string } | null;
-      if (data?.mediaId && data.url) setPhotos((all) => [...all, { mediaId: data.mediaId!, url: data.url! }]);
-      else setAnswer({ error: data?.error ?? "The photo could not be sent. Please try again." });
-    }
-    setUploading(false);
-  }
 
   if (!canCancel && !canBuyAgain && returnable.length === 0 && !returnsClosedOn && !answer) return null;
   return (
@@ -105,25 +93,7 @@ export function OrderAftercare({ param, orderId, canCancel, paid, canBuyAgain, r
           <label className="block">{type === "EXCHANGE" ? "Which size or colour do you want?" : reason === "Other" ? "What is wrong?" : "Anything to add? (optional)"}<textarea rows={3} maxLength={500} value={note} required={type === "EXCHANGE" || reason === "Other"} onChange={(e) => setNote(e.target.value)} className={field} /></label>
           <div>
             <p>{WITH_PHOTO.includes(reason) ? "Please add 1 to 4 photos." : "Photos (optional)"}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-3">
-              {photos.map((p, i) => (
-                <span key={p.mediaId} className="relative">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- a small picture the shopper just sent */}
-                  <img src={p.url} alt={`Your photo ${i + 1}`} className="size-20 object-cover" />
-                  <button type="button" className="underline" aria-label={`Remove photo ${i + 1}`} onClick={() => setPhotos(photos.filter((x) => x.mediaId !== p.mediaId))}>Remove</button>
-                </span>
-              ))}
-              {photos.length < 4 && (
-                <label className="inline-flex min-h-11 cursor-pointer items-center border border-current/40 px-4 focus-within:outline-2">
-                  {uploading ? "Sending..." : "Add photos"}
-                  <input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" disabled={uploading} className="sr-only" onChange={(e) => {
-                    const files = Array.from(e.target.files ?? []);
-                    e.target.value = "";
-                    void upload(files);
-                  }} />
-                </label>
-              )}
-            </div>
+            <PhotoPicker uploadUrl={storefrontPath(param, `/order/${orderId}/return-photo`)} photos={photos} onChange={setPhotos} onError={(error) => setAnswer(error ? { error } : null)} onBusy={setUploading} />
           </div>
           {cashOrder && type === "RETURN" && <p>You paid in cash. The store will contact you to arrange your refund.</p>}
           {policyHref && <p><a href={policyHref} className="underline underline-offset-4">Read the return rules of the store</a></p>}

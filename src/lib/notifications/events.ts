@@ -44,6 +44,7 @@ export const STORE_EMAILS = {
   MERCHANT_DELIVERY_FAILED: { label: "Delivery did not work", audience: "MERCHANT", optional: true, subject: "Order {{order_number}} could not be delivered", body: "{{courier}} could not deliver the parcel {{tracking_number}}. Couriers often want an answer within 24 hours, or they send it back. Please look into your courier account.", button: "Open the order" },
   MERCHANT_RTO: { label: "Parcel comes back", audience: "MERCHANT", optional: true, subject: "The parcel of order {{order_number}} is coming back", body: "{{courier}} is sending the parcel {{tracking_number}} back to you, or it has arrived. Send it again, or cancel the order.", button: "Open the order" },
   MERCHANT_LOW_STOCK: { label: "Little stock left", audience: "MERCHANT", optional: true, subject: "Little stock left in {{store_name}}", body: "These products reached their limit since yesterday:\n\n{{reason}}", button: "Open the stock" },
+  MERCHANT_REVIEW: { label: "New review", audience: "MERCHANT", optional: true, subject: "New review for {{store_name}}", body: "{{reason}}", button: "Open the reviews" },
   MERCHANT_CONTACT: { label: "Message from the contact page", audience: "MERCHANT", optional: true, subject: "New message for {{store_name}}", body: "{{reason}}", button: "Open the messages" },
 } as const satisfies Record<string, Def>;
 

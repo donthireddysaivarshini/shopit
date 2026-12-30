@@ -133,22 +133,6 @@ export async function deleteThemeSectionAction(storeId: string, sectionId: strin
   revalidatePath(`/dashboard/stores/${storeId}/customize`);
 }
 
-export async function toggleReviewApprovalAction(storeId: string, reviewId: string, isApproved: boolean): Promise<void> {
-  const { user } = await requireStorePermission(storeId, "CATALOG_WRITE");
-  await prisma.review.updateMany({
-    where: { id: reviewId, product: { storeId } },
-    data: { isApproved },
-  });
-  await logActivity({
-    storeId,
-    actorUserId: user.id,
-    action: isApproved ? "REVIEW_APPROVED" : "REVIEW_HIDDEN",
-    entityType: "Review",
-    entityId: reviewId,
-  });
-  revalidatePath(`/dashboard/stores/${storeId}/pages`);
-}
-
 const contactSchema = z.object({
   name: z.string().trim().min(1, "Name is required.").max(100),
   email: z.string().trim().email("Enter a valid email.").max(200),
@@ -195,4 +179,10 @@ export async function submitContactMessageAction(
   });
 
   return { error: null, success: "Message sent! The merchant will reply to your email shortly." };
+}
+
+export async function markMessageReadAction(storeId: string, messageId: string, isRead: boolean): Promise<void> {
+  await requireStorePermission(storeId, "THEME_WRITE");
+  await prisma.contactSubmission.updateMany({ where: { id: messageId, storeId }, data: { isRead: isRead === true } });
+  revalidatePath(`/dashboard/stores/${storeId}/inbox`);
 }

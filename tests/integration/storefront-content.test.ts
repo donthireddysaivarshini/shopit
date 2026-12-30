@@ -19,8 +19,8 @@ vi.mock("@/lib/auth", () => ({
 import {
   saveCustomiserDraftAction,
   submitContactMessageAction,
-  toggleReviewApprovalAction,
 } from "@/lib/actions/storefront-content-actions";
+import { moderateReviewAction } from "@/lib/actions/review-actions";
 
 describe("Phase 8 Customiser Draft/Publish, CMS Pages, Filter & Review Moderation (Integration)", () => {
   const suffix = `p8-${Date.now()}`;
@@ -63,7 +63,7 @@ describe("Phase 8 Customiser Draft/Publish, CMS Pages, Filter & Review Moderatio
     productId = prod.id;
 
     const rev = await prisma.review.create({
-      data: { productId, authorName: "Spammer", rating: 1, comment: "Spam review", isApproved: true },
+      data: { storeId, productId, authorName: "Spammer", rating: 1, comment: "Spam review", isApproved: true, status: "APPROVED" },
     });
     reviewId = rev.id;
   });
@@ -117,9 +117,9 @@ describe("Phase 8 Customiser Draft/Publish, CMS Pages, Filter & Review Moderatio
   it("moderates reviews, and saves shopper contact messages", async () => {
     mockedSessionUser.id = userId;
 
-    await toggleReviewApprovalAction(storeId, reviewId, false);
+    await moderateReviewAction(storeId, reviewId, "REJECTED");
     const rev = await prisma.review.findUniqueOrThrow({ where: { id: reviewId } });
-    expect(rev.isApproved).toBe(false);
+    expect(rev).toMatchObject({ isApproved: false, status: "REJECTED" });
 
     visitStore(suffix);
     const contactFd = new FormData();

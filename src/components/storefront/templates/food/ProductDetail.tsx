@@ -6,7 +6,7 @@ import { RelatedProducts } from "@/components/storefront/related-products";
 import { WishlistButton } from "@/components/storefront/wishlist-button";
 import { RatingStars } from "@/components/storefront/rating-stars";
 import { ReviewList } from "@/components/storefront/review-list";
-import { ReviewForm } from "@/components/storefront/review-form";
+import { WriteReviewLink } from "@/components/storefront/write-review-link";
 import { formatPaise } from "@/lib/money";
 import { renderRichText } from "@/lib/rich-text";
 import { computeRatingStats } from "@/lib/reviews";
@@ -75,7 +75,7 @@ export function FoodProductDetail({
       <section className="mt-16 max-w-lg">
         <h2 className="mb-4 text-lg font-extrabold text-orange-600">Reviews</h2>
         <ReviewList reviews={product.reviews} />
-        <ReviewForm productId={product.id} subdomainParam={subdomainParam} productSlug={product.slug} />
+        <WriteReviewLink param={subdomainParam} slug={product.slug} />
       </section>
 
       <RelatedProducts store={store} products={relatedProducts} subdomainParam={subdomainParam} heading="Pairs well with" />

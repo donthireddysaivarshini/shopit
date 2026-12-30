@@ -60,7 +60,7 @@ export default async function StorefrontHomePage({
   const rawProducts = await prisma.product.findMany({
     where: buildProductWhere(store.id, sp),
     orderBy: sortOrderFor(sp.sort),
-    include: { reviews: { where: { isApproved: true }, select: { rating: true } } },
+    include: { reviews: { where: { status: "APPROVED", store: { NOT: { settings: { path: ["reviews", "enabled"], equals: false } } } }, select: { rating: true } } },
   });
 
   const selectFieldKeys = customFieldDefs.filter((def) => def.fieldType === "SELECT").map((def) => def.key);

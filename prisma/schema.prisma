@@ -221,6 +221,7 @@ model Store {
   createdAt                    DateTime                @default(now())
   updatedAt                    DateTime                @updatedAt
   optionPresets                StoreOptionPreset[]
+  reviews                      Review[]
 }
 
 model Domain {
@@ -688,19 +689,54 @@ model Category {
   @@index([storeId, parentId])
 }
 
-model Review {
-  id              String   @id @default(cuid())
-  productId       String
-  product         Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  authorName      String
-  rating          Int
-  comment         String
-  isApproved      Boolean  @default(true)
-  isVerifiedBuyer Boolean  @default(false)
-  createdAt       DateTime @default(now())
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
 
-  @@index([productId, createdAt(sort: Desc)])
-  @@index([productId, isApproved, createdAt(sort: Desc)])
+model Review {
+  id                String        @id @default(cuid())
+  storeId           String
+  store             Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  productId         String
+  product           Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customerId        String?
+  customer          Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  /// The purchase it is about: one review for each (AC-REV-01).
+  orderItemId       String?       @unique
+  orderItem         OrderItem?    @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  authorName        String
+  authorLocation    String?
+  rating            Int
+  title             String?
+  comment           String
+  status            ReviewStatus  @default(PENDING)
+  /// Replaced by status; still written for one release.
+  isApproved        Boolean       @default(false)
+  isVerifiedBuyer   Boolean       @default(false)
+  isFeatured        Boolean       @default(false)
+  merchantReply     String?
+  merchantRepliedAt DateTime?
+  source            String        @default("STOREFRONT") // "STOREFRONT" | "IMPORT" | "ADMIN"
+  media             ReviewMedia[]
+  createdAt         DateTime      @default(now())
+
+  @@index([productId, status, createdAt(sort: Desc)])
+  @@index([storeId, status, createdAt(sort: Desc)])
+  @@index([customerId])
+}
+
+model ReviewMedia {
+  id       String     @id @default(cuid())
+  reviewId String
+  review   Review     @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  mediaId  String
+  media    MediaAsset @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  position Int        @default(0)
+
+  @@unique([reviewId, mediaId])
+  @@index([mediaId])
 }
 
 model ThemeSection {
@@ -842,6 +878,7 @@ model MediaAsset {
   uploadedByUserId String?
   products         ProductMedia[]
   createdAt        DateTime       @default(now())
+  reviewMedia      ReviewMedia[]
 
   @@index([storeId, folder, createdAt(sort: Desc)])
 }
@@ -1213,6 +1250,7 @@ model Customer {
   orders              Order[]
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
+  reviews             Review[]
 
   @@unique([storeId, phone])
   @@unique([storeId, emailNormalized])
@@ -1432,6 +1470,7 @@ model OrderItem {
   refundedInPaise        Int            @default(0)
   returnItems            ReturnItem[]
   shipmentItems          ShipmentItem[]
+  review                 Review?
 }
 
 // ---------- GST Invoicing Engine (Phase 14 / M12) ----------

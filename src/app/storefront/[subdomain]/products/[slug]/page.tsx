@@ -51,7 +51,7 @@ export default async function StorefrontProductPage({
     where: { storeId_slug: { storeId: store.id, slug } },
     include: {
       variants: SELLABLE_VARIANTS,
-      reviews: { where: { isApproved: true }, orderBy: { createdAt: "desc" } },
+      reviews: { where: { status: "APPROVED", store: { NOT: { settings: { path: ["reviews", "enabled"], equals: false } } } }, orderBy: { createdAt: "desc" } },
       faqs: { orderBy: { sortOrder: "asc" } },
       sizeChart: true,
     },

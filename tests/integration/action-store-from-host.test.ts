@@ -80,7 +80,7 @@ describe("Public actions take the store from the host", () => {
     session.id = fx.storeA.ownerId;
     expect((await getActionStore(param))?.storeId).toBe(fx.storeA.id);
     expect((await checkoutAction(param, { error: null }, form({}))).error).toMatch(/preview/i);
-    const review = await submitReviewAction(productA, param, "a", { error: null }, form({ authorName: "Me", rating: "5", comment: "Great" }));
+    const review = await submitReviewAction(param, { orderItemId: productA, authorName: "Me", rating: 5, comment: "Great product" });
     expect(review.error).toBeTruthy();
   });
 
