@@ -13,6 +13,8 @@ import { processWebhookEvent, sweepWebhookEvents } from "../lib/payments/webhook
 import { syncDueShipments, syncShipment } from "../lib/shipping/tracking";
 import { refreshAllCollections } from "../lib/catalog/collections";
 import { runProductImport } from "../lib/catalog/product-import";
+import { sweepSubscriptions } from "../lib/billing/subscriptions";
+import { sweepBillingEvents } from "../lib/billing/webhook";
 import { getQueue, SHOPIT_QUEUES, WORKER_HEARTBEAT_KEY, type NotificationJobData, type SystemPingJobData } from "../lib/queues";
 
 const HEARTBEAT_INTERVAL_MS = 15_000;
@@ -101,12 +103,14 @@ async function startWorker() {
       if (job.name === "payments.settle") return { webhooks: await sweepWebhookEvents(), ...(await settlePendingOrders()) };
       if (job.name === "payments.refunds") return settlePendingRefunds();
       if (job.name === "payments.late") return findLatePayments();
+      if (job.name === "billing.sweepSubscriptions") return sweepSubscriptions();
+      if (job.name === "billing.webhooks") return sweepBillingEvents();
       return null;
     },
     { connection: createRedisWorkerConnection(), concurrency: 5 }
   );
   paymentWorker.on("failed", (job, err) => console.error(`[worker] ${job?.name} failed:`, err.message));
-  for (const [name, every] of [["payments.settle", 5], ["payments.refunds", 60], ["payments.late", 24 * 60]] as const) {
+  for (const [name, every] of [["payments.settle", 5], ["payments.refunds", 60], ["payments.late", 24 * 60], ["billing.sweepSubscriptions", 60], ["billing.webhooks", 5]] as const) {
     await getQueue(SHOPIT_QUEUES.PAYMENTS)?.upsertJobScheduler(name, { every: every * 60_000 }, { name, data: {} });
   }
 

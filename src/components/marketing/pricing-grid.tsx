@@ -32,7 +32,7 @@ function formatRupeesNumber(paise: number): string {
   return rupees.toLocaleString("en-IN");
 }
 
-export function PricingGrid({ plans }: { plans: PricingPlanCard[] }) {
+export function PricingGrid({ plans, taxNote }: { plans: PricingPlanCard[]; taxNote: string }) {
   const [annual, setAnnual] = useState(false);
 
   return (
@@ -134,7 +134,7 @@ export function PricingGrid({ plans }: { plans: PricingPlanCard[] }) {
                     {annual ? `Billed ${formatPaise(yearlyTotal)} once a year` : "Billed monthly · Cancel anytime"}
                   </p>
                   <p className={clsx("mt-1 text-[11px]", isPopular ? "text-neutral-500" : "text-neutral-400")}>
-                    + 18% GST · Starts with a 14-day free trial
+                    {taxNote} · Starts with a 14-day free trial
                   </p>
                 </div>
 

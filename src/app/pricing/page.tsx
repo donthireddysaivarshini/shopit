@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { MarketingFooter, MarketingHeader } from "@/components/marketing/marketing-chrome";
+import { taxNote } from "@/lib/billing/pricing";
 import { PricingGrid, type PricingPlanCard } from "@/components/marketing/pricing-grid";
 import { ScrollReveal } from "@/components/marketing/scroll-reveal";
 
@@ -37,7 +38,7 @@ export default async function PricingPage() {
         </ScrollReveal>
 
         <ScrollReveal delayMs={80}>
-          <PricingGrid plans={serialized} />
+          <PricingGrid taxNote={taxNote()} plans={serialized} />
         </ScrollReveal>
 
         <ScrollReveal delayMs={120}>

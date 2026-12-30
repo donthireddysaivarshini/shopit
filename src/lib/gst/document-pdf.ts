@@ -6,9 +6,9 @@ import { INDIAN_STATE_CODES } from "@/lib/gstin";
 /** Invoice, bill of supply and credit note as PDF, from saved values only (§10.3 to 10.5). Null: not issued. */
 export type DocumentFile = { pdf: Buffer; filename: string };
 
-const money = (paise: number) => (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const day = (d: Date) => d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
-const state = (code: string | null) => (code ? `${INDIAN_STATE_CODES[code] ?? "State"} (${code})` : "-");
+export const money = (paise: number) => (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const day = (d: Date) => d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+export const state = (code: string | null) => (code ? `${INDIAN_STATE_CODES[code] ?? "State"} (${code})` : "-");
 
 export async function invoicePdf(storeId: string, orderId: string, creditNoteId?: string): Promise<DocumentFile | null> {
   const invoice = await prisma.invoice.findFirst({ where: { storeId, orderId }, include: { lines: { orderBy: { id: "asc" } }, order: true, store: { select: { name: true, profile: true, taxSettings: true } } } });

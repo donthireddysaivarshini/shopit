@@ -10,7 +10,6 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
-    "subscriptions:execute": "tsx scripts/run-subscription-executions.ts",
     "stores:sync-hostnames": "tsx scripts/sync-store-hostnames.ts",
     "demos:install": "tsx scripts/install-demo-stores.ts",
     "admin:create": "tsx scripts/create-admin.ts",

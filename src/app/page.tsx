@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { prisma } from "@/lib/db";
 import { fadeUpIn, liftCard } from "@/lib/design-tokens";
 import { BrandMark, MarketingFooter, MarketingHeader } from "@/components/marketing/marketing-chrome";
+import { taxNote } from "@/lib/billing/pricing";
 import { PricingGrid, type PricingPlanCard } from "@/components/marketing/pricing-grid";
 import { ScrollReveal } from "@/components/marketing/scroll-reveal";
 import { TemplateThumbnail } from "@/components/marketing/template-thumbnail";
@@ -514,7 +515,7 @@ export default async function MarketingHomePage() {
               </div>
             </ScrollReveal>
             <ScrollReveal delayMs={80}>
-              <PricingGrid plans={pricingCards} />
+              <PricingGrid taxNote={taxNote()} plans={pricingCards} />
             </ScrollReveal>
           </div>
         </section>

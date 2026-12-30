@@ -1,86 +1,47 @@
-import { checkPagePermission } from "@/lib/dal";
-import { prisma } from "@/lib/db";
-import { getStoreEntitlements } from "@/lib/entitlements";
-import { syncExpiredSubscriptionState } from "@/lib/billing/sync";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { BillingConsole } from "@/components/dashboard/billing-console";
+import { planAmounts, taxNote } from "@/lib/billing/pricing";
+import { loadPlanState } from "@/lib/billing/subscriptions";
+import { checkPagePermission } from "@/lib/dal";
+import { prisma } from "@/lib/db";
+import { isSubscriptionEntitledNow, parseEntitlements } from "@/lib/entitlements";
+
+const day = (d: Date | string | null | undefined) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }) : null);
 
 export default async function BillingPage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
   const ctx = await checkPagePermission(storeId, "BILLING_MANAGE");
-  if (!ctx.allowed) {
-    return (
-      <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="manage billing and subscriptions" />
-    );
-  }
+  if (!ctx.allowed) return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="manage billing and subscriptions" />;
 
-  await syncExpiredSubscriptionState(storeId);
-
-  const [plans, sub, entInfo, productCount, staffCount, invoices] = await Promise.all([
+  const [plans, state, products, staff, invoices] = await Promise.all([
     prisma.plan.findMany({ orderBy: { priceInPaise: "asc" } }),
-    prisma.subscription.findUnique({ where: { storeId }, include: { plan: true } }),
-    getStoreEntitlements(storeId),
+    loadPlanState(storeId),
     prisma.product.count({ where: { storeId, deletedAt: null } }),
     prisma.storeMember.count({ where: { storeId, isActive: true } }),
-    prisma.billingInvoice.findMany({
-      where: { storeId },
-      orderBy: { issuedAt: "desc" },
-      take: 25,
-    }),
+    prisma.billingInvoice.findMany({ where: { storeId }, orderBy: { issuedAt: "desc" }, take: 50 }),
   ]);
+  const sub = state?.sub ?? null;
+  const limits = parseEntitlements(sub?.plan.entitlements);
+  const waiting = Boolean(state?.waitingSince && Date.now() - state.waitingSince.getTime() < 15 * 60_000);
 
   return (
     <div className="max-w-4xl space-y-6">
-      <div>
-        <h1 className="text-3xl font-extrabold text-neutral-900">Billing &amp; Plan</h1>
-        <p className="mt-1 text-sm text-neutral-500">
-          Manage your Shopit subscription via Razorpay Subscriptions, coupons, and GST invoices.
-        </p>
-      </div>
-
+      <h1 className="text-3xl font-extrabold text-neutral-900">Plan and payments</h1>
       <BillingConsole
         storeId={storeId}
+        taxNote={taxNote()}
         plans={plans.map((p) => ({
-          id: p.id,
-          key: p.key,
-          name: p.name,
-          priceInPaise: p.priceInPaise,
-          yearlyPriceInPaise: p.yearlyPriceInPaise,
-          features: Array.isArray(p.features) ? (p.features as string[]) : [],
+          id: p.id, name: p.name, features: Array.isArray(p.features) ? (p.features as string[]) : [],
+          monthly: planAmounts(p, "MONTHLY"), yearly: p.yearlyPriceInPaise > 0 ? planAmounts(p, "YEARLY") : null,
         }))}
-        subscription={
-          sub
-            ? {
-                planId: sub.planId,
-                planName: sub.plan.name,
-                status: sub.status,
-                billingCycle: sub.billingCycle,
-                trialEndsAt: sub.trialEndsAt?.toISOString() ?? null,
-                graceEndsAt: sub.graceEndsAt?.toISOString() ?? null,
-                currentPeriodEnd: sub.currentPeriodEnd?.toISOString() ?? null,
-                cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
-              }
-            : null
-        }
-        usage={{
-          products: productCount,
-          maxProducts: entInfo.entitlements.maxProducts,
-          staff: staffCount,
-          maxStaff: entInfo.entitlements.maxStaff,
-          customDomainAllowed: entInfo.entitlements.customDomain,
+        current={sub && {
+          planId: sub.planId, planName: sub.plan.name, status: sub.status, cycle: sub.billingCycle === "YEARLY" ? "YEARLY" : "MONTHLY", open: isSubscriptionEntitledNow(sub),
+          trialEnds: day(sub.trialEndsAt), graceEnds: day(sub.graceEndsAt), paidUntil: day(sub.currentPeriodEnd), cancelled: sub.cancelAtPeriodEnd, hasPaid: invoices.length > 0, renewalInPaise: state!.renewalInPaise,
         }}
-        invoices={invoices.map((inv) => ({
-          id: inv.id,
-          invoiceNumber: inv.invoiceNumber,
-          planKey: inv.planKey,
-          billingCycle: inv.billingCycle,
-          subtotalInPaise: inv.subtotalInPaise,
-          discountInPaise: inv.discountInPaise,
-          gstInPaise: inv.gstInPaise,
-          totalInPaise: inv.totalInPaise,
-          status: inv.status,
-          issuedAt: inv.issuedAt.toISOString(),
-        }))}
+        next={state?.next ? { ...state.next, startsAt: day(state.next.startsAt) } : null}
+        waiting={waiting}
+        usage={{ products, maxProducts: limits.maxProducts, staff, maxStaff: limits.maxStaff, customDomain: limits.customDomain, analyticsDays: limits.analyticsHistoryDays }}
+        invoices={invoices.map((i) => ({ id: i.id, number: i.invoiceNumber, date: day(i.issuedAt)!, plan: `${i.planKey}, ${i.billingCycle === "YEARLY" ? "yearly" : "monthly"}`, gstInPaise: i.gstInPaise, totalInPaise: i.totalInPaise }))}
       />
     </div>
   );

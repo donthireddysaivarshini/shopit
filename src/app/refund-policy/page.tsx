@@ -13,8 +13,8 @@ export default function RefundPolicyPage() {
           </p>
           <p>
             You may cancel your monthly or annual subscription before the next billing cycle from your Billing settings.
-            Upgrades take effect immediately with pro-rata adjustment; accidental duplicate charges are refunded in full
-            within 5–7 business days.
+            A change to another plan starts when the time you have paid for is over, so no day is paid twice. Accidental
+            duplicate charges are refunded in full within 5–7 business days.
           </p>
         </section>
       </main>

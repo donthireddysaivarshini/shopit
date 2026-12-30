@@ -17,6 +17,8 @@ export type PlatformEmail =
   | { type: "MERCHANT_KEYS_REFUSED"; vars: { storeName: string; provider: string; url: string }; secrets?: undefined }
   | { type: "MERCHANT_SURPLUS_PAYMENT"; vars: { storeName: string; orderNumber: string; url: string }; secrets?: undefined }
   | { type: "DOMAIN_LIVE" | "DOMAIN_BROKEN" | "DOMAIN_MOVED"; vars: { storeName: string; domain: string; address: string; url: string }; secrets?: undefined }
+  // About the plan at Shopit.
+  | { type: "PLAN_TRIAL_ENDING" | "PLAN_TRIAL_ENDED" | "PLAN_PAID" | "PLAN_PAYMENT_FAILED" | "PLAN_STORE_PAUSED" | "PLAN_CANCELLED"; vars: { storeName: string; url: string; date: string; amount: string; planName: string }; secrets?: undefined }
   // To shoppers, in the name of the store.
   | { type: "SHOPPER_CODE"; vars: { storeName: string; reason: "register" | "login" | "reset" | "delete" }; secrets: { code: string } }
   | { type: "SHOPPER_HAS_ACCOUNT"; vars: { storeName: string; loginUrl: string; resetUrl: string }; secrets?: undefined }
@@ -132,6 +134,18 @@ export function renderPlatformEmail(type: string, data: Record<string, string>):
       return { subject: `${data.domain} no longer leads to your shop`, text: lines(`The DNS records of ${data.domain} have changed or the domain has expired.`, `${data.storeName} stays open at ${data.address}.`, "", `See what to correct: ${data.url}`) };
     case "DOMAIN_MOVED":
       return { subject: `${data.domain} was connected to another shop`, text: lines(`Somebody who controls the DNS records of ${data.domain} connected it to another shop on Shopit.`, `${data.storeName} is open at ${data.address}. If this was not you, check who can change your domain, and answer this email.`) };
+    case "PLAN_TRIAL_ENDING":
+      return { subject: `Your free trial of ${data.storeName} ends on ${data.date}`, text: lines(`The free trial of ${data.storeName} ends on ${data.date}.`, "Choose a plan before that day and your shop stays open without a break. You pay nothing before the trial is over.", "", `Choose a plan: ${data.url}`) };
+    case "PLAN_TRIAL_ENDED":
+      return { subject: `${data.storeName} is paused`, text: lines(`The free trial of ${data.storeName} has ended, so shoppers see a "temporarily closed" page.`, "Your products, orders and design are kept. The shop opens again within a minute after you choose a plan.", "", `Choose a plan: ${data.url}`) };
+    case "PLAN_PAID":
+      return { subject: `Payment received: ${data.amount} for ${data.storeName}`, text: lines(`We received ${data.amount} for the ${data.planName} plan of ${data.storeName}. It is paid until ${data.date}.`, "", `Your invoice: ${data.url}`) };
+    case "PLAN_PAYMENT_FAILED":
+      return { subject: `The payment for ${data.storeName} did not work`, text: lines(`We could not take the payment for the plan of ${data.storeName}. Your shop stays open until ${data.date}.`, "The payment is tried again by itself. If your card or account has changed, choose the plan again and pay with the new one.", "", `Open your plan: ${data.url}`) };
+    case "PLAN_STORE_PAUSED":
+      return { subject: `${data.storeName} is paused`, text: lines(`The plan of ${data.storeName} is not paid, so shoppers see a "temporarily closed" page.`, "Nothing is deleted. The shop opens again within a minute after the payment.", "", `Pay now: ${data.url}`) };
+    case "PLAN_CANCELLED":
+      return { subject: `Your plan for ${data.storeName} is cancelled`, text: lines(`The plan of ${data.storeName} is cancelled${data.date ? ` and runs until ${data.date}` : ""}. Nothing more is charged.`, "You can choose a plan again at any time.", "", `Open your plan: ${data.url}`) };
     case "MERCHANT_SURPLUS_PAYMENT":
       return {
         subject: `${data.storeName}: send back a payment for order ${data.orderNumber}`,
