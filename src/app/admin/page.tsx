@@ -17,7 +17,7 @@ export default async function SuperAdminPage() {
     prisma.store.count(),
     prisma.order.count(),
     prisma.order.aggregate({
-      where: { status: { in: ["PAID", "CONFIRMED", "READY_TO_SHIP", "SHIPPED", "FULFILLED", "DELIVERED"] } },
+      where: { status: { in: ["PAID", "CONFIRMED", "READY_TO_SHIP", "SHIPPED", "DELIVERED", "RETURN_REQUESTED"] } },
       _sum: { totalInPaise: true },
     }),
     prisma.store.findMany({

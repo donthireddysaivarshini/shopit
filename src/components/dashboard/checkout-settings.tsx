@@ -3,7 +3,7 @@
 import { startTransition, useActionState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
-import { addShippingRuleAction, deleteShippingRuleAction, updateCheckoutSettingsAction, type SettingsState } from "@/lib/actions/checkout-settings-actions";
+import { addShippingRuleAction, deleteShippingRuleAction, updateAfterSaleSettingsAction, updateCheckoutSettingsAction, type SettingsState } from "@/lib/actions/checkout-settings-actions";
 import { formatPaise } from "@/lib/money";
 
 const start: SettingsState = { error: null };
@@ -42,6 +42,20 @@ export function CheckoutSettingsForm({ storeId, values }: { storeId: string; val
         <Input id="maxPerItem" name="maxPerItem" type="number" min="1" max="99" required defaultValue={values.maxPerItem} />
       </div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="orderNotes" defaultChecked={values.orderNotes} /> Shoppers can write a note</label>
+    </KeptForm>
+  );
+}
+
+export function AfterSaleSettingsForm({ storeId, values }: { storeId: string; values: { enabled: boolean; windowDays: number; exchangeEnabled: boolean; shopperCanCancel: boolean } }) {
+  return (
+    <KeptForm action={updateAfterSaleSettingsAction.bind(null, storeId)} submit="Save returns">
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="returnsEnabled" defaultChecked={values.enabled} /> Shoppers can ask for a return</label>
+      <div>
+        <Label htmlFor="windowDays">Days after delivery</Label>
+        <Input id="windowDays" name="windowDays" type="number" min="1" max="90" required defaultValue={values.windowDays} />
+      </div>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="exchangeEnabled" defaultChecked={values.exchangeEnabled} /> Offer an exchange too</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="shopperCanCancel" defaultChecked={values.shopperCanCancel} /> Shoppers can cancel until the order is packed</label>
     </KeptForm>
   );
 }

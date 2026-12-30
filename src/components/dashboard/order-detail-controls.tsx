@@ -1,259 +1,202 @@
 "use client";
 
-import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { addOrderNoteAction, updateOrderStatusV2Action } from "@/lib/actions/order-actions";
-import { markCodCollectedAction, processOrderRefundAction } from "@/lib/actions/integration-actions";
-import { createOrderShipmentAction } from "@/lib/actions/shipping-actions";
-import { ALLOWED_ORDER_TRANSITIONS, type OrderStatusKey } from "@/lib/orders";
+import { useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { processOrderRefundAction, recordPaymentAction } from "@/lib/actions/integration-actions";
+import { addOrderNoteAction, cancelOrderAction, confirmOrderAction, editOrderContactAction, issueInvoiceAction } from "@/lib/actions/order-actions";
+import { createOrderShipmentAction, updateShipmentStatusAction } from "@/lib/actions/shipping-actions";
+import { DELIVERY_STATES } from "@/lib/gstin";
+import { formatPaise } from "@/lib/money";
+import { itemsValue, type RefundableLine } from "@/lib/orders/refund-lines";
+import { canTransitionShipmentStatus } from "@/lib/orders/states";
 
-export function OrderDetailControls({
-  storeId,
-  orderId,
-  currentStatus,
-  courierName: initialCourier,
-  trackingNumber: initialTracking,
-  canFulfill,
-  canCancelRefund,
-  maxRefundablePaise,
-  refundByGateway,
-  codOpen,
-  waitsForPayment,
-}: {
-  storeId: string;
-  orderId: string;
-  currentStatus: string;
-  courierName: string;
-  trackingNumber: string;
-  canFulfill: boolean;
-  canCancelRefund: boolean;
-  maxRefundablePaise: number;
-  refundByGateway: boolean;
-  codOpen: boolean;
-  waitsForPayment: boolean;
-}) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const [feedback, setFeedback] = useState<{ error?: string; ok?: string } | null>(null);
-  const [courierName, setCourierName] = useState(initialCourier);
-  const [trackingNumber, setTrackingNumber] = useState(initialTracking);
-  const [note, setNote] = useState("");
-  const [refundRupees, setRefundRupees] = useState(
-    maxRefundablePaise > 0 ? (maxRefundablePaise / 100).toFixed(2) : ""
+export type OrderControlsProps = {
+  storeId: string; orderId: string; canFulfill: boolean; canCancelRefund: boolean;
+  /** What the state of the order allows now; the server checks it again. */
+  can: { confirm: boolean; ship: boolean; cancel: boolean; edit: boolean; invoice: boolean };
+  /** Pieces that are not packed yet. */
+  toPack: { orderItemId: string; name: string; quantity: number }[];
+  oneParcel: boolean;
+  parcels: { id: string; name: string; status: string; items: string; labelUrl: string | null; trackingUrl: string | null }[];
+  refund: { maxInPaise: number; byGateway: boolean; lines: (RefundableLine & { name: string })[] };
+  openPayment: "COD" | "MANUAL" | null;
+  paid: boolean;
+  contact: Record<"customerName" | "customerEmail" | "customerPhone" | "addressLine" | "addressLine2" | "landmark" | "city" | "state" | "pincode", string>;
+};
+
+const PARCEL_STEPS = [["PICKED_UP", "Handed over"], ["OUT_FOR_DELIVERY", "Out for delivery"], ["DELIVERED", "Delivered"], ["UNDELIVERED", "Delivery failed"], ["RTO_INITIATED", "Coming back"], ["RTO_DELIVERED", "Back in the shop"], ["LOST", "Lost"], ["CANCELLED", "Cancel parcel"]] as const;
+const box = "mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm";
+
+function Part({ title, children, open }: { title: string; children: ReactNode; open?: boolean }) {
+  return (
+    <details open={open} className="rounded-xl border border-neutral-200 bg-white p-5">
+      <summary className="cursor-pointer text-sm font-bold text-neutral-900">{title}</summary>
+      <div className="mt-4 space-y-4 text-sm">{children}</div>
+    </details>
   );
-  const [refundReason, setRefundReason] = useState("Customer request");
-  const [manual, setManual] = useState(!refundByGateway);
+}
+
+export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRefund, can, toPack, oneParcel, parcels, refund, openPayment, paid, contact }: OrderControlsProps) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [answer, setAnswer] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote] = useState("");
+  const [pieces, setPieces] = useState<Record<string, number>>({});
+  const [method, setMethod] = useState<"COURIER" | "OWN">("OWN");
+  const [own, setOwn] = useState({ courierName: "", trackingNumber: "", trackingUrl: "" });
+  const [cancel, setCancel] = useState({ reason: "", restock: true, refund: true });
   const [reference, setReference] = useState("");
+  // Refund: pieces give an amount that can still be changed.
+  const [back, setBack] = useState<Record<string, number>>({});
+  const [amount, setAmount] = useState((refund.maxInPaise / 100).toFixed(2));
+  const [reason, setReason] = useState("");
+  const [manual, setManual] = useState(!refund.byGateway);
   // One key per refund: two clicks, or a lost answer, never send the money twice.
   const [refundKey, setRefundKey] = useState(() => crypto.randomUUID());
 
-  const allowedTransitions = (ALLOWED_ORDER_TRANSITIONS[currentStatus as OrderStatusKey] ?? []).filter((s) => {
-    if (waitsForPayment && s === "CONFIRMED") return false;
-    if (s === "CANCELLED" || s === "REFUNDED" || s === "RETURNED") return canCancelRefund;
-    return canFulfill;
-  });
-
-  function runTransition(nextStatus: OrderStatusKey) {
-    setFeedback(null);
-    startTransition(async () => {
-      const res = await updateOrderStatusV2Action(storeId, orderId, nextStatus, {
-        courierName,
-        trackingNumber,
-      });
-      if (!res.ok) setFeedback({ error: res.error });
-      else {
-        setFeedback({ ok: `Order moved to ${nextStatus.replace(/_/g, " ")}.` });
-        router.refresh();
-      }
+  const run = (work: () => Promise<{ ok: boolean; error?: string; message?: string }>, done = "Saved.", then?: () => void) =>
+    start(async () => {
+      setAnswer(null);
+      const result = await work();
+      setAnswer({ ok: result.ok, text: result.ok ? (result.message ?? done) : (result.error ?? result.message ?? "This did not work.") });
+      if (result.ok) then?.();
+      router.refresh();
     });
-  }
+  const chosen = Object.entries(back).filter(([, q]) => q > 0).map(([orderItemId, quantity]) => ({ orderItemId, quantity }));
+  const pickBack = (id: string, quantity: number) => {
+    const next = { ...back, [id]: quantity };
+    setBack(next);
+    const value = itemsValue(refund.lines, Object.entries(next).filter(([, q]) => q > 0).map(([orderItemId, q]) => ({ orderItemId, quantity: q })));
+    setAmount((Math.min(refund.maxInPaise, value || refund.maxInPaise) / 100).toFixed(2));
+  };
 
   return (
-    <div className="space-y-5">
-      {canFulfill && !initialTracking && !["CANCELLED", "FAILED", "REFUNDED"].includes(currentStatus) && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200 bg-white p-5 shadow-lift">
-          <div>
-            <h2 className="text-sm font-bold text-neutral-900">1-Click Ship</h2>
-            <p className="text-xs text-neutral-500">Generate AWB and shipping label with your configured courier.</p>
-          </div>
-          <Button
-            type="button"
-            disabled={pending}
-            onClick={() => {
-              setFeedback(null);
-              startTransition(async () => {
-                const res = await createOrderShipmentAction(storeId, orderId);
-                if (!res.ok) setFeedback({ error: res.error });
-                else {
-                  setFeedback({ ok: `Shipment created! AWB: ${res.awbNumber}` });
-                  router.refresh();
-                }
-              });
-            }}
-          >
-            {pending ? "Creating shipment..." : "Ship order (1-click)"}
-          </Button>
+    <div className="space-y-4">
+      {answer && <p role={answer.ok ? "status" : "alert"} className="rounded-lg border-2 border-neutral-900 bg-white p-3 text-sm font-medium">{answer.text}</p>}
+
+      {canFulfill && can.confirm && <Button type="button" disabled={pending} onClick={() => run(() => confirmOrderAction(storeId, orderId), "Order confirmed.")}>Confirm order</Button>}
+
+      {parcels.length > 0 && (
+        <section className="rounded-xl border border-neutral-200 bg-white p-5">
+          <h2 className="mb-3 text-sm font-bold">Parcels</h2>
+          <ul className="space-y-4 text-sm">
+            {parcels.map((p) => (
+              <li key={p.id} className="space-y-2">
+                <p><strong>{p.name}</strong>: {p.status.toLowerCase().replace(/_/g, " ").replace("rto", "return")}<span className="block text-neutral-600">{p.items}</span></p>
+                <p className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  {p.labelUrl && <a href={p.labelUrl} target="_blank" rel="noreferrer" className="underline">Print label</a>}
+                  {p.trackingUrl && <a href={p.trackingUrl} target="_blank" rel="noreferrer" className="underline">Track</a>}
+                  {canFulfill && PARCEL_STEPS.filter(([to]) => canTransitionShipmentStatus(p.status, to)).map(([to, label]) => (
+                    <button key={to} type="button" disabled={pending} className="rounded-lg border border-neutral-300 px-3 py-1.5 font-semibold hover:bg-neutral-50 disabled:opacity-50" onClick={() => run(() => updateShipmentStatusAction(storeId, p.id, to), "Parcel updated.")}>{label}</button>
+                  ))}
+                </p>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
-      {initialTracking && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200 bg-white p-5 shadow-lift">
-          <div>
-            <h2 className="text-sm font-bold text-neutral-900">Shipping label</h2>
-            <p className="text-xs text-neutral-500">
-              {initialCourier} · AWB <span className="font-mono">{initialTracking}</span>
-            </p>
-          </div>
-          <a
-            href={`/api/stores/${storeId}/shipments/label?awb=${encodeURIComponent(initialTracking)}`}
-            target="_blank"
-            rel="noreferrer"
-            className="rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
-          >
-            Print label
-          </a>
-        </section>
-      )}
-      {allowedTransitions.length > 0 && (
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-lift">
-          <h2 className="mb-3 text-sm font-bold text-neutral-900">Update order status</h2>
-          {canFulfill && (
-            <div className="mb-4 grid gap-3 sm:grid-cols-2">
-              <div>
-                <Label htmlFor="courier-name">Courier name</Label>
-                <Input
-                  id="courier-name"
-                  value={courierName}
-                  onChange={(e) => setCourierName(e.target.value)}
-                  placeholder="Delhivery / Shiprocket"
-                />
-              </div>
-              <div>
-                <Label htmlFor="tracking-number">Tracking / AWB number</Label>
-                <Input
-                  id="tracking-number"
-                  value={trackingNumber}
-                  onChange={(e) => setTrackingNumber(e.target.value)}
-                  placeholder="AWB123456789"
-                />
-              </div>
+
+      {canFulfill && can.ship && toPack.length > 0 && (
+        <Part title={parcels.length > 0 ? "Pack the rest" : "Ship this order"} open>
+          {!oneParcel && (
+            <ul className="space-y-2">
+              {toPack.map((i) => (
+                <li key={i.orderItemId} className="flex items-center justify-between gap-4">
+                  <span>{i.name}</span>
+                  <Input type="number" min={0} max={i.quantity} aria-label={`Pieces of ${i.name} in this parcel`} className="w-20" value={pieces[i.orderItemId] ?? i.quantity} onChange={(e) => setPieces({ ...pieces, [i.orderItemId]: Number(e.target.value) })} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <fieldset className="flex flex-wrap gap-5">
+            <legend className="sr-only">Who sends it</legend>
+            <label className="flex items-center gap-2"><input type="radio" name="ship-by" checked={method === "OWN"} onChange={() => setMethod("OWN")} /> I send it myself</label>
+            <label className="flex items-center gap-2"><input type="radio" name="ship-by" checked={method === "COURIER"} onChange={() => setMethod("COURIER")} /> Book with my connected courier</label>
+          </fieldset>
+          {method === "OWN" && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div><Label htmlFor="courier-name">Delivered by</Label><Input id="courier-name" value={own.courierName} maxLength={80} placeholder="India Post" onChange={(e) => setOwn({ ...own, courierName: e.target.value })} /></div>
+              <div><Label htmlFor="tracking-number">Tracking number (optional)</Label><Input id="tracking-number" value={own.trackingNumber} maxLength={60} onChange={(e) => setOwn({ ...own, trackingNumber: e.target.value })} /></div>
+              <div><Label htmlFor="tracking-url">Tracking link (optional)</Label><Input id="tracking-url" type="url" value={own.trackingUrl} placeholder="https://" onChange={(e) => setOwn({ ...own, trackingUrl: e.target.value })} /></div>
             </div>
           )}
-          <div className="flex flex-wrap gap-2">
-            {allowedTransitions.map((next) => (
-              <Button
-                key={next}
-                type="button"
-                variant={next === "CANCELLED" ? "secondary" : "primary"}
-                disabled={pending}
-                onClick={() => runTransition(next)}
-              >
-                Mark {next.replace(/_/g, " ")}
-              </Button>
-            ))}
-          </div>
-        </section>
+          <Button type="button" disabled={pending} onClick={() => run(() => createOrderShipmentAction(storeId, orderId, { ...(oneParcel ? {} : { items: toPack.map((i) => ({ orderItemId: i.orderItemId, quantity: pieces[i.orderItemId] ?? i.quantity })) }), ...(method === "OWN" ? { own } : {}) }), "Packed. Press \"Handed over\" when the parcel leaves.")}>{pending ? "Please wait..." : "Pack parcel"}</Button>
+        </Part>
       )}
 
-      {canFulfill && codOpen && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200 bg-white p-5">
-          <p className="text-sm">Cash on delivery: not collected yet.</p>
-          <Button type="button" variant="secondary" disabled={pending} onClick={() => startTransition(async () => {
-            const res = await markCodCollectedAction(storeId, orderId);
-            setFeedback(res.ok ? { ok: res.message } : { error: res.message });
-            router.refresh();
-          })}>Mark cash collected</Button>
-        </section>
+      {canFulfill && openPayment && (
+        <Part title={openPayment === "COD" ? "Cash on delivery: not collected yet" : "Not paid yet"}>
+          {openPayment === "MANUAL" && <div><Label htmlFor="pay-ref">Bank or UPI reference</Label><Input id="pay-ref" value={reference} maxLength={100} onChange={(e) => setReference(e.target.value)} /></div>}
+          <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => recordPaymentAction(storeId, orderId, reference))}>{openPayment === "COD" ? "Mark cash collected" : "Record payment"}</Button>
+        </Part>
       )}
 
-      {canCancelRefund && maxRefundablePaise > 0 && (
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-lift">
-          <h2 className="mb-3 text-sm font-bold text-neutral-900">Issue refund</h2>
+      {canFulfill && can.invoice && <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => issueInvoiceAction(storeId, orderId))}>Issue invoice</Button>}
+
+      {canCancelRefund && refund.maxInPaise > 0 && (
+        <Part title="Refund">
+          {refund.lines.length > 0 && (
+            <ul className="space-y-2">
+              {refund.lines.filter((l) => l.orderItemId && l.refundedInPaise < l.netInPaise).map((l) => (
+                <li key={l.orderItemId} className="flex items-center justify-between gap-4">
+                  <span>{l.name}<span className="block text-neutral-600">{formatPaise(l.netInPaise - l.refundedInPaise)} can go back</span></span>
+                  <Input type="number" min={0} max={l.quantity} aria-label={`Pieces of ${l.name} to refund`} className="w-20" value={back[l.orderItemId!] ?? 0} onChange={(e) => pickBack(l.orderItemId!, Math.min(l.quantity, Math.max(0, Math.floor(Number(e.target.value)))))} />
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <Label htmlFor="refund-rupees">Amount (₹)</Label>
-              <Input
-                id="refund-rupees"
-                type="number"
-                min="1"
-                step="0.01"
-                max={(maxRefundablePaise / 100).toFixed(2)}
-                value={refundRupees}
-                onChange={(e) => setRefundRupees(e.target.value)}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <Label htmlFor="refund-reason">Reason</Label>
-              <Input id="refund-reason" value={refundReason} onChange={(e) => setRefundReason(e.target.value)} />
-            </div>
+            <div><Label htmlFor="refund-rupees">Amount (₹)</Label><Input id="refund-rupees" type="number" min="1" step="0.01" max={(refund.maxInPaise / 100).toFixed(2)} value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
+            <div className="sm:col-span-2"><Label htmlFor="refund-reason">Reason</Label><Input id="refund-reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} /></div>
           </div>
-          <div className="mt-3 space-y-3 text-sm">
-            {refundByGateway && <label className="flex items-center gap-2"><input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} /> I sent the money back myself, outside the payment provider</label>}
-            {manual && (
-              <div>
-                <Label htmlFor="refund-reference">Bank or UPI reference</Label>
-                <Input id="refund-reference" value={reference} maxLength={100} onChange={(e) => setReference(e.target.value)} />
-              </div>
-            )}
-          </div>
-          <Button
-            type="button"
-            variant="secondary"
-            className="mt-3"
-            disabled={pending}
-            onClick={() => {
-              setFeedback(null);
-              startTransition(async () => {
-                const res = await processOrderRefundAction(storeId, orderId, {
-                  amountInPaise: Math.round(Number(refundRupees) * 100), reason: refundReason, method: manual ? "MANUAL" : "GATEWAY", ...(manual ? { manualReference: reference } : {}), key: refundKey,
-                });
-                setFeedback(res.ok ? { ok: res.message } : { error: res.message });
-                if (res.status) setRefundKey(crypto.randomUUID()); // answered: the next click is a new refund
-                router.refresh();
-              });
-            }}
-          >
-            {manual ? "Record refund" : "Refund"}
-          </Button>
-        </section>
+          {refund.byGateway && <label className="flex items-center gap-2"><input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} /> I sent the money back myself, outside the payment provider</label>}
+          {manual && <div><Label htmlFor="refund-reference">Bank or UPI reference</Label><Input id="refund-reference" value={reference} maxLength={100} onChange={(e) => setReference(e.target.value)} /></div>}
+          <Button type="button" variant="secondary" disabled={pending} onClick={() => run(async () => {
+            const res = await processOrderRefundAction(storeId, orderId, { amountInPaise: Math.round(Number(amount) * 100), reason, method: manual ? "MANUAL" : "GATEWAY", ...(manual ? { manualReference: reference } : {}), ...(chosen.length > 0 ? { items: chosen } : {}), key: refundKey });
+            if (res.status) setRefundKey(crypto.randomUUID()); // answered: the next click is a new refund
+            return res;
+          })}>{manual ? "Record refund" : "Refund"}</Button>
+        </Part>
+      )}
+
+      {canFulfill && can.edit && (
+        <Part title="Change contact or address">
+          <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => {
+            e.preventDefault();
+            const data = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+            run(() => editOrderContactAction(storeId, orderId, data));
+          }}>
+            {([["customerName", "Name", true], ["customerPhone", "Phone", true], ["customerEmail", "Email", true], ["addressLine", "House number and street", true], ["addressLine2", "Second line", false], ["landmark", "Landmark", false], ["city", "City", true], ["pincode", "Pincode", true]] as const).map(([name, label, required]) => (
+              <div key={name}><Label htmlFor={`edit-${name}`}>{label}</Label><Input id={`edit-${name}`} name={name} defaultValue={contact[name]} required={required} /></div>
+            ))}
+            <div><Label htmlFor="edit-state">State</Label>
+              <select id="edit-state" name="state" required defaultValue={contact.state} className={box}><option value="" disabled>Choose...</option>{DELIVERY_STATES.map((s) => <option key={s.code}>{s.name}</option>)}</select>
+            </div>
+            <div className="sm:col-span-2"><Button type="submit" variant="secondary" disabled={pending}>Save contact</Button></div>
+          </form>
+        </Part>
       )}
 
       {canFulfill && (
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-lift">
-          <h2 className="mb-3 text-sm font-bold text-neutral-900">Internal note</h2>
-          <div className="flex gap-2">
-            <Input
-              aria-label="Order note"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Add an internal update..."
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={pending || !note.trim()}
-              onClick={() => {
-                setFeedback(null);
-                startTransition(async () => {
-                  const res = await addOrderNoteAction(storeId, orderId, note);
-                  if (!res.ok) setFeedback({ error: res.error });
-                  else {
-                    setNote("");
-                    setFeedback({ ok: "Note added to timeline." });
-                    router.refresh();
-                  }
-                });
-              }}
-            >
-              Add note
-            </Button>
-          </div>
-        </section>
+        <Part title="Add a note">
+          <Input aria-label="Order note" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+          <p className="flex flex-wrap gap-3">
+            <Button type="button" variant="secondary" disabled={pending || !note.trim()} onClick={() => run(() => addOrderNoteAction(storeId, orderId, note), "Note added.", () => setNote(""))}>Add for the team</Button>
+            <Button type="button" variant="secondary" disabled={pending || !note.trim()} onClick={() => run(() => addOrderNoteAction(storeId, orderId, note, true), "Note added.", () => setNote(""))}>Add and show to the customer</Button>
+          </p>
+        </Part>
       )}
 
-      {feedback?.error && <p className="text-sm font-medium text-neutral-900">{feedback.error}</p>}
-      {feedback?.ok && <p className="text-sm font-medium text-neutral-900">{feedback.ok}</p>}
+      {canCancelRefund && can.cancel && (
+        <Part title="Cancel this order">
+          <div><Label htmlFor="cancel-reason">Reason</Label><Input id="cancel-reason" value={cancel.reason} maxLength={300} onChange={(e) => setCancel({ ...cancel, reason: e.target.value })} /><p className="mt-1 text-neutral-600">The customer sees it.</p></div>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={cancel.restock} onChange={(e) => setCancel({ ...cancel, restock: e.target.checked })} /> Put the items back in stock</label>
+          {paid && refund.byGateway && <label className="flex items-center gap-2"><input type="checkbox" checked={cancel.refund} onChange={(e) => setCancel({ ...cancel, refund: e.target.checked })} /> Send all the money back now</label>}
+          <Button type="button" variant="secondary" disabled={pending || cancel.reason.trim().length < 3} onClick={() => confirm("Cancel this order? This cannot be undone.") && run(() => cancelOrderAction(storeId, orderId, { reason: cancel.reason, restock: cancel.restock, refund: cancel.refund ? "FULL" : "NONE" }))}>Cancel order</Button>
+        </Part>
+      )}
     </div>
   );
 }

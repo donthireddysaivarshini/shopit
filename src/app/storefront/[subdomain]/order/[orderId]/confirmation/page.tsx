@@ -4,12 +4,16 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { PRIVATE_PAGE } from "@/lib/storefront-seo";
-import { canAccessOrder, isInvoiceAvailable } from "@/lib/order-access";
+import { canAccessOrder } from "@/lib/order-access";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
+import { loadAftercare } from "@/lib/orders/aftercare";
+import { loadTracking } from "@/lib/orders/tracking";
+import { OrderAftercare } from "@/components/storefront/order-aftercare";
+import { OrderMoney } from "@/components/storefront/order-money";
+import { OrderProgress } from "@/components/storefront/order-progress";
 import { OrderPhoto } from "@/components/storefront/order-photo";
 import { OrderTotals } from "@/components/storefront/order-totals";
 import { formatPaise } from "@/lib/money";
-import { StatusBadge } from "@/components/dashboard/status-badge";
 import { ClearCartOnPaid } from "@/components/storefront/clear-cart-on-paid";
 import { PaymentStep, type PaymentStepProps } from "@/components/storefront/payment-step";
 import { getStoreCheckoutPaymentOptions } from "@/lib/payments/integrations";
@@ -22,11 +26,9 @@ const STATUS_COPY: Record<string, { icon: string; title: string; detail: string 
   CONFIRMED: { icon: "✓", title: "Order confirmed!", detail: "Your order is confirmed and being prepared." },
   READY_TO_SHIP: { icon: "📦", title: "Ready to ship", detail: "Your order is packed and awaiting pickup." },
   SHIPPED: { icon: "🚚", title: "Order shipped!", detail: "Your order is on its way." },
-  FULFILLED: { icon: "📦", title: "Order shipped!", detail: "Your order is on its way." },
   DELIVERED: { icon: "✓", title: "Order delivered!", detail: "Your order has been delivered." },
   RETURN_REQUESTED: { icon: "↩", title: "Return requested", detail: "Your return request is being reviewed." },
   RETURNED: { icon: "↩", title: "Order returned", detail: "Your return has been received." },
-  REFUNDED: { icon: "✓", title: "Order refunded", detail: "Your refund has been initiated." },
   CANCELLED: { icon: "✕", title: "Order cancelled", detail: "This order was cancelled." },
   FAILED: { icon: "✕", title: "Order not paid", detail: "This order has expired. You have not been charged, or your money will be sent back." },
 };
@@ -46,7 +48,7 @@ export default async function OrderConfirmationPage({
 
   const order = await prisma.order.findFirst({
     where: { id: orderId, storeId: store.id },
-    include: { items: true, payments: { orderBy: { createdAt: "desc" } } },
+    include: { items: true, payments: { orderBy: { createdAt: "desc" } }, invoice: { select: { id: true } }, creditNotes: { orderBy: { issuedAt: "asc" } }, refunds: { orderBy: { createdAt: "asc" } }, returnRequests: { orderBy: { requestedAt: "asc" } } },
   });
   // An order id is not a secret: only its owner or a browser with access may open it (AC-CUS-02).
   if (!order || !(await canAccessOrder(order))) notFound();
@@ -54,9 +56,10 @@ export default async function OrderConfirmationPage({
   const shopper = await getAuthenticatedShopper(store.id);
   const latest = order.payments[0] ?? null;
   const isCod = order.paymentMethod === "COD";
-  const isGood = ["PAID", "CONFIRMED", "READY_TO_SHIP", "SHIPPED", "FULFILLED", "DELIVERED"].includes(order.status);
+  const isGood = ["PAID", "CONFIRMED", "READY_TO_SHIP", "SHIPPED", "DELIVERED"].includes(order.status);
   const waiting = order.status === "PENDING_PAYMENT";
   const copy = isCod && order.status === "CONFIRMED" ? { icon: "✓", title: "Order placed (Cash on Delivery)", detail: "Pay cash when your order is delivered." } : (STATUS_COPY[order.status] ?? STATUS_COPY.PENDING_PAYMENT);
+  const [aftercare, tracking] = await Promise.all([loadAftercare(store, subdomain, order.id), loadTracking(store.id, order.id)]);
   const surplus = order.payments.some((p) => p.isSurplus);
 
   let step: PaymentStepProps | null = null;
@@ -88,9 +91,9 @@ export default async function OrderConfirmationPage({
         {copy.icon}
       </div>
       <h1 className="mt-4 text-2xl font-semibold">{copy.title}</h1>
-      <p className="mt-2 flex items-center justify-center gap-2 opacity-70">
+      <p className="mt-2 flex items-center justify-center gap-2 ">
         Order <span className="font-mono">{order.orderNumber}</span>
-        <StatusBadge status={order.status} />
+        <strong className="font-medium">{tracking.status}</strong>
       </p>
       {!waiting && <p className="mt-1 text-sm">{copy.detail}</p>}
       {surplus && !isGood && <p role="status" className="mt-2 text-sm font-medium">Your payment arrived after this order was closed. {store.name} will send it back.</p>}
@@ -113,6 +116,12 @@ export default async function OrderConfirmationPage({
         </div>
       </div>
 
+      <div className="mt-8 space-y-8">
+        <OrderMoney order={order} invoiceHref={storefrontPath(subdomain, `/order/${order.id}/invoice.pdf`)} />
+        {!waiting && <OrderProgress view={tracking} shipped={["CANCELLED", "FAILED"].includes(order.status)} />}
+        <OrderAftercare {...aftercare} />
+      </div>
+
       {!shopper && isGood && (
         <p className="mt-8 text-sm">
           <Link href={storefrontPath(subdomain, "/account/register?returnTo=/account/orders")} className="font-medium underline underline-offset-4">Create an account</Link>{" "}
@@ -120,16 +129,6 @@ export default async function OrderConfirmationPage({
         </p>
       )}
       <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
-        {isInvoiceAvailable(order) && (
-          <a
-            href={storefrontPath(subdomain, `/order/${order.id}/invoice.pdf`)}
-            target="_blank"
-            rel="noreferrer"
-            className="rounded-xl border border-current/20 px-4 py-2 text-sm font-medium hover:border-current/40"
-          >
-            Download GST Invoice (PDF)
-          </a>
-        )}
         <Link href={storefrontPath(subdomain)} className="text-sm font-medium underline">
           Continue shopping
         </Link>

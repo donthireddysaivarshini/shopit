@@ -2,14 +2,8 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { OrderPhoto } from "@/components/storefront/order-photo";
 import { formatPaise } from "@/lib/money";
+import { shopperStatus } from "@/lib/orders/states";
 import { storefrontPath } from "@/lib/storefront-url";
-
-/** Words a shopper understands for each state of an order. */
-export const ORDER_WORDS: Record<string, string> = {
-  PENDING_PAYMENT: "Waiting for payment", PAID: "Paid", CONFIRMED: "Confirmed", READY_TO_SHIP: "Packed", SHIPPED: "On its way", FULFILLED: "On its way", DELIVERED: "Delivered",
-  RETURN_REQUESTED: "Return requested", RETURNED: "Returned", REFUNDED: "Refunded", CANCELLED: "Cancelled", FAILED: "Payment failed",
-};
-export const orderWords = (order: { status: string; paymentMethod: string }) => (order.status === "CONFIRMED" && order.paymentMethod === "COD" ? "Placed, pay on delivery" : (ORDER_WORDS[order.status] ?? order.status));
 
 const PER_PAGE = 10;
 
@@ -31,7 +25,7 @@ export async function OrderList({ storeId, customerId, param, page = 1, limit = 
               <Link href={storefrontPath(param, `/account/orders/${o.orderNumber}`)} className="font-medium underline-offset-4 after:absolute after:inset-0 hover:underline">Order {o.orderNumber}</Link>
               <p className="opacity-75">{o.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}, {o.items[0]?.productNameSnapshot}{pieces > 1 && ` and ${pieces - 1} more`}</p>
             </div>
-            <p className="text-right">{formatPaise(o.totalInPaise)}<span className="block opacity-75">{orderWords(o)}</span></p>
+            <p className="text-right">{formatPaise(o.totalInPaise)}<span className="block opacity-75">{shopperStatus(o)}</span></p>
           </li>
         );
       })}

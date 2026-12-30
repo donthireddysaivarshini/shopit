@@ -1,243 +1,108 @@
 import Link from "next/link";
-import { checkPagePermission } from "@/lib/dal";
-import { hasStorePermission } from "@/lib/rbac";
 import { AccessDenied } from "@/components/dashboard/access-denied";
+import { OrderTable } from "@/components/dashboard/order-table";
+import { checkPagePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
-import { formatPaise } from "@/lib/money";
-import { ORDER_STATUS_TABS } from "@/lib/orders";
-import { StatusBadge } from "@/components/dashboard/status-badge";
-import { updateOrderStatusAction } from "@/lib/actions/order-actions";
-import type { OrderStatus } from "@/generated/prisma/client";
+import { filterQuery, ORDER_FILTERS, ORDER_TABS, orderWhere, readOrderFilter } from "@/lib/orders/list";
+import { hasStorePermission } from "@/lib/rbac";
 
 const PAGE_SIZE = 20;
+const box = "rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900";
+const button = "rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-sm font-semibold hover:bg-neutral-50";
+const words = (key: string) => key.charAt(0) + key.slice(1).toLowerCase().replace(/_/g, " ");
 
-export default async function OrdersPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ storeId: string }>;
-  searchParams: Promise<{ status?: string; q?: string; page?: string }>;
-}) {
-  const { storeId } = await params;
-  const sp = await searchParams;
+export default async function OrdersPage({ params, searchParams }: { params: Promise<{ storeId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ storeId }, sp] = await Promise.all([params, searchParams]);
   const ctx = await checkPagePermission(storeId, "ORDERS_READ");
-  if (!ctx.allowed) {
-    return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="view orders" />;
-  }
+  if (!ctx.allowed) return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="view orders" />;
   const canFulfill = hasStorePermission(ctx.role, "ORDERS_FULFILL");
-  const canCancel = hasStorePermission(ctx.role, "ORDERS_CANCEL_REFUND");
 
-  const activeStatus = (sp.status || "ALL").toUpperCase();
-  const q = (sp.q || "").trim();
-  const page = Math.max(1, Number.parseInt(sp.page || "1", 10) || 1);
-
-  const whereClause = {
-    storeId,
-    ...(activeStatus !== "ALL" ? { status: activeStatus as OrderStatus } : {}),
-    ...(q
-      ? {
-          OR: [
-            { orderNumber: { contains: q, mode: "insensitive" as const } },
-            { customerName: { contains: q, mode: "insensitive" as const } },
-            { customerPhone: { contains: q, mode: "insensitive" as const } },
-            { customerEmail: { contains: q, mode: "insensitive" as const } },
-            { trackingNumber: { contains: q, mode: "insensitive" as const } },
-          ],
-        }
-      : {}),
-  };
-
-  const [orders, totalCount] = await Promise.all([
-    prisma.order.findMany({
-      where: whereClause,
-      orderBy: { createdAt: "desc" },
-      include: { items: { select: { quantity: true } } },
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-    }),
-    prisma.order.count({ where: whereClause }),
+  const filter = readOrderFilter(sp);
+  const where = orderWhere(storeId, filter);
+  const total = await prisma.order.count({ where });
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = Math.min(pages, Math.max(1, Math.floor(Number(sp.page)) || 1));
+  const [orders, ...counts] = await Promise.all([
+    prisma.order.findMany({ where, orderBy: [{ placedAt: "desc" }, { id: "desc" }], include: { items: { select: { quantity: true } } }, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
+    ...(["TO_CONFIRM", "TO_PACK", "NEEDS_REFUND"] as const).map((tab) => prisma.order.count({ where: orderWhere(storeId, { ...readOrderFilter({}), tab }) })),
   ]);
-
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-  const exportUrl = `/api/stores/${storeId}/orders/export?status=${encodeURIComponent(activeStatus)}&q=${encodeURIComponent(q)}`;
+  const waiting: Record<string, number> = { TO_CONFIRM: counts[0], TO_PACK: counts[1], NEEDS_REFUND: counts[2] };
+  const base = `/dashboard/stores/${storeId}/orders`;
+  const query = filterQuery(filter);
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-extrabold text-neutral-900">Orders</h1>
-          <p className="mt-0.5 text-sm text-neutral-500">{totalCount} order(s) matching filter</p>
+          <p className="mt-0.5 text-sm text-neutral-600">{total === 1 ? "1 order" : `${total} orders`}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={exportUrl}
-            className="rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
-          >
-            Export CSV
-          </a>
-          <a
-            href={`/api/stores/${storeId}/reports/gstr1`}
-            className="rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
-          >
-            GSTR-1 CSV
-          </a>
-          {canFulfill && (
-            <Link
-              href={`/dashboard/stores/${storeId}/orders/new`}
-              prefetch={false}
-              className="rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-brand-700"
-            >
-              + New manual order
-            </Link>
-          )}
-        </div>
+        {canFulfill && <Link href={`${base}/new`} prefetch={false} className="rounded-lg bg-neutral-900 px-3.5 py-2 text-sm font-semibold text-white hover:bg-neutral-800">+ New manual order</Link>}
       </div>
 
-      {/* Status filter tabs */}
-      <div className="flex flex-wrap gap-1.5">
-        {ORDER_STATUS_TABS.map((tab) => {
-          const active = activeStatus === tab.key;
-          const href = `/dashboard/stores/${storeId}/orders?status=${tab.key}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
-          return (
-            <Link
-              key={tab.key}
-              href={href}
-              prefetch={false}
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                active
-                  ? "bg-brand-600 text-white"
-                  : "border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50"
-              }`}
-            >
-              {tab.label}
-            </Link>
-          );
-        })}
-      </div>
+      <nav aria-label="Orders by state" className="flex flex-wrap gap-1.5">
+        {ORDER_TABS.map((tab) => (
+          <Link key={tab.key} href={`${base}?${filterQuery({ ...filter, tab: tab.key })}`} prefetch={false} aria-current={filter.tab === tab.key ? "page" : undefined}
+            className={`rounded-full px-3 py-1.5 text-sm font-semibold ${filter.tab === tab.key ? "bg-neutral-900 text-white" : "border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-50"}`}>
+            {tab.label}{waiting[tab.key] > 0 && ` (${waiting[tab.key]})`}
+          </Link>
+        ))}
+      </nav>
 
-      {/* Search bar */}
-      <form method="GET" className="flex max-w-md gap-2">
-        <input type="hidden" name="status" value={activeStatus} />
-        <input
-          type="search"
-          name="q"
-          defaultValue={q}
-          placeholder="Search order #, name, phone, or tracking..."
-          className="flex-1 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-        />
-        <button
-          type="submit"
-          className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
-        >
-          Search
-        </button>
+      <form method="GET" className="flex flex-wrap items-end gap-3 text-sm">
+        <input type="hidden" name="tab" value={filter.tab} />
+        <label className="min-w-56 flex-1">Search<input type="search" name="q" defaultValue={filter.q} placeholder="Number, name, phone, email, SKU or tracking" className={`${box} mt-1 block w-full`} /></label>
+        <label>From<input type="date" name="from" defaultValue={filter.from} className={`${box} mt-1 block`} /></label>
+        <label>To<input type="date" name="to" defaultValue={filter.to} className={`${box} mt-1 block`} /></label>
+        {(["status", "method", "source"] as const).map((name) => (
+          <label key={name}>{{ status: "Status", method: "Payment", source: "Source" }[name]}
+            <select name={name} defaultValue={filter[name]} className={`${box} mt-1 block`}>
+              <option value="">All</option>
+              {ORDER_FILTERS[name].map((v) => <option key={v} value={v}>{v === "COD" ? "Cash on delivery" : words(v)}</option>)}
+            </select>
+          </label>
+        ))}
+        <button type="submit" className={button}>Show</button>
+        {query && <Link href={base} prefetch={false} className="py-2 underline">Clear</Link>}
       </form>
 
       {orders.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-neutral-300 p-12 text-center text-neutral-500">
-          No orders yet.
-        </div>
+        <p className="rounded-xl border border-dashed border-neutral-300 p-12 text-center text-neutral-600">{query ? "No order fits this filter." : "No orders yet."}</p>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-neutral-200 bg-white shadow-lift">
-          <table className="w-full text-sm">
-            <thead className="border-b border-neutral-200 bg-neutral-50 text-left text-xs uppercase text-neutral-500">
-              <tr>
-                <th className="px-4 py-3">Order</th>
-                <th className="px-4 py-3">Customer</th>
-                <th className="px-4 py-3">Payment</th>
-                <th className="px-4 py-3">Items</th>
-                <th className="px-4 py-3">Total</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-100">
-              {orders.map((order) => (
-                <tr key={order.id} className="hover:bg-neutral-50/60">
-                  <td className="px-4 py-3">
-                    <Link
-                      href={`/dashboard/stores/${storeId}/orders/${order.id}`}
-                      prefetch={false}
-                      className="font-mono text-xs font-semibold text-brand-700 hover:underline"
-                    >
-                      {order.orderNumber}
-                    </Link>
-                    <p className="text-[11px] text-neutral-400">
-                      {order.source} · {order.createdAt.toLocaleDateString("en-IN")}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-neutral-900">{order.customerName}</p>
-                    <p className="text-xs text-neutral-500">{order.customerPhone}</p>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-neutral-600">
-                    <span className="font-semibold">{order.paymentMethod}</span>
-                    <span className="block text-[11px] text-neutral-400">{order.paymentStatus}</span>
-                  </td>
-                  <td className="px-4 py-3">{order.items.reduce((sum, i) => sum + i.quantity, 0)}</td>
-                  <td className="px-4 py-3 font-medium">{formatPaise(order.totalInPaise)}</td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={order.status} />
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-3">
-                      <Link
-                        href={`/dashboard/stores/${storeId}/orders/${order.id}`}
-                        prefetch={false}
-                        className="text-xs font-semibold text-neutral-600 hover:underline"
-                      >
-                        Manage
-                      </Link>
-                      {order.status === "PAID" && canFulfill && (
-                        <form action={updateOrderStatusAction.bind(null, storeId, order.id, "FULFILLED")}>
-                          <button type="submit" className="text-xs font-semibold text-brand-700 hover:underline">
-                            Mark fulfilled
-                          </button>
-                        </form>
-                      )}
-                      {order.status === "PAID" && canCancel && (
-                        <form action={updateOrderStatusAction.bind(null, storeId, order.id, "CANCELLED")}>
-                          <button type="submit" className="text-xs font-semibold text-neutral-900 hover:underline">
-                            Cancel
-                          </button>
-                        </form>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <OrderTable storeId={storeId} canConfirm={canFulfill} orders={orders.map((o) => ({
+          id: o.id, orderNumber: o.orderNumber, placedAt: o.placedAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }), source: words(o.source), customerName: o.customerName, customerPhone: o.customerPhone,
+          pieces: o.items.reduce((sum, i) => sum + i.quantity, 0), totalInPaise: o.totalInPaise, status: o.status, paymentStatus: o.paymentStatus, fulfillmentStatus: o.fulfillmentStatus,
+        }))} />
       )}
 
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between text-xs text-neutral-600">
-          <span>
-            Page {page} of {totalPages}
-          </span>
-          <div className="flex gap-2">
-            {page > 1 && (
-              <Link
-                href={`/dashboard/stores/${storeId}/orders?status=${activeStatus}&q=${encodeURIComponent(q)}&page=${page - 1}`}
-                prefetch={false}
-                className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-semibold hover:bg-neutral-50"
-              >
-                Previous
-              </Link>
-            )}
-            {page < totalPages && (
-              <Link
-                href={`/dashboard/stores/${storeId}/orders?status=${activeStatus}&q=${encodeURIComponent(q)}&page=${page + 1}`}
-                prefetch={false}
-                className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-semibold hover:bg-neutral-50"
-              >
-                Next
-              </Link>
-            )}
+      {pages > 1 && (
+        <nav aria-label="Pages" className="flex items-center gap-4 text-sm">
+          {page > 1 && <Link href={`${base}?${filterQuery(filter, { page: String(page - 1) })}`} prefetch={false} className={button}>Newer</Link>}
+          <span>Page {page} of {pages}</span>
+          {page < pages && <Link href={`${base}?${filterQuery(filter, { page: String(page + 1) })}`} prefetch={false} className={button}>Older</Link>}
+        </nav>
+      )}
+
+      <section className="grid gap-6 border-t border-neutral-200 pt-5 text-sm sm:grid-cols-2">
+        <div>
+          <h2 className="font-semibold">Download these orders</h2>
+          <p className="mb-3 text-neutral-600">With the filter above, all {total} of them.</p>
+          <div className="flex flex-wrap gap-2">
+            <a href={`/api/stores/${storeId}/orders/export?${query}`} className={button}>One row per order</a>
+            <a href={`/api/stores/${storeId}/orders/export?${filterQuery(filter, { rows: "items" })}`} className={button}>One row per item</a>
           </div>
         </div>
-      )}
+        <form action={`/api/stores/${storeId}/reports/gstr1`} method="GET">
+          <h2 className="font-semibold">GST report for your accountant</h2>
+          <p className="mb-3 text-neutral-600">Invoices and credit notes of a period.</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <label>First day<input type="date" name="from" required defaultValue={`${today.slice(0, 8)}01`} className={`${box} mt-1 block`} /></label>
+            <label>Last day<input type="date" name="to" required defaultValue={today} className={`${box} mt-1 block`} /></label>
+            <button type="submit" className={button}>Download</button>
+          </div>
+        </form>
+      </section>
     </div>
   );
 }

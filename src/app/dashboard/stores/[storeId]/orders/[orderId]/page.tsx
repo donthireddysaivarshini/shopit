@@ -10,6 +10,8 @@ import { getStorefrontUrl } from "@/lib/storefront-url";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { isOnline } from "@/lib/payments/attempts";
 import { refundablePayments } from "@/lib/payments/refunds";
+import { refundableLines } from "@/lib/gst/invoices";
+import { isLiveShipment, piecesSent } from "@/lib/orders/states";
 import { OrderDetailControls } from "@/components/dashboard/order-detail-controls";
 
 export default async function OrderDetailPage({
@@ -26,7 +28,11 @@ export default async function OrderDetailPage({
   const order = await prisma.order.findFirst({
     where: { id: orderId, storeId },
     include: {
-      items: true,
+      items: { orderBy: { id: "asc" } },
+      shipments: { include: { items: true }, orderBy: { createdAt: "asc" } },
+      returnRequests: { orderBy: { createdAt: "desc" } },
+      invoice: { select: { invoiceNumber: true, totalInPaise: true } },
+      creditNotes: { orderBy: { issuedAt: "asc" } },
       payments: { orderBy: { createdAt: "desc" } },
       refunds: { orderBy: { createdAt: "desc" } },
       events: { orderBy: { createdAt: "desc" } },
@@ -42,8 +48,21 @@ export default async function OrderDetailPage({
   const needsRefund = refundable.some((p) => p.isSurplus) || (["CANCELLED", "FAILED"].includes(order.status) && refundable.length > 0);
 
   const customerOrderUrl = `${getStorefrontUrl(ctx.store.subdomain)}/order/${order.id}/access?t=${createOrderAccessToken(order)}`;
-
-  const addr = (order.shippingAddress ?? {}) as { addressLine?: string; city?: string; pincode?: string };
+  const addr = (order.shippingAddress ?? {}) as Record<string, string | null | undefined>;
+  const [lines, actors, earlier] = await Promise.all([
+    refundableLines(prisma, storeId, orderId),
+    prisma.user.findMany({ where: { id: { in: order.events.flatMap((e) => e.actorUserId ?? []) } }, select: { id: true, name: true, email: true } }),
+    order.customerId ? prisma.order.count({ where: { storeId, customerId: order.customerId } }) : 1,
+  ]);
+  const itemName = (i: { productNameSnapshot: string; variantLabelSnapshot: string | null }) => (i.variantLabelSnapshot ? `${i.productNameSnapshot} (${i.variantLabelSnapshot})` : i.productNameSnapshot);
+  const live = order.shipments.filter(isLiveShipment);
+  const allBack = live.length > 0 && live.every((s) => ["RTO_DELIVERED", "LOST"].includes(s.status));
+  const open = !["CANCELLED", "FAILED", "PENDING_PAYMENT"].includes(order.status);
+  const isPaid = refundable.some((p) => !p.isSurplus);
+  const who = (e: { actorType: string; actorUserId: string | null }) => {
+    const user = actors.find((a) => a.id === e.actorUserId);
+    return user ? user.name || user.email : { CUSTOMER: "Customer", WEBHOOK: "Payment or courier service", STAFF: "Team" }[e.actorType] ?? "Shopit";
+  };
 
   return (
     <div className="max-w-4xl space-y-6">
@@ -57,17 +76,10 @@ export default async function OrderDetailPage({
             <StatusBadge status={order.status} />
           </div>
           <p className="mt-0.5 text-xs text-neutral-500">
-            {order.source} · {order.paymentMethod} ({order.paymentStatus}) · Placed {order.createdAt.toLocaleString("en-IN")}
+            {order.placedAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}, {order.paymentMethod === "COD" ? "cash on delivery" : order.paymentMethod.toLowerCase()} ({order.paymentStatus.replace(/_/g, " ").toLowerCase()}), {order.source.toLowerCase()}
           </p>
         </div>
-        <a
-          href={`/api/stores/${storeId}/invoices/${order.id}/pdf`}
-          target="_blank"
-          rel="noreferrer"
-          className="rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
-        >
-          Download GST Invoice (PDF)
-        </a>
+        <a href={`/dashboard/stores/${storeId}/orders/packing-slips?ids=${order.id}`} target="_blank" rel="noreferrer" className="rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-sm font-semibold hover:bg-neutral-50">Print packing slip</a>
       </div>
 
       <details className="rounded-2xl border border-neutral-200 bg-white p-4 text-sm">
@@ -90,19 +102,11 @@ export default async function OrderDetailPage({
           <p className="text-xs text-neutral-600">{order.customerEmail}</p>
           <p className="text-xs text-neutral-600">{order.customerPhone}</p>
           <div className="mt-3 text-xs text-neutral-700">
-            <p>{addr.addressLine}</p>
-            <p>
-              {addr.city} — {addr.pincode}
-            </p>
+            {[addr.addressLine, addr.addressLine2, addr.landmark, `${addr.city ?? ""} ${addr.pincode ?? ""}`, addr.state].filter(Boolean).map((line, i) => <p key={i}>{line}</p>)}
           </div>
-          {(order.courierName || order.trackingNumber) && (
-            <div className="mt-3 rounded-lg bg-neutral-50 p-2.5 text-xs">
-              <p className="font-semibold text-neutral-800">Tracking</p>
-              <p className="text-neutral-600">
-                {order.courierName || "Courier"}: <span className="font-mono">{order.trackingNumber || "—"}</span>
-              </p>
-            </div>
-          )}
+          <p className="mt-3 text-xs text-neutral-600">{earlier === 1 ? "First order of this customer" : `${earlier} orders in total`}</p>
+          {order.customerNote && <p className="mt-3 text-sm">Note from the customer: {order.customerNote}</p>}
+          {order.notes && <p className="mt-3 text-sm">Your note: {order.notes}</p>}
         </section>
 
         <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-lift">
@@ -111,8 +115,8 @@ export default async function OrderDetailPage({
             {order.items.map((item) => (
               <div key={item.id} className="flex justify-between">
                 <span className="text-neutral-700">
-                  {item.productNameSnapshot}
-                  {item.variantLabelSnapshot ? ` (${item.variantLabelSnapshot})` : ""} × {item.quantity}
+                  {itemName(item)} × {item.quantity}
+                  <span className="block text-xs text-neutral-600">{[item.skuSnapshot && `SKU ${item.skuSnapshot}`, item.fulfilledQuantity > 0 && `${item.fulfilledQuantity} packed`, item.returnedQuantity > 0 && `${item.returnedQuantity} returned`].filter(Boolean).join(", ")}</span>
                 </span>
                 <span className="font-medium">{formatPaise(item.priceInPaiseSnapshot * item.quantity)}</span>
               </div>
@@ -124,7 +128,7 @@ export default async function OrderDetailPage({
               </div>
               {order.discountInPaise > 0 && (
                 <div className="flex justify-between text-neutral-900">
-                  <span>Discount ({order.discountCode})</span>
+                  <span>Discount{order.discountCode && ` (${order.discountCode})`}</span>
                   <span>-{formatPaise(order.discountInPaise)}</span>
                 </div>
               )}
@@ -145,6 +149,7 @@ export default async function OrderDetailPage({
               <span>Total</span>
               <span>{formatPaise(order.totalInPaise)}</span>
             </div>
+            {(order.taxInPaise ?? 0) > 0 && <p className="text-xs text-neutral-600">Includes {formatPaise(order.taxInPaise!)} GST</p>}
           </div>
         </section>
       </div>
@@ -155,18 +160,42 @@ export default async function OrderDetailPage({
         </p>
       )}
 
+      {(order.invoice || order.creditNotes.length > 0) && (
+        <section className="rounded-xl border border-neutral-200 bg-white p-5 text-sm">
+          <h2 className="mb-3 font-bold">Documents</h2>
+          <ul className="flex flex-wrap gap-x-6 gap-y-2">
+            {order.invoice && <li><a href={`/api/stores/${storeId}/invoices/${order.id}/pdf`} className="underline">Invoice {order.invoice.invoiceNumber}</a></li>}
+            {order.creditNotes.map((n) => <li key={n.id}><a href={`/api/stores/${storeId}/credit-notes/${n.id}/pdf`} className="underline">Credit note {n.creditNoteNumber}</a>, {formatPaise(n.totalInPaise)}</li>)}
+          </ul>
+        </section>
+      )}
+
+      {order.returnRequests.length > 0 && <p className="text-sm">Returns: {order.returnRequests.map((r) => r.status.toLowerCase().replace(/_/g, " ")).join(", ")}. <Link href={`/dashboard/stores/${storeId}/returns`} className="underline">Open returns</Link></p>}
+
       <OrderDetailControls
+        key={`${order.status}-${order.shipments.length}-${largest}`}
         storeId={storeId}
         orderId={order.id}
-        currentStatus={order.status}
-        courierName={order.courierName ?? ""}
-        trackingNumber={order.trackingNumber ?? ""}
         canFulfill={canFulfill}
         canCancelRefund={canCancelRefund}
-        maxRefundablePaise={largest}
-        refundByGateway={refundable.some((p) => p.provider && isOnline(p.provider))}
-        codOpen={order.paymentStatus === "COD_PENDING" && order.status !== "PENDING_PAYMENT"}
-        waitsForPayment={order.status === "PENDING_PAYMENT" && isOnline(order.paymentMethod)}
+        can={{
+          confirm: order.status === "PAID" || (order.status === "PENDING_PAYMENT" && order.paymentMethod === "COD"),
+          ship: ["CONFIRMED", "READY_TO_SHIP", "SHIPPED"].includes(order.status),
+          cancel: ["PENDING_PAYMENT", "PAID", "CONFIRMED", "READY_TO_SHIP"].includes(order.status) || (order.status === "SHIPPED" && allBack),
+          edit: ["PENDING_PAYMENT", "PAID", "CONFIRMED"].includes(order.status) && live.length === 0,
+          invoice: open && !order.invoice && order.totalInPaise > 0 && (isPaid || live.length > 0),
+        }}
+        toPack={order.items.map((i) => ({ orderItemId: i.id, name: itemName(i), quantity: i.quantity - piecesSent(order, i.id) })).filter((i) => i.quantity > 0)}
+        oneParcel={order.paymentStatus === "COD_PENDING"}
+        parcels={order.shipments.filter((s) => s.status !== "CANCELLED").map((s) => ({
+          id: s.id, name: [s.courierName, s.awbNumber].filter(Boolean).join(" "), status: s.status, trackingUrl: s.trackingUrl,
+          labelUrl: s.awbNumber ? `/api/stores/${storeId}/shipments/label?awb=${encodeURIComponent(s.awbNumber)}` : null,
+          items: s.items.map((p) => `${p.quantity} × ${itemName(order.items.find((i) => i.id === p.orderItemId)!)}`).join(", "),
+        }))}
+        refund={{ maxInPaise: largest, byGateway: refundable.some((p) => p.provider && isOnline(p.provider)), lines: refundable.some((p) => p.isSurplus) ? [] : lines.map((l) => ({ orderItemId: l.orderItemId, quantity: l.quantity, netInPaise: l.netInPaise, refundedInPaise: l.refundedInPaise, name: l.description })) }}
+        openPayment={!open || isPaid ? null : order.paymentStatus === "COD_PENDING" ? "COD" : order.paymentMethod === "MANUAL" && order.paymentStatus === "UNPAID" ? "MANUAL" : null}
+        paid={isPaid}
+        contact={{ customerName: order.customerName, customerEmail: order.customerEmail, customerPhone: order.customerPhone, addressLine: addr.addressLine ?? "", addressLine2: addr.addressLine2 ?? "", landmark: addr.landmark ?? "", city: addr.city ?? "", state: addr.state ?? "", pincode: addr.pincode ?? "" }}
       />
 
       {order.payments.length > 0 && (
@@ -205,7 +234,7 @@ export default async function OrderDetailPage({
       )}
 
       <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-lift">
-        <h2 className="mb-3 text-sm font-bold text-neutral-900">Audit timeline</h2>
+        <h2 className="mb-3 text-sm font-bold text-neutral-900">Timeline</h2>
         {order.events.length === 0 ? (
           <p className="text-xs text-neutral-500">No events recorded yet.</p>
         ) : (
@@ -213,11 +242,11 @@ export default async function OrderDetailPage({
             {order.events.map((evt) => (
               <li key={evt.id} className="flex items-start justify-between gap-3 border-l-2 border-brand-200 pl-3 text-xs">
                 <div>
-                  <p className="font-semibold text-neutral-900">{evt.type.replace(/_/g, " ")}</p>
-                  <p className="text-neutral-600">{evt.message}</p>
+                  <p className="text-sm text-neutral-900">{evt.message}</p>
+                  <p className="text-neutral-600">{who(evt)}{evt.type === "NOTE_ADDED" && (evt.isCustomerVisible ? ", note for the customer" : ", note for the team")}</p>
                 </div>
-                <span className="shrink-0 text-[11px] text-neutral-400">
-                  {evt.createdAt.toLocaleString("en-IN")}
+                <span className="shrink-0 text-xs text-neutral-600">
+                  {evt.createdAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}
                 </span>
               </li>
             ))}

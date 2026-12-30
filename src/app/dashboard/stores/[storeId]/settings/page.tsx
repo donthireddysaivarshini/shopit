@@ -11,8 +11,8 @@ import { DomainForm, type DomainRow } from "@/components/dashboard/domain-form";
 import { StoreCustomFieldsForm } from "@/components/dashboard/store-custom-fields-form";
 import { StoreShippingForm } from "@/components/dashboard/store-shipping-form";
 import { CloseStoreForm } from "@/components/dashboard/close-store-form";
-import { CheckoutSettingsForm, ShippingRules } from "@/components/dashboard/checkout-settings";
-import { readCheckoutSettings } from "@/lib/store-settings";
+import { AfterSaleSettingsForm, CheckoutSettingsForm, ShippingRules } from "@/components/dashboard/checkout-settings";
+import { readCancelSettings, readCheckoutSettings, readReturnSettings } from "@/lib/store-settings";
 import { TaxSettingsForm } from "@/components/dashboard/tax-settings-form";
 
 export default async function StoreSettingsPage({ params }: { params: Promise<{ storeId: string }> }) {
@@ -97,6 +97,11 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
       <section className="rounded-2xl border border-neutral-200 bg-white p-6">
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Checkout</h2>
         <CheckoutSettingsForm storeId={storeId} values={readCheckoutSettings(store.settings)} />
+      </section>
+
+      <section className="rounded-2xl border border-neutral-200 bg-white p-6">
+        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Returns and cancelling</h2>
+        <AfterSaleSettingsForm storeId={storeId} values={{ ...readReturnSettings(store.settings), shopperCanCancel: readCancelSettings(store.settings).customerCanCancelUntil === "BEFORE_SHIPMENT" }} />
       </section>
 
       <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
