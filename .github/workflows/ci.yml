@@ -87,7 +87,10 @@ jobs:
       - run: npx prisma migrate deploy
       - run: npx prisma db seed
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --shard=${{ matrix.shard }}/3
+      # As in production: payments and emails go through the worker.
+      - run: |
+          npm run worker > worker.log 2>&1 &
+          npx playwright test --shard=${{ matrix.shard }}/3 || { tail -40 worker.log; exit 1; }
       # The two shops of milestone A on a computer and a phone, for a look by a person.
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}

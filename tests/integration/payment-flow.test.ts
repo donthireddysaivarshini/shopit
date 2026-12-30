@@ -16,9 +16,13 @@ vi.mock("next/navigation", () => ({
     throw new Error("NEXT_NOT_FOUND");
   },
 }));
-// Every event is worked on inside the test; CI has a Redis but no worker. "slow" is a Redis that never answers.
-const redis = vi.hoisted(() => ({ slow: false }));
-vi.mock("@/lib/queues", async (original) => ({ ...(await original<object>()), getQueue: () => (redis.slow ? { add: () => new Promise(() => {}) } : null) }));
+// CI has a Redis but no worker here, so the state of both is set by the test.
+const redis = vi.hoisted(() => ({ mode: "none" as "none" | "silent" | "no-worker" | "ok", jobs: [] as unknown[] }));
+vi.mock("@/lib/queues", async (original) => ({
+  ...(await original<object>()),
+  isWorkerAlive: async () => (redis.mode === "silent" ? new Promise(() => {}) : redis.mode === "ok"),
+  getQueue: () => (redis.mode === "none" ? null : { add: async (_name: string, job: unknown) => redis.jobs.push(job) }),
+}));
 vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session } : null) }));
 
 import { disconnectIntegrationAction, processOrderRefundAction, savePaymentIntegrationAction, setDefaultIntegrationAction, testPaymentIntegrationAction } from "@/lib/actions/integration-actions";
@@ -202,16 +206,17 @@ describe("Payments from the shop to the money back", () => {
       expect(await prisma.webhookEventLog.count({ where: { storeId, eventId: `evt_${o.id}` } })).toBe(1);
     });
 
-    it("a Redis that does not answer cannot hold up a payment", async () => {
+    it.each([["silent", "CONFIRMED", 0], ["no-worker", "CONFIRMED", 0], ["ok", "PENDING_PAYMENT", 1]] as const)("Redis %s: the order is %s and %i job waits", async (mode, status, jobs) => {
       const o = await open();
       const id = await o.at("captured");
-      redis.slow = true;
+      Object.assign(redis, { mode, jobs: [] });
       try {
         expect(await send(captured(id))).toBe(200);
       } finally {
-        redis.slow = false;
+        redis.mode = "none";
       }
-      expect((await o.row()).status).toBe("CONFIRMED");
+      expect((await o.row()).status).toBe(status);
+      expect(redis.jobs).toHaveLength(jobs);
     });
 
     it("refuses a false signature, an unknown address and a huge message", async () => {
