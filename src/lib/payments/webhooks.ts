@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { checkPayment, loadGateway, settlePayment } from "@/lib/payments/attempts";
 import { applyRefundResult, checkRefund } from "@/lib/payments/refunds";
 import type { VerifiedWebhookEvent } from "@/lib/payments/types";
-import { getQueue, SHOPIT_QUEUES } from "@/lib/queues";
+import { getQueue, isWorkerAlive, SHOPIT_QUEUES } from "@/lib/queues";
 
 /**
  * Webhooks are saved first and worked on later (PAYMENT_AND_ORDER_WORKFLOWS §8). Only ids, state and
@@ -22,13 +22,18 @@ export async function saveWebhookEvent(storeId: string, provider: string, event:
   return (await prisma.webhookEventLog.findUniqueOrThrow({ where: { provider_storeId_eventId: { provider: provider.toLowerCase(), storeId, eventId: eventId.slice(0, 200) } }, select: { id: true } })).id;
 }
 
-/** Hands the event to the worker. When Redis is missing or does not answer, it is worked on at once: safe to do twice. */
+/**
+ * Hands the event to the worker. When no worker is alive, or Redis is missing or silent, it is worked
+ * on at once: a paid order must not wait for a restart. Safe to do twice.
+ */
 export async function processWebhookSoon(logId: string): Promise<void> {
-  const queue = getQueue<{ logId: string }>(SHOPIT_QUEUES.PAYMENTS);
-  const queued = queue && (await Promise.race([
-    queue.add("webhook.process", { logId }, { jobId: `webhook-${logId}` }).then(() => true, () => false),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2_000).unref?.()),
-  ]));
+  const hand = async () => {
+    const queue = getQueue<{ logId: string }>(SHOPIT_QUEUES.PAYMENTS);
+    if (!queue || !(await isWorkerAlive())) return false;
+    await queue.add("webhook.process", { logId }, { jobId: `webhook-${logId}` });
+    return true;
+  };
+  const queued = await Promise.race([hand().catch(() => false), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2_000).unref?.())]);
   if (!queued) await processWebhookEvent(logId);
 }
 
