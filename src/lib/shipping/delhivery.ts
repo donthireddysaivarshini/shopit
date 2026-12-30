@@ -58,7 +58,7 @@ export class DelhiveryShippingProvider implements ShippingProvider {
           payment_mode: input.paymentMethod === "COD" ? "COD" : "Prepaid",
           cod_amount: input.paymentMethod === "COD" ? Number((input.totalInPaise / 100).toFixed(2)) : 0,
           total_amount: Number((input.totalInPaise / 100).toFixed(2)),
-          weight: String(Math.max(100, input.weightGrams)),
+          weight: String(Math.max(100, input.parcel.weightGrams)),
         },
       ],
       pickup_location: { name: this.creds.warehouseName },

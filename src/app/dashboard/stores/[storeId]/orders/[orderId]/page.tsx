@@ -11,6 +11,7 @@ import { StatusBadge } from "@/components/dashboard/status-badge";
 import { isOnline } from "@/lib/payments/attempts";
 import { refundablePayments } from "@/lib/payments/refunds";
 import { refundableLines } from "@/lib/gst/invoices";
+import { EWAY_FROM_PAISE, suggestParcel } from "@/lib/shipping/parcel";
 import { TRACKED_PROVIDERS } from "@/lib/shipping/tracking";
 import { isLiveShipment, piecesSent } from "@/lib/orders/states";
 import { OrderDetailControls } from "@/components/dashboard/order-detail-controls";
@@ -29,7 +30,7 @@ export default async function OrderDetailPage({
   const order = await prisma.order.findFirst({
     where: { id: orderId, storeId },
     include: {
-      items: { orderBy: { id: "asc" } },
+      items: { orderBy: { id: "asc" }, include: { product: { select: { weightGrams: true, dimensionsCm: true } } } },
       shipments: { include: { items: true }, orderBy: { createdAt: "asc" } },
       returnRequests: { orderBy: { createdAt: "desc" } },
       invoice: { select: { invoiceNumber: true, totalInPaise: true } },
@@ -188,8 +189,10 @@ export default async function OrderDetailPage({
         }}
         toPack={order.items.map((i) => ({ orderItemId: i.id, name: itemName(i), quantity: i.quantity - piecesSent(order, i.id) })).filter((i) => i.quantity > 0)}
         oneParcel={order.paymentStatus === "COD_PENDING"}
+        parcelSize={suggestParcel(order.items.map((i) => ({ quantity: i.quantity - piecesSent(order, i.id), weightGrams: i.product?.weightGrams ?? null, dimensionsCm: i.product?.dimensionsCm })).filter((i) => i.quantity > 0))}
+        needsEwayBill={order.totalInPaise >= EWAY_FROM_PAISE}
         parcels={order.shipments.filter((s) => s.status !== "CANCELLED").map((s) => ({
-          id: s.id, name: [s.courierName, s.awbNumber].filter(Boolean).join(" "), status: s.status, trackingUrl: s.trackingUrl, tracked: TRACKED_PROVIDERS.includes(s.provider),
+          id: s.id, name: `${s.direction === "REVERSE" ? "Return with " : ""}${[s.courierName, s.awbNumber].filter(Boolean).join(" ")}`, status: s.status, trackingUrl: s.trackingUrl, tracked: TRACKED_PROVIDERS.includes(s.provider),
           labelUrl: s.labelUrl?.startsWith("https://") ? s.labelUrl : s.awbNumber ? `/api/stores/${storeId}/shipments/label?awb=${encodeURIComponent(s.awbNumber)}` : null,
           items: s.items.map((p) => `${p.quantity} × ${itemName(order.items.find((i) => i.id === p.orderItemId)!)}`).join(", "),
         }))}

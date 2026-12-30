@@ -1575,6 +1575,9 @@ model Shipment {
   rawResponse      Json?
   direction        String          @default("FORWARD") // "FORWARD" | "REVERSE"
   trackingUrl      String?
+  weightGrams      Int?
+  /// { length, breadth, height }
+  dimensionsCm     Json?
   shippedAt        DateTime?
   deliveredAt      DateTime?
   items            ShipmentItem[]

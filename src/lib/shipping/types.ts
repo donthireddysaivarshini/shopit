@@ -1,4 +1,5 @@
 import type { ShipmentStatus } from "@/lib/orders/states";
+import type { ParcelSize } from "@/lib/shipping/parcel";
 
 export type ShippingProviderKey = "DELHIVERY" | "SHIPROCKET" | "SELF_SHIP" | "MOCK";
 
@@ -30,7 +31,7 @@ export type CreateShipmentInput = {
   paymentMethod: string;
   /** Value of the parcel; for cash orders the amount to collect. */
   totalInPaise: number;
-  weightGrams: number;
+  parcel: ParcelSize;
   items: Array<{ name: string; sku: string | null; quantity: number; priceInPaise: number }>;
 };
 
@@ -53,6 +54,11 @@ export interface ShippingProvider {
   checkServiceability(pincode: string, options?: { cod?: boolean; weightGrams?: number }): Promise<ServiceabilityResult>;
   /** Throws CourierRefusedError or CourierUnknownError. Safe to repeat with the same shipmentId. */
   createShipment(input: CreateShipmentInput): Promise<CreateShipmentResult>;
+  /**
+   * Collects a return at the customer. `known` is the courier's own id from an earlier try; `save` keeps
+   * it before anything is charged. Missing: this courier does not collect returns for us.
+   */
+  createReturn?(input: CreateShipmentInput, known: string | null, save: (id: string) => Promise<void>): Promise<CreateShipmentResult>;
   track(awbNumber: string): Promise<TrackingResult>;
   cancel(awbNumber: string): Promise<{ ok: boolean; message: string }>;
   testConnection(): Promise<{ ok: boolean; message: string }>;

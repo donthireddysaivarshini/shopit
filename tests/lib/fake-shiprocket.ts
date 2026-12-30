@@ -27,10 +27,10 @@ export class FakeShiprocket {
       return body.password === this.password ? json({ token: `t${this.logins}` }) : json({ message: "Invalid email and password combination", status_code: 400 }, 400);
     }
     if (!this.tokenValid) return json({ message: "unauthorized request", status_code: 401 }, 401);
-    if (path === "/settings/company/pickup") return json({ data: { shipping_address: [{ pickup_location: "Home", pin_code: "560001", is_primary_location: 1 }, { pickup_location: "Godown", pin_code: "400001", is_primary_location: 0 }] } });
+    if (path === "/settings/company/pickup") return json({ data: { shipping_address: [{ pickup_location: "Home", name: "Vana", address: "5 Mill Rd", address_2: "", city: "Bengaluru", state: "Karnataka", phone: "9876500000", pin_code: "560001", is_primary_location: 1 }, { pickup_location: "Godown", pin_code: "400001", is_primary_location: 0 }] } });
     if (path === "/account/details/wallet-balance") return json({ data: { balance_amount: "42.50" } });
     if (path === "/courier/serviceability/") return this.couriers ? json({ status: 200, data: { available_courier_companies: this.couriers } }) : json({ message: "No Courier Serviceable", status: 404 }, 404);
-    if (path === "/orders/create/adhoc") {
+    if (path === "/orders/create/adhoc" || path === "/orders/create/return") {
       const ref = String(body.order_id);
       const order = this.orders.get(ref) ?? { id: 7000 + this.orders.size, awb: null };
       this.orders.set(ref, order);

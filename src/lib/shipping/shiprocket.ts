@@ -29,6 +29,9 @@ type Json = Record<string, unknown>;
 const obj = (value: unknown): Json => (value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {});
 const list = (value: unknown): Json[] => (Array.isArray(value) ? value.map(obj) : []);
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "");
+const sizeOf = ({ parcel }: CreateShipmentInput) => ({ length: parcel.length, breadth: parcel.breadth, height: parcel.height, weight: Math.max(0.01, parcel.weightGrams / 1000) });
+const phoneOf = (raw: string) => raw.replace(/\D/g, "").slice(-10);
+const itemsOf = (input: CreateShipmentInput) => input.items.map((item, i) => ({ name: item.name.slice(0, 255), sku: (item.sku || `ITEM-${i + 1}`).slice(0, 70), units: item.quantity, selling_price: rupees(item.priceInPaise) }));
 const rupees = (paise: number) => Number((paise / 100).toFixed(2));
 
 export class ShiprocketShippingProvider implements ShippingProvider {
@@ -79,12 +82,12 @@ export class ShiprocketShippingProvider implements ShippingProvider {
     return list(obj((await this.call("/settings/company/pickup")).data).shipping_address).map((a) => text(a.pickup_location)).filter(Boolean);
   }
 
-  private async pickup(timeoutMs?: number): Promise<{ name: string; pincode: string }> {
+  private async pickup(timeoutMs?: number): Promise<{ name: string; pincode: string; address: Json }> {
     const all = list(obj((await this.call("/settings/company/pickup", undefined, timeoutMs)).data).shipping_address);
     const wanted = this.creds.pickupLocation;
     const found = all.find((a) => text(a.pickup_location) === wanted) ?? all.find((a) => Number(a.is_primary_location) === 1) ?? all[0];
     if (!found) throw new CourierRefusedError("Shiprocket has no pickup address yet. Add one in Shiprocket first.");
-    return { name: text(found.pickup_location), pincode: text(found.pin_code) };
+    return { name: text(found.pickup_location), pincode: text(found.pin_code), address: found };
   }
 
   async checkServiceability(pincode: string, { cod = false, weightGrams = 500 } = {}): Promise<ServiceabilityResult> {
@@ -120,13 +123,13 @@ export class ShiprocketShippingProvider implements ShippingProvider {
     const order = await this.call("/orders/create/adhoc", {
       order_id: input.shipmentId, order_date: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 16).replace("T", " "), pickup_location: from.name, comment: `Order ${input.orderNumber}`,
       billing_customer_name: input.customerName, billing_last_name: "", billing_address: input.addressLine, billing_city: input.city, billing_pincode: input.pincode, billing_state: input.state, billing_country: "India",
-      billing_email: getSupportEmail(), billing_phone: input.customerPhone.replace(/^\+91/, ""), shipping_is_billing: true,
-      order_items: input.items.map((item, i) => ({ name: item.name, sku: item.sku || `ITEM-${i + 1}`, units: item.quantity, selling_price: rupees(item.priceInPaise) })),
-      payment_method: input.paymentMethod === "COD" ? "COD" : "Prepaid", sub_total: rupees(input.totalInPaise), length: 15, breadth: 10, height: 10, weight: Math.max(0.1, input.weightGrams / 1000),
+      billing_email: getSupportEmail(), billing_phone: phoneOf(input.customerPhone), shipping_is_billing: true,
+      order_items: itemsOf(input),
+      payment_method: input.paymentMethod === "COD" ? "COD" : "Prepaid", sub_total: rupees(input.totalInPaise), ...sizeOf(input),
     });
     const id = text(order.shipment_id);
     if (!id) throw new CourierRefusedError(`Shiprocket: ${text(order.message).slice(0, 200) || "the order was not accepted."}`);
-    const booked = (await this.existing(id)) ?? (await this.assign(id));
+    const booked = (await this.existing(id)) ?? (await this.assign(id, 0));
     // Without a pickup request the parcel is booked all the same; the merchant sees it in Shiprocket.
     await this.call("/courier/generate/pickup", { shipment_id: [Number(id)] }).catch(() => undefined);
     if (booked.labelUrl) return booked;
@@ -134,11 +137,30 @@ export class ShiprocketShippingProvider implements ShippingProvider {
     return { ...booked, labelUrl: Number(label.label_created) === 1 ? text(label.label_url) || null : null };
   }
 
+  async createReturn(input: CreateShipmentInput, known: string | null, save: (id: string) => Promise<void>): Promise<CreateShipmentResult> {
+    let id = known;
+    if (!id) {
+      const { address } = await this.pickup();
+      const order = await this.call("/orders/create/return", {
+        order_id: input.shipmentId, order_date: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10),
+        pickup_customer_name: input.customerName, pickup_address: input.addressLine.slice(0, 190), pickup_city: input.city.slice(0, 30), pickup_state: input.state, pickup_country: "India", pickup_pincode: input.pincode, pickup_phone: phoneOf(input.customerPhone), pickup_email: getSupportEmail(),
+        shipping_customer_name: text(address.name) || text(address.pickup_location), shipping_address: `${text(address.address)} ${text(address.address_2)}`.trim().slice(0, 190), shipping_city: text(address.city).slice(0, 30), shipping_state: text(address.state), shipping_country: "India",
+        shipping_pincode: text(address.pin_code), shipping_phone: phoneOf(text(address.phone)), order_items: itemsOf(input), payment_method: "PREPAID", sub_total: rupees(input.totalInPaise), ...sizeOf(input),
+      });
+      id = text(order.shipment_id);
+      if (!id) throw new CourierRefusedError(`Shiprocket: ${text(order.message).slice(0, 200) || "the return was not accepted."}`);
+      await save(id); // nothing was charged so far, and the next step can now be repeated
+    }
+    const booked = (await this.existing(id)) ?? (await this.assign(id, 1));
+    await this.call("/courier/generate/pickup", { shipment_id: [Number(id)] }).catch(() => undefined);
+    return booked;
+  }
+
   /** Costs money when it works, so it is called once and an unclear answer is looked up, never repeated (§7). */
-  private async assign(shipmentId: string): Promise<CreateShipmentResult> {
+  private async assign(shipmentId: string, isReturn: 0 | 1): Promise<CreateShipmentResult> {
     let body: Json;
     try {
-      body = await this.call("/courier/assign/awb", { shipment_id: Number(shipmentId), is_return: 0 }, 30_000);
+      body = await this.call("/courier/assign/awb", { shipment_id: Number(shipmentId), is_return: isReturn }, 30_000);
     } catch (err) {
       const found = await this.existing(shipmentId).catch(() => null);
       if (found) return found;

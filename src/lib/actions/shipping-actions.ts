@@ -11,7 +11,8 @@ import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { moveReturn, refundReturn, resolveExchange } from "@/lib/orders/returns";
 import { OrderError, type Actor } from "@/lib/orders/service";
-import { createShipment, moveShipment } from "@/lib/orders/shipments";
+import { parcelSize } from "@/lib/shipping/parcel";
+import { createReturnPickup, createShipment, moveShipment } from "@/lib/orders/shipments";
 import { RefundError } from "@/lib/payments/refunds";
 import type { StorePermission } from "@/lib/rbac";
 import { getWebhookOrigin } from "@/lib/request-origin";
@@ -96,7 +97,8 @@ export async function testShippingIntegrationAction(
 type ShipResult = { ok: boolean; awbNumber?: string; error?: string };
 
 const parcelSchema = z.object({
-  provider: z.enum(["DELHIVERY", "SHIPROCKET", "SELF_SHIP", "MOCK"]).optional(),
+  provider: z.enum(["SHIPROCKET", "SELF_SHIP", "MOCK"]).optional(),
+  parcel: parcelSize.optional(),
   items: z.array(z.object({ orderItemId: z.string().min(1).max(60), quantity: z.number().int().min(0).max(999) })).max(100).optional(),
   own: z.object({
     courierName: z.string().trim().min(2, "Enter who delivers the parcel.").max(80),
@@ -196,6 +198,15 @@ export async function refundReturnAction(storeId: string, returnId: string, inpu
     const refund = await refundReturn({ storeId, returnId, ...data, actorUserId: actor.userId });
     if (refund.status === "FAILED") throw new OrderError(refund.message);
     return { message: refund.message };
+  });
+}
+
+/** Books a pickup at the customer; the courier takes its price from the merchant's wallet. */
+export async function collectReturnAction(storeId: string, returnId: string): Promise<{ ok: boolean; error?: string; message?: string }> {
+  return asStaff(storeId, "ORDERS_CANCEL_REFUND", true, async (actor) => {
+    const { awbNumber } = await createReturnPickup(storeId, returnId, actor);
+    await logActivity({ storeId, actorUserId: actor.userId, action: "RETURN_PICKUP_BOOKED", entityType: "ReturnRequest", entityId: returnId, metadata: { awbNumber } });
+    return { message: `Pickup booked, number ${awbNumber}.` };
   });
 }
 

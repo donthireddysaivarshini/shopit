@@ -9,6 +9,7 @@ import { addOrderNoteAction, cancelOrderAction, confirmOrderAction, editOrderCon
 import { createOrderShipmentAction, refreshShipmentTrackingAction, updateShipmentStatusAction } from "@/lib/actions/shipping-actions";
 import { DELIVERY_STATES } from "@/lib/gstin";
 import { formatPaise } from "@/lib/money";
+import { volumeGrams, type ParcelSize } from "@/lib/shipping/parcel";
 import { itemsValue, type RefundableLine } from "@/lib/orders/refund-lines";
 import { canTransitionShipmentStatus } from "@/lib/orders/states";
 
@@ -19,6 +20,8 @@ export type OrderControlsProps = {
   /** Pieces that are not packed yet. */
   toPack: { orderItemId: string; name: string; quantity: number }[];
   oneParcel: boolean;
+  /** From the products; the merchant can correct it. */
+  parcelSize: ParcelSize; needsEwayBill: boolean;
   parcels: { id: string; name: string; status: string; items: string; labelUrl: string | null; trackingUrl: string | null; /** The courier reports the steps. */ tracked: boolean }[];
   refund: { maxInPaise: number; byGateway: boolean; lines: (RefundableLine & { name: string })[] };
   openPayment: "COD" | "MANUAL" | null;
@@ -38,7 +41,7 @@ function Part({ title, children, open }: { title: string; children: ReactNode; o
   );
 }
 
-export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRefund, can, toPack, oneParcel, parcels, refund, openPayment, paid, contact }: OrderControlsProps) {
+export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRefund, can, toPack, oneParcel, parcelSize, needsEwayBill, parcels, refund, openPayment, paid, contact }: OrderControlsProps) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [answer, setAnswer] = useState<{ ok: boolean; text: string } | null>(null);
@@ -46,6 +49,7 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
   const [pieces, setPieces] = useState<Record<string, number>>({});
   const [method, setMethod] = useState<"COURIER" | "OWN">("OWN");
   const [own, setOwn] = useState({ courierName: "", trackingNumber: "", trackingUrl: "" });
+  const [size, setSize] = useState<ParcelSize>(parcelSize);
   const [cancel, setCancel] = useState({ reason: "", restock: true, refund: true });
   const [reference, setReference] = useState("");
   // Refund: pieces give an amount that can still be changed.
@@ -116,6 +120,17 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
             <label className="flex items-center gap-2"><input type="radio" name="ship-by" checked={method === "OWN"} onChange={() => setMethod("OWN")} /> I send it myself</label>
             <label className="flex items-center gap-2"><input type="radio" name="ship-by" checked={method === "COURIER"} onChange={() => setMethod("COURIER")} /> Book with my connected courier</label>
           </fieldset>
+          {needsEwayBill && <p role="note" className="border-l-2 border-neutral-900 pl-3">This order is worth ₹50,000 or more. Such a parcel needs an e-way bill before pickup. Make it on the government e-way bill website, or ask your accountant.</p>}
+          {method === "COURIER" && (
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {([["weightGrams", "Weight (g)"], ["length", "Length (cm)"], ["breadth", "Width (cm)"], ["height", "Height (cm)"]] as const).map(([key, label]) => (
+                  <div key={key}><Label htmlFor={`parcel-${key}`}>{label}</Label><Input id={`parcel-${key}`} type="number" min={key === "weightGrams" ? 10 : 0.5} step={key === "weightGrams" ? 1 : 0.5} value={size[key]} onChange={(e) => setSize({ ...size, [key]: Number(e.target.value) })} /></div>
+                ))}
+              </div>
+              {volumeGrams(size) > size.weightGrams && <p className="text-neutral-700">For its size the courier charges this parcel as {(volumeGrams(size) / 1000).toFixed(1)} kg. A smaller box is cheaper.</p>}
+            </div>
+          )}
           {method === "OWN" && (
             <div className="grid gap-3 sm:grid-cols-3">
               <div><Label htmlFor="courier-name">Delivered by</Label><Input id="courier-name" value={own.courierName} maxLength={80} placeholder="India Post" onChange={(e) => setOwn({ ...own, courierName: e.target.value })} /></div>
@@ -123,7 +138,7 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
               <div><Label htmlFor="tracking-url">Tracking link (optional)</Label><Input id="tracking-url" type="url" value={own.trackingUrl} placeholder="https://" onChange={(e) => setOwn({ ...own, trackingUrl: e.target.value })} /></div>
             </div>
           )}
-          <Button type="button" disabled={pending} onClick={() => run(() => createOrderShipmentAction(storeId, orderId, { ...(oneParcel ? {} : { items: toPack.map((i) => ({ orderItemId: i.orderItemId, quantity: pieces[i.orderItemId] ?? i.quantity })) }), ...(method === "OWN" ? { own } : {}) }), "Packed. Press \"Handed over\" when the parcel leaves.")}>{pending ? "Please wait..." : "Pack parcel"}</Button>
+          <Button type="button" disabled={pending} onClick={() => run(() => createOrderShipmentAction(storeId, orderId, { ...(oneParcel ? {} : { items: toPack.map((i) => ({ orderItemId: i.orderItemId, quantity: pieces[i.orderItemId] ?? i.quantity })) }), ...(method === "OWN" ? { own } : { parcel: size }) }), "Packed. Press \"Handed over\" when the parcel leaves.")}>{pending ? "Please wait..." : "Pack parcel"}</Button>
         </Part>
       )}
 

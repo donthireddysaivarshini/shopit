@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_PARCEL, parcelSize, suggestParcel, volumeGrams } from "@/lib/shipping/parcel";
 import { MockShippingProvider } from "@/lib/shipping/mock";
 import { SelfShipProvider } from "@/lib/shipping/self-ship";
 import { forgetShiprocketTokensForTests, ShiprocketShippingProvider, shiprocketStatus } from "@/lib/shipping/shiprocket";
@@ -7,7 +8,7 @@ import { FakeShiprocket } from "../lib/fake-shiprocket";
 
 const PARCEL: CreateShipmentInput = {
   storeId: "s1", orderId: "o1", orderNumber: "SC-10001", shipmentId: "shp_1", customerName: "Asha", customerPhone: "+919876543210", addressLine: "1 Hill Rd", city: "Pune", state: "Maharashtra", pincode: "411001",
-  paymentMethod: "COD", totalInPaise: 50050, weightGrams: 750, items: [{ name: "Saree", sku: "S-1", quantity: 1, priceInPaise: 50050 }],
+  paymentMethod: "COD", totalInPaise: 50050, parcel: { weightGrams: 750, length: 30, breadth: 20, height: 4 }, items: [{ name: "Saree", sku: "S-1", quantity: 1, priceInPaise: 50050 }],
 };
 
 describe("Self-ship and the pretend courier", () => {
@@ -31,7 +32,7 @@ describe("Shiprocket (SHIPPING §6 to 9)", () => {
 
   it("books with the real state, our reference and the chosen pickup address", async () => {
     expect(await connect({ pickupLocation: "Godown" }).createShipment(PARCEL)).toMatchObject({ awbNumber: "AWB7000", courierName: "Fast", labelUrl: "https://labels.test/1.pdf" });
-    expect(api.sent.find((s) => s.path === "/orders/create/adhoc")!.body).toMatchObject({ order_id: "shp_1", pickup_location: "Godown", billing_state: "Maharashtra", billing_phone: "9876543210", payment_method: "COD", sub_total: 500.5, weight: 0.75 });
+    expect(api.sent.find((s) => s.path === "/orders/create/adhoc")!.body).toMatchObject({ order_id: "shp_1", pickup_location: "Godown", billing_state: "Maharashtra", billing_phone: "9876543210", payment_method: "COD", sub_total: 500.5, weight: 0.75, length: 30, breadth: 20, height: 4 });
     expect([api.logins, api.charged]).toEqual([1, 1]);
   });
 
@@ -94,5 +95,14 @@ describe("Shiprocket (SHIPPING §6 to 9)", () => {
   it.each([[[1, 2, 5], "BOOKED"], [[3, 4, 15, 19, 27, 52], "PICKUP_SCHEDULED"], [[6, 42], "PICKED_UP"], [[18, 22, 38, 39, 48], "IN_TRANSIT"], [[17], "OUT_FOR_DELIVERY"], [[21], "UNDELIVERED"], [[7, 26], "DELIVERED"], [[9, 40, 41, 46, 74], "RTO_INITIATED"], [[10, 14], "RTO_DELIVERED"], [[8, 45], "CANCELLED"], [[12, 24, 25, 44, 76], "LOST"], [[13, 20, 23, 16, 999, "", "NA", null, 0], null]] as const)("codes %j mean %s", (ids, status) => {
     for (const id of ids) expect(shiprocketStatus(id)).toBe(status);
     for (const id of ids) if (typeof id === "number") expect(shiprocketStatus(String(id))).toBe(status);
+  });
+});
+
+describe("Size and weight of a parcel (SHIPPING §4)", () => {
+  it("comes from the products, else a usual bag of clothes", () => {
+    expect(suggestParcel([{ quantity: 2, weightGrams: null, dimensionsCm: null }])).toEqual(DEFAULT_PARCEL);
+    expect(suggestParcel([{ quantity: 2, weightGrams: 400, dimensionsCm: { length: 30, width: 22, height: 3 } }, { quantity: 1, weightGrams: 150, dimensionsCm: { length: 20, breadth: 25, height: 2 } }])).toEqual({ weightGrams: 950, length: 30, breadth: 25, height: 8 });
+    expect(volumeGrams({ weightGrams: 1, length: 40, breadth: 30, height: 20 })).toBe(4800);
+    expect(parcelSize.safeParse({ ...DEFAULT_PARCEL, weightGrams: 0 }).success).toBe(false);
   });
 });

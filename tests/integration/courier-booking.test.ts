@@ -3,7 +3,8 @@ import { prisma } from "@/lib/db";
 import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-stores";
 import { FakeShiprocket } from "../lib/fake-shiprocket";
 import { cancelOrder } from "@/lib/orders/cancel";
-import { createShipment, finishWaitingShipments } from "@/lib/orders/shipments";
+import { moveReturn, requestReturn } from "@/lib/orders/returns";
+import { createReturnPickup, createShipment, finishWaitingShipments, moveShipment } from "@/lib/orders/shipments";
 import { POST as courierWebhook } from "@/app/api/webhooks/courier/[webhookToken]/route";
 import { refreshShipmentTrackingAction, saveShippingIntegrationAction, updateShipmentStatusAction } from "@/lib/actions/shipping-actions";
 import { syncDueShipments, syncShipment } from "@/lib/shipping/tracking";
@@ -104,6 +105,57 @@ describe("Booking a parcel with Shiprocket", () => {
     await cancelOrder({ storeId, orderId: o.id, actor, reason: "Test", restock: true, refund: "NONE" });
     expect(api.sent.at(-1)).toEqual({ path: "/orders/cancel/shipment/awbs", body: { awbs: ["AWB7000"] } });
     expect((await o.row()).status).toBe("CANCELLED");
+  });
+
+  describe("collecting a return", () => {
+    async function approved() {
+      const o = await order();
+      const { shipmentId } = await o.ship();
+      for (const id of [42, 7]) {
+        api.tracking = { track_status: 1, shipment_status: id, shipment_track_activities: [] };
+        await syncShipment(shipmentId);
+      }
+      const items = await prisma.orderItem.findMany({ where: { orderId: o.id } });
+      const returnId = await requestReturn({ storeId, storeSettings: {}, orderId: o.id, items: [{ orderItemId: items[0].id, quantity: 1 }], type: "RETURN", reason: "Size or fit", note: null, photoIds: [], actor: { type: "CUSTOMER" } });
+      await moveReturn({ storeId, returnId, to: "APPROVED", actor });
+      api.charged = 0;
+      api.sent = [];
+      const back = () => prisma.shipment.findMany({ where: { orderId: o.id, direction: "REVERSE" }, orderBy: { createdAt: "asc" } });
+      return { ...o, returnId, back, request: () => prisma.returnRequest.findUniqueOrThrow({ where: { id: returnId } }) };
+    }
+
+    it("goes from the customer to the shop, is charged once, and never changes where the order is", async () => {
+      const r = await approved();
+      const both = await Promise.allSettled([createReturnPickup(storeId, r.returnId, actor), createReturnPickup(storeId, r.returnId, actor)]);
+      expect(both.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+      expect(api.charged).toBe(1);
+      expect(api.sent.find((s) => s.path === "/orders/create/return")!.body).toMatchObject({ pickup_city: "Pune", pickup_state: "Maharashtra", pickup_phone: "9800000001", shipping_city: "Bengaluru", shipping_pincode: "560001", payment_method: "PREPAID", sub_total: 500 });
+      expect(api.sent.find((s) => s.path === "/courier/assign/awb")!.body).toMatchObject({ is_return: 1 });
+      const [parcel] = await r.back();
+      expect(await r.request()).toMatchObject({ status: "PICKUP_SCHEDULED", reverseAwb: parcel.awbNumber });
+      for (const id of [42, 7]) {
+        api.tracking = { track_status: 1, shipment_status: id, shipment_track_activities: [] };
+        await syncShipment(parcel.id);
+      }
+      expect((await r.back())[0].status).toBe("DELIVERED");
+      // Only the merchant says that the goods are back (§8.4).
+      expect(await r.request()).toMatchObject({ status: "PICKUP_SCHEDULED" });
+      expect(await r.row()).toMatchObject({ status: "RETURN_REQUESTED", fulfillmentStatus: "DELIVERED" });
+    });
+
+    it("an unclear end is finished later with the saved number; a cancelled pickup can be arranged again", async () => {
+      const r = await approved();
+      Object.assign(api, { assign: "timeout-after", readable: false });
+      await expect(createReturnPickup(storeId, r.returnId, actor)).rejects.toThrow(/did not answer clearly/);
+      Object.assign(api, { assign: "ok", readable: true });
+      await later();
+      expect([api.charged, api.sent.filter((s) => s.path === "/orders/create/return").length]).toEqual([1, 1]);
+      expect((await r.request()).status).toBe("PICKUP_SCHEDULED");
+      await moveShipment({ storeId, shipmentId: (await r.back())[0].id, to: "CANCELLED", actor });
+      expect((await r.request()).status).toBe("APPROVED");
+      await createReturnPickup(storeId, r.returnId, actor);
+      expect((await r.back()).map((s) => s.status)).toEqual(["CANCELLED", "BOOKED"]);
+    });
   });
 
   describe("tracking (AC-SHIP-03, 04, 07)", () => {

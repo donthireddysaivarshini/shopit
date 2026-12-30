@@ -15,7 +15,7 @@ export default async function ReturnsAndCodPage({ params }: { params: Promise<{ 
   const [returns, codShipments] = await Promise.all([
     prisma.returnRequest.findMany({
       where: { storeId },
-      include: { items: { include: { orderItem: true } }, refunds: { orderBy: { createdAt: "desc" }, take: 1 }, order: { select: { orderNumber: true, customerName: true, paymentMethod: true, shipments: { where: { status: "DELIVERED" }, select: { deliveredAt: true } } } } },
+      include: { items: { include: { orderItem: true } }, refunds: { orderBy: { createdAt: "desc" }, take: 1 }, order: { select: { orderNumber: true, customerName: true, paymentMethod: true, shipments: { where: { status: "DELIVERED", direction: "FORWARD" }, select: { deliveredAt: true } } } } },
       orderBy: { createdAt: "desc" },
       take: 100,
     }),
@@ -27,6 +27,7 @@ export default async function ReturnsAndCodPage({ params }: { params: Promise<{ 
     }),
   ]);
 
+  const collects = await prisma.merchantIntegration.count({ where: { storeId, provider: "SHIPROCKET", isEnabled: true } });
   const photos = await prisma.mediaAsset.findMany({ where: { storeId, id: { in: returns.flatMap((r) => (Array.isArray(r.photos) ? r.photos.map(String) : [])) } }, select: { id: true, url: true } });
 
   return (
@@ -41,6 +42,7 @@ export default async function ReturnsAndCodPage({ params }: { params: Promise<{ 
         storeId={storeId}
         canFulfill={hasStorePermission(ctx.role, "ORDERS_FULFILL")}
         canCancelRefund={hasStorePermission(ctx.role, "ORDERS_CANCEL_REFUND")}
+        canCollect={collects > 0}
         returns={returns.map((r) => {
           const delivered = r.order.shipments.flatMap((p) => p.deliveredAt?.getTime() ?? []);
           return {

@@ -27,7 +27,7 @@ export function returnableLines(order: OrderParts, storeSettings: unknown, now =
   const asked = order.returnRequests.filter((r) => r.status !== "REJECTED").flatMap((r) => r.items);
   let closedOn: Date | null = null;
   const lines = order.items.flatMap((item): ReturnableLine[] => {
-    const parcels = order.shipments.filter((s) => s.status === "DELIVERED" && s.deliveredAt && s.items.some((i) => i.orderItemId === item.id));
+    const parcels = order.shipments.filter((s) => s.status === "DELIVERED" && s.direction === "FORWARD" && s.deliveredAt && s.items.some((i) => i.orderItemId === item.id));
     const until = (deliveredAt: Date) => new Date(deliveredAt.getTime() + rules.windowDays * DAY);
     const open = parcels.filter((s) => until(s.deliveredAt!) >= now);
     if (open.length === 0) {

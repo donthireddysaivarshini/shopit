@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { markCodRemittedAction, refundReturnAction, resolveExchangeAction, updateReturnRequestAction } from "@/lib/actions/shipping-actions";
+import { collectReturnAction, markCodRemittedAction, refundReturnAction, resolveExchangeAction, updateReturnRequestAction } from "@/lib/actions/shipping-actions";
 import { formatPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ export type ReturnRow = {
 type RunReturn = (work: () => Promise<{ ok: boolean; error?: string; message?: string }>, done: string) => void;
 
 /** One return with only the steps that are possible now. */
-function ReturnCard({ storeId, r, canAct, pending, run }: { storeId: string; r: ReturnRow; canAct: boolean; pending: boolean; run: RunReturn }) {
+function ReturnCard({ storeId, r, canCollect, canAct, pending, run }: { storeId: string; r: ReturnRow; canCollect: boolean; canAct: boolean; pending: boolean; run: RunReturn }) {
   const [note, setNote] = useState("");
   const [damaged, setDamaged] = useState<Record<string, number>>({});
   const [amount, setAmount] = useState((r.refundAmountInPaise / 100).toFixed(2));
@@ -49,6 +49,7 @@ function ReturnCard({ storeId, r, canAct, pending, run }: { storeId: string; r: 
           )}
           <p className="flex flex-wrap gap-2">
             {r.status === "REQUESTED" && <Button type="button" disabled={pending} onClick={() => move("APPROVED", "Return approved.")}>Approve</Button>}
+            {r.status === "APPROVED" && canCollect && <Button type="button" disabled={pending} onClick={() => run(() => collectReturnAction(storeId, r.id), "Pickup booked.")}>Let my courier collect it</Button>}
             {r.status === "APPROVED" && <Button type="button" variant="secondary" disabled={pending} onClick={() => move("PICKUP_SCHEDULED", "Pickup noted.")}>Pickup is arranged</Button>}
             {r.status !== "REQUESTED" && <Button type="button" disabled={pending} onClick={() => move("RECEIVED", "Items received.", { sellable: r.items.map((i) => ({ orderItemId: i.orderItemId, quantity: i.quantity - (damaged[i.orderItemId] ?? 0) })) })}>Items received</Button>}
             {r.status === "PICKUP_SCHEDULED" && <Button type="button" variant="secondary" disabled={pending} onClick={() => move("APPROVED", "Pickup failed. You can arrange a new one.")}>Pickup failed</Button>}
@@ -94,12 +95,14 @@ export function ReturnsAndCodManager({
   codShipments,
   canFulfill,
   canCancelRefund,
+  canCollect,
 }: {
   storeId: string;
   returns: ReturnRow[];
   codShipments: CodShipmentRow[];
   canFulfill: boolean;
   canCancelRefund: boolean;
+  canCollect: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -128,7 +131,7 @@ export function ReturnsAndCodManager({
           <p className="text-sm text-neutral-500">No return requests yet.</p>
         ) : (
           <ul className="space-y-3">
-            {returns.map((r) => <ReturnCard key={`${r.id}-${r.status}-${r.refundState}`} storeId={storeId} r={r} canAct={canCancelRefund} pending={pending} run={(work, done) => startTransition(async () => {
+            {returns.map((r) => <ReturnCard key={`${r.id}-${r.status}-${r.refundState}`} storeId={storeId} r={r} canCollect={canCollect} canAct={canCancelRefund} pending={pending} run={(work, done) => startTransition(async () => {
               const result = await work();
               setFeedback(result.ok ? (result.message ?? done) : (result.error ?? "This did not work."));
               router.refresh();
