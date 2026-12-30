@@ -43,7 +43,7 @@ describe("Phase 3: product spreadsheets", () => {
     return prisma.csvImportJob.findUniqueOrThrow({ where: { id: jobId } });
   };
   const bySlug = (slug: string) =>
-    prisma.product.findFirstOrThrow({ where: { storeId, slug }, include: { variants: { orderBy: { sortOrder: "asc" } }, media: true, options: { include: { values: true } } } });
+    prisma.product.findFirstOrThrow({ where: { storeId, slug }, include: { variants: { orderBy: { sortOrder: "asc" } }, media: { orderBy: { position: "asc" } }, options: { orderBy: { position: "asc" }, include: { values: { orderBy: { position: "asc" } } } } } });
   const exported = async () => (await exportCsv(new Request("http://x"), { params: Promise.resolve({ storeId }) })).text();
 
   beforeAll(async () => {
