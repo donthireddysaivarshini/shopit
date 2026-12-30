@@ -13,11 +13,16 @@ export const loadTrackers = cache(async (storeId: string): Promise<Partial<Recor
   }));
 });
 
-export type Tags = { ids: TagIds; needsConsent: boolean };
+/** Google Analytics gets each sale from one place only: the server, when there is a key for it. */
+export async function ga4FromServer(storeId: string): Promise<boolean> {
+  return (await prisma.merchantIntegration.count({ where: { storeId, provider: "GA4", isEnabled: true, credentialsEnc: { not: "" } } })) > 0;
+}
+
+export type Tags = { ids: TagIds; needsConsent: boolean; ga4Server: boolean };
 /** What the browser may load; null when nothing is connected. With Tag Manager, Google Analytics is left to it (IN-26). */
 export async function loadTags(store: { id: string; settings: unknown }): Promise<Tags | null> {
   const { SEARCH_CONSOLE: _code, ...ids } = await loadTrackers(store.id);
   void _code;
   if (ids.GTM) delete ids.GA4;
-  return Object.keys(ids).length > 0 ? { ids, needsConsent: readPrivacySettings(store.settings).cookieConsent === "REQUIRED" } : null;
+  return Object.keys(ids).length > 0 ? { ids, needsConsent: readPrivacySettings(store.settings).cookieConsent === "REQUIRED", ga4Server: Boolean(ids.GA4) && (await ga4FromServer(store.id)) } : null;
 }

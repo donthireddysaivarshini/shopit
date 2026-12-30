@@ -10,21 +10,23 @@ import { FEED_PROVIDER, feedSettingsSchema, type FeedSettings } from "@/lib/feed
 import { canAccessOrder } from "@/lib/order-access";
 import { getActionStore } from "@/lib/request-store";
 import type { TrackEvent } from "@/lib/tracking/events";
-import { loadTags } from "@/lib/tracking/load";
+import { ga4FromServer, loadTags } from "@/lib/tracking/load";
+import { encryptTrackingSecret, isServerProvider } from "@/lib/tracking/server";
+import { maskSecret } from "@/lib/crypto";
 import { readTrackerId, TRACKERS, type TrackerKey } from "@/lib/tracking/providers";
 import { takePurchaseEvent } from "@/lib/tracking/purchase";
 
 export type TrackingState = { error: string | null; success?: string };
 
-const inputSchema = z.object({ provider: z.enum(Object.keys(TRACKERS) as [TrackerKey, ...TrackerKey[]]), id: z.string().max(500), isEnabled: z.boolean() });
+const inputSchema = z.object({ provider: z.enum(Object.keys(TRACKERS) as [TrackerKey, ...TrackerKey[]]), id: z.string().max(500), isEnabled: z.boolean(), secret: z.string().trim().max(500).regex(/^\S*$/, "spaces").optional(), removeSecret: z.boolean().optional() });
 
 /** An empty id disconnects the service. */
 export async function saveAnalyticsIntegrationAction(storeId: string, input: z.input<typeof inputSchema>): Promise<TrackingState> {
   try {
     const { user } = await requireStorePermission(storeId, "INTEGRATIONS_WRITE");
     const parsed = inputSchema.safeParse(input);
-    if (!parsed.success) return { error: "Unknown service." };
-    const { provider, isEnabled } = parsed.data;
+    if (!parsed.success) return { error: parsed.error.issues[0].path[0] === "secret" ? "The key has no spaces and at most 500 letters." : "Unknown service." };
+    const { provider, isEnabled, secret, removeSecret } = parsed.data;
     const { name, field, example } = TRACKERS[provider];
     const key = { storeId_provider: { storeId, provider } };
     if (parsed.data.id.trim() === "") {
@@ -35,7 +37,9 @@ export async function saveAnalyticsIntegrationAction(storeId: string, input: z.i
     }
     const id = readTrackerId(provider, parsed.data.id);
     if (!id) return { error: `This is not a ${field}. It looks like ${example}.` };
-    const data = { category: "ANALYTICS", isEnabled, isTestMode: false, publicConfig: { id } };
+    // An empty field keeps the key that was saved; it is never shown again (IN-04).
+    const keys = !isServerProvider(provider) ? {} : removeSecret ? { credentialsEnc: "", credentialMask: "", lastTestStatus: null, lastTestError: null } : secret ? { credentialsEnc: encryptTrackingSecret(storeId, provider, secret), credentialMask: maskSecret(secret), lastTestStatus: null, lastTestError: null } : {};
+    const data = { category: "ANALYTICS", isEnabled, isTestMode: false, publicConfig: { id }, ...keys };
     await prisma.merchantIntegration.upsert({ where: key, create: { storeId, provider, ...data }, update: data });
     await logActivity({ storeId, actorUserId: user.id, action: "INTEGRATION_SAVED", entityType: "MerchantIntegration", metadata: { provider, isEnabled } });
     revalidatePath(`/dashboard/stores/${storeId}/integrations`);
@@ -103,5 +107,7 @@ export async function takePurchaseEventAction(param: string, orderId: string): P
   const target = await getActionStore(param);
   if (!target || target.isPreview || typeof orderId !== "string" || !(await loadTags(target.store))) return null;
   const order = await prisma.order.findFirst({ where: { id: orderId, storeId: target.storeId } });
-  return order && (await canAccessOrder(order)) ? takePurchaseEvent(target.storeId, orderId) : null;
+  if (!order || !(await canAccessOrder(order))) return null;
+  const event = await takePurchaseEvent(target.storeId, orderId, await ga4FromServer(target.storeId));
+  return event;
 }

@@ -107,7 +107,7 @@ webhookUrl: row?.webhookToken ? `${webhookOrigin}/api/webhooks/payments/${d.prov
       />
       <TrackingPanel
         storeId={storeId} canEdit={canEdit} askFirst={readPrivacySettings(ctx.store.settings).cookieConsent === "REQUIRED"}
-        saved={Object.fromEntries(rows.filter((r) => r.category === "ANALYTICS").map((r) => [r.provider, { id: String((r.publicConfig as { id?: string } | null)?.id ?? ""), isEnabled: r.isEnabled }]))}
+        saved={Object.fromEntries(rows.filter((r) => r.category === "ANALYTICS").map((r) => [r.provider, { id: String((r.publicConfig as { id?: string } | null)?.id ?? ""), isEnabled: r.isEnabled, hasSecret: r.credentialsEnc !== "", problem: r.lastTestStatus === "ERROR" ? r.lastTestError : null }]))}
       />
       <GoogleSignInPanel storeId={storeId} canEdit={canEdit} isAvailable={isGoogleConfigured()} isEnabled={byProvider.get(GOOGLE_SIGNIN)?.isEnabled ?? false} />
       <FeedPanel storeId={storeId} canEdit={canEdit} url={`${shopOrigin}/feeds/google.xml`} isEnabled={feed?.isEnabled ?? false} settings={feedSettings} health={health} />

@@ -7,6 +7,11 @@ export const TRACKERS = {
   SEARCH_CONSOLE: { name: "Google Search Console", field: "Verification code", example: "the content of the HTML tag", pattern: /^[A-Za-z0-9_-]{20,100}$/, upper: false, help: "Add your shop address as a URL-prefix property, choose HTML tag and paste the tag here. Then press Verify at Google and submit your sitemap." },
 } as const;
 export type TrackerKey = keyof typeof TRACKERS;
+/** With this key purchases also go out from the server. */
+export const SECRETS: Partial<Record<TrackerKey, { field: string; help: string }>> = {
+  GA4: { field: "API secret (optional)", help: "Counts sales of shoppers who close the page after paying. In your web stream: Measurement Protocol API secrets." },
+  META_PIXEL: { field: "Access token (optional)", help: "Counts sales that browsers hide from Meta. In Events Manager: Settings, Conversions API, Generate access token. Email and phone of the buyer are sent to Meta scrambled, with their consent only." },
+};
 export type TagIds = Partial<Record<Exclude<TrackerKey, "SEARCH_CONSOLE">, string>>;
 
 /** The id in its normal form, or null. A pasted Search Console tag is accepted, only its code is kept. */

@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { Worker, type Job } from "bullmq";
 import { createRedisWorkerConnection } from "../lib/redis";
+import { sendDuePurchases } from "../lib/tracking/server";
 import { exitOnEnvProblems } from "../lib/env-check";
 import { queueLowStockEmails } from "../lib/notifications/low-stock";
 import { deliverNotification, sweepNotifications } from "../lib/notifications/outbox";
@@ -39,6 +40,7 @@ async function startWorker() {
     async (job: Job<NotificationJobData>) => {
       if (job.name === "notification.sweep") return sweepNotifications();
       if (job.name === "notification.lowStock") return queueLowStockEmails();
+      if (job.name === "tracking.purchases") return sendDuePurchases();
       return job.data.logId ? deliverNotification(job.data.logId) : null;
     },
     { connection: createRedisWorkerConnection(), concurrency: 5 }
@@ -52,6 +54,7 @@ async function startWorker() {
     { every: 2 * 60_000 },
     { name: "notification.sweep", data: {} }
   );
+  await getQueue(SHOPIT_QUEUES.NOTIFICATIONS)?.upsertJobScheduler("tracking.purchases", { every: 60_000 }, { name: "tracking.purchases", data: {} });
   // 9 in the morning in India.
   await getQueue(SHOPIT_QUEUES.NOTIFICATIONS)?.upsertJobScheduler("notification.lowStock", { pattern: "30 3 * * *" }, { name: "notification.lowStock", data: {} });
 

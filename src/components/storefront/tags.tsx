@@ -80,7 +80,7 @@ function send(ids: TagIds, event: TrackEvent) {
  * Loads what the merchant connected: only on browsing pages, only after consent where the store asks for
  * it. Pages about money and accounts are opened fresh, so that nothing loaded before stays in memory there.
  */
-export function Tags({ ids, needsConsent, param }: { ids: TagIds; needsConsent: boolean; param: string }) {
+export function Tags({ ids, needsConsent, ga4Server, param }: { ids: TagIds; needsConsent: boolean; ga4Server: boolean; param: string }) {
   const path = usePathname();
   const choice = useSyncExternalStore(subscribe, readChoice, () => "unknown");
   const [bag, setBag] = useState<{ items: TrackItem[]; valueInPaise: number } | null>(null);
@@ -103,14 +103,16 @@ export function Tags({ ids, needsConsent, param }: { ids: TagIds; needsConsent: 
     const ask = async () => {
       const event = await takePurchaseEventAction(param, path.split("/")[2]).catch(() => null);
       if (!event) return;
-      load(ids, true);
-      send(ids, event);
+      // Analytics hears of it from the server then; telling it twice would count twice.
+      const here = ga4Server ? { ...ids, GA4: undefined } : ids;
+      load(here, true);
+      send(here, event);
     };
     void ask();
     // The payment may be confirmed while the page is open.
     window.addEventListener("shop:order-confirmed", ask);
     return () => window.removeEventListener("shop:order-confirmed", ask);
-  }, [ids, confirmation, allowed, param, path]);
+  }, [ids, confirmation, allowed, ga4Server, param, path]);
 
   useEffect(() => {
     if (!browsing && (window as Win).__shopTags && !confirmation) window.location.reload();

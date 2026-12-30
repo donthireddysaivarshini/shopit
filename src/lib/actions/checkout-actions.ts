@@ -125,7 +125,7 @@ async function placeFromBag(subdomainParam: string, { store, storeId }: ActionSt
 
   const paymentMethod = isFree ? data.paymentMethod || "MANUAL" : data.paymentMethod;
   const isCod = !isFree && paymentMethod === "COD";
-  const attribution = await readAttribution();
+  const attribution = await readAttribution(store);
   let placed: { id: string; repeated: boolean; paymentId?: string };
   try {
     placed = await prisma.$transaction(async (tx) => {
