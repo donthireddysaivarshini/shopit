@@ -256,7 +256,7 @@ export function Testimonials({ section }: Props<typeof defs.testimonials>) {
                   : <span aria-hidden className="flex h-10 w-10 items-center justify-center rounded-full bg-(--mark) font-(family-name:--font-logo) text-base text-(--bg)">{[...q.name.trim()][0]?.toUpperCase()}</span>)}
                 <span>
                   <span className="block font-medium">{q.name}</span>
-                  <span className="text-(--quiet)">{q.location}</span>
+                  <span className="text-(--quiet)">{[q.location, "verified" in q && q.verified && "verified buyer"].filter(Boolean).join(", ")}</span>
                 </span>
               </p>
             )}

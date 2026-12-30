@@ -266,6 +266,7 @@ export const testimonials = defineSection({
   settings: [
     s.text("eyebrow", "Small text above", 60, "In their words"),
     s.text("heading", "Heading", 80, "Customer love"),
+    s.select("source", "Quotes from", [{ value: "own", label: "The quotes below" }, { value: "reviews", label: "Reviews you show first" }], "own"),
     s.select("layout", "Layout", [{ value: "grid", label: "Three columns" }, { value: "carousel", label: "Row to swipe" }], "grid"),
     s.checkbox("showRating", "Show stars", true),
     s.checkbox("showPhoto", "Show photos", true),

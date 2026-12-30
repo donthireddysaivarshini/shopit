@@ -3,6 +3,7 @@ import { findProductCards, toResolvedImage } from "@/lib/catalog/product-cards";
 import { prisma } from "@/lib/db";
 import { formatPaise } from "@/lib/money";
 import { loadMenus } from "@/lib/navigation";
+import { reviewsAreOn } from "@/lib/review-service";
 import { storefrontPath } from "@/lib/storefront-url";
 import { placeList } from "@/templates/core/document";
 import type { BlockDef, PlaceKey, ProductQuery, ResolvedBlock, ResolvedSection, StoredSettings, TemplateManifest, ThemeDocument } from "@/templates/core/define";
@@ -62,6 +63,7 @@ export async function resolvePlaces<P extends PlaceKey>(
   };
   const queries = new Map<string, ProductQuery>();
   let wantsDefaultCategories = false;
+  let wantsReviews = false;
   for (const group of manifest.globals) collect(group.settings, document.settings[group.id]);
   for (const place of places) {
     for (const section of Object.values(placeList(document, place).sections)) {
@@ -75,12 +77,13 @@ export async function resolvePlaces<P extends PlaceKey>(
         if (query.source === "collection") ids.collections.add(query.collection);
       }
       if (section.type === "category_circles" && (section.settings.categories as string[]).length === 0) wantsDefaultCategories = true;
+      if (section.type === "testimonials" && section.settings.source === "reviews") wantsReviews = true;
     }
   }
 
   // 2. Load, one query for each kind
   const some = <T>(set: Set<string>, load: (list: string[]) => Promise<T[]>): Promise<T[]> => (set.size > 0 ? load([...set]) : Promise.resolve([]));
-  const [collections, categories, defaultCategories, productLinks, pages, policies, menus] = await Promise.all([
+  const [collections, categories, defaultCategories, productLinks, pages, policies, menus, reviews] = await Promise.all([
     some(ids.collections, (list) =>
       prisma.collection.findMany({
         where: { storeId, isActive: true, OR: [{ id: { in: list } }, { slug: { in: list.filter((k) => k.startsWith(HANDLE)).map((k) => k.slice(HANDLE.length)) } }] },
@@ -94,6 +97,9 @@ export async function resolvePlaces<P extends PlaceKey>(
     some(ids.pages, (list) => prisma.page.findMany({ where: { storeId, isPublished: true, status: "PUBLISHED", id: { in: list } }, select: { id: true, slug: true } })),
     some(ids.policies, (list) => prisma.policyPage.findMany({ where: { storeId, isPublished: true, id: { in: list } }, select: { id: true, slug: true } })),
     loadMenus(storeId, [...ids.menus], subdomainParam),
+    wantsReviews && (await reviewsAreOn(storeId))
+      ? prisma.review.findMany({ where: { storeId, status: "APPROVED", isFeatured: true }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 12, include: { media: { orderBy: { position: "asc" }, take: 1, include: { media: true } } } })
+      : [],
   ]);
   for (const row of [...collections, ...categories, ...defaultCategories]) if (row.imageMediaId) ids.media.add(row.imageMediaId);
   const collectionByKey = new Map(collections.flatMap((c) => collectionKey(c, ids.collections).map((key) => [key, c])));
@@ -217,6 +223,13 @@ export async function resolvePlaces<P extends PlaceKey>(
           query?.source === "manual" ? query.productIds.flatMap((pid) => cardById.get(pid) ?? []).slice(0, query.limit) : query ? (productsByQuery.get(JSON.stringify(query)) ?? []) : [],
         sourceLink: !query ? null : query.source === "collection" ? inside(toCollection(query.collection)?.href) : inside(path(SOURCE_PATH[query.source])),
       } as ResolvedSection;
+      // Real reviews instead of quotes the merchant typed; only these may be called verified.
+      if (instance.type === "testimonials" && instance.settings.source === "reviews") {
+        section.blocks = reviews.map((r) => ({
+          id: r.id, type: "testimonial",
+          settings: { quote: r.comment, name: r.authorName, location: r.authorLocation ?? "", rating: r.rating, photo: r.media[0] ? toResolvedImage(r.media[0].media, "") : null, verified: r.isVerifiedBuyer },
+        }) as ResolvedBlock);
+      }
       const empty = def.isEmpty?.(section) ?? false;
       return empty && !preview ? [] : [{ ...section, empty }];
     });

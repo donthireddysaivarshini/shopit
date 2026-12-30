@@ -26,6 +26,7 @@ import { findProductCards } from "@/lib/catalog/product-cards";
 import { loadProductPage } from "@/lib/catalog/product-page";
 import { detectVideoMime, removeVideoPlace } from "@/lib/storage";
 import { getThemeForEditing, publishTheme, saveThemeDraft } from "@/lib/themes/store-themes";
+import { resolvePlaces } from "@/lib/themes/resolve";
 import { fashionManifest, type FashionGlobals } from "@/templates/fashion/manifest";
 import { BrandTimeline, Testimonials } from "@/templates/fashion/sections/home";
 import { ProductCard } from "@/templates/fashion/ui";
@@ -68,6 +69,28 @@ describe("The fashion template against the reference shop", () => {
     const card = { showBadges: true, imageRatio: "3/4" };
     const badge = (name: string) => renderToStaticMarkup(<ProductCard product={cards.find((c) => c.name === name)!} globals={{ productCard: card } as unknown as FashionGlobals} />).match(/<span class="absolute top-0[^>]*>([^<]*)</)?.[1];
     expect(["Gone", "Fresh", "Loved", "Cheap"].map(badge)).toEqual(["Sold out", "New", "Bestseller", "10% off"]);
+  });
+
+  it("customer quotes can come from featured reviews; only those are called verified", async () => {
+    const p = await product("Praised");
+    const review = (comment: string, data = {}) => prisma.review.create({ data: { storeId: a, productId: p.id, rating: 5, comment, authorName: "Meera", authorLocation: "Kochi", status: "APPROVED", isApproved: true, isVerifiedBuyer: true, isFeatured: true, ...data } });
+    await review("Worn to three weddings");
+    await review("Waiting", { status: "PENDING" });
+    await review("Not chosen", { isFeatured: false });
+    const document = structuredClone((await getThemeForEditing(a, "fashion")).document);
+    const [sectionId] = Object.entries(document.templates.home.sections).find(([, x]) => x.type === "testimonials")!;
+    const quotes = async (source: string) => {
+      Object.assign(document.templates.home.sections[sectionId], { disabled: false });
+      document.templates.home.sections[sectionId].settings.source = source;
+      const { sections } = await resolvePlaces(fashionManifest, document, ["home"], { store: { id: a, name: "A", freeShippingThresholdInPaise: 0 }, subdomainParam: fx.storeA.subdomain, preview: false });
+      const found = sections.home.find((x) => x.type === "testimonials");
+      return found ? renderToStaticMarkup(<Testimonials section={found as never} globals={{} as never} preview={false} promises={[]} />) : "";
+    };
+    const html = await quotes("reviews");
+    expect(html).toContain("Worn to three weddings");
+    expect(html).toContain("Kochi, verified buyer");
+    expect(html).not.toMatch(/Waiting|Not chosen/);
+    expect(await quotes("own")).not.toMatch(/verified buyer|three weddings/);
   });
 
   it("the timeline is complete without script, and a testimonial without a photo shows an initial", () => {

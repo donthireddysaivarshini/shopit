@@ -30,7 +30,7 @@ export default async function ReviewsPage({ params, searchParams }: { params: Pr
     <div className="max-w-3xl space-y-6">
       <div>
         <h1 className="text-2xl font-extrabold text-neutral-900">Reviews</h1>
-        <p className="mt-1 text-sm text-neutral-600">Only people who received the item can write one. You cannot change their words or stars. Please don&apos;t reject an honest review only because it is negative: answer it instead.</p>
+        <p className="mt-1 text-sm text-neutral-600">Only people who received the item can write one. You cannot change their words or stars. Please don&apos;t reject an honest review only because it is negative: answer it instead. Reviews you show first can also appear on your home page: choose them in the section &quot;Customer quotes&quot;.</p>
       </div>
       <nav aria-label="Reviews by state" className="flex flex-wrap gap-2 text-sm">
         {TABS.map(([key, label]) => <Link key={key} href={href(key)} aria-current={key === status ? "page" : undefined} className={`rounded-lg border px-3 py-2 ${key === status ? "border-black bg-black text-white" : "border-neutral-300 bg-white"}`}>{label} ({count(key)})</Link>)}
