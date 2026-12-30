@@ -168,6 +168,9 @@ jobs:
           expect 307 app.shopit.test /dashboard
           expect 404 app.shopit.test /admin
           expect 200 admin.shopit.test /admin/login
+          expect 404 auth.shopit.test /
+          expect 400 auth.shopit.test /google/start
+          expect 404 app.shopit.test /google/start
           expect 404 unknown.stores.test /
           expect 404 unknown.stores.test /dashboard
           expect 404 shopit.test /storefront/demo

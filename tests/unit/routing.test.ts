@@ -117,6 +117,24 @@ describe("Host routing", () => {
   });
 });
 
+describe("the auth host", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_ROOT_DOMAIN", "shopit.in");
+    vi.stubEnv("STORE_ROOT_DOMAIN", "shopitstores.in");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+  const at = (host: string, pathname: string) => decideRoute({ host, pathname, signedIn: false });
+
+  it("answers for Google sign-in and nothing else, and no other host does", () => {
+    for (const p of ["/google/start", "/google/callback"]) {
+      expect(at("auth.shopit.in", p)).toEqual({ kind: "next" });
+      for (const host of ["shopit.in", "app.shopit.in", "admin.shopit.in", "api.shopit.in"]) expect(at(host, p), host + p).toEqual({ kind: "not_found" });
+      expect(at("demo.shopitstores.in", p)).toMatchObject({ kind: "rewrite", path: `/storefront/demo${p}` });
+    }
+    for (const p of ["/", "/google", "/google/other", "/dashboard", "/login"]) expect(at("auth.shopit.in", p), p).toEqual({ kind: "not_found" });
+  });
+});
+
 describe("the proxy sees every address it has a rule for", () => {
   it("names each public /api address of a store in its matcher (Next.js skips /api otherwise)", async () => {
     const { readFileSync } = await import("node:fs");

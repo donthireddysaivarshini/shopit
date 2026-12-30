@@ -3,11 +3,11 @@
 import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import type { Customer, OtpPurpose } from "@/generated/prisma/client";
-import { mergeGuestCartIntoCustomer } from "@/lib/cart";
+import type { OtpPurpose } from "@/generated/prisma/client";
 import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
-import { claimOrdersTx, fullName, normalizeCustomerEmail } from "@/lib/customers/identity";
+import { normalizeCustomerEmail } from "@/lib/customers/identity";
 import { safeReturnTo } from "@/lib/customers/return-to";
+import { openConfirmedAccount, openSession } from "@/lib/customers/session";
 import { anonymiseCustomerTx } from "@/lib/customers/crm";
 import { prisma } from "@/lib/db";
 import { clearFlowCookie, readFlowCookie, setFlowCookie } from "@/lib/flow-cookies";
@@ -17,7 +17,6 @@ import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 import { clearShopperSessionCookie, getAuthenticatedShopper, setShopperSessionCookie } from "@/lib/shopper-auth";
 import { getCanonicalOrigin } from "@/lib/storefront-seo";
 import { storefrontPath } from "@/lib/storefront-url";
-import { mergeGuestWishlistIntoCustomer } from "@/lib/wishlist";
 
 /**
  * Shopper accounts (AUTHENTICATION §4.1). Three rules hold everywhere: the store comes from the host;
@@ -65,32 +64,6 @@ async function startFlow(store: Store, flow: Omit<Flow, "storeId" | "devCode">, 
   const issued = send ? await issueOtpChallenge({ target: flow.email, purpose: flow.purpose, storeId: store.id, storeName: store.name }) : null;
   // A failed delivery is not shown: it would tell apart known and unknown addresses. "Send again" helps.
   await setFlowCookie<Flow>(FLOW, { ...flow, storeId: store.id, devCode: issued?.ok ? issued.devCode : undefined }, FLOW_SECONDS);
-}
-
-async function openSession(store: Store, customer: Customer): Promise<void> {
-  await prisma.customer.update({ where: { id: customer.id }, data: { lastLoginAt: new Date(), failedLoginAttempts: 0, lockedUntil: null } });
-  await setShopperSessionCookie(customer);
-  await Promise.all([mergeGuestCartIntoCustomer(store.id, customer.id), mergeGuestWishlistIntoCustomer(store.id, customer.id)]);
-}
-
-/** Opens the account of a confirmed email: finds or creates it and gives it the earlier guest orders. */
-async function openConfirmedAccount(store: Store, email: string, register?: Flow["register"]): Promise<Customer | null> {
-  return prisma.$transaction(async (tx) => {
-    const existing = await tx.customer.findUnique({ where: { storeId_emailNormalized: { storeId: store.id, emailNormalized: email } } });
-    if (existing?.status === "BLOCKED" || existing?.deletedAt) return null;
-    const names = register ? { firstName: register.firstName, lastName: register.lastName, name: fullName(register.firstName, register.lastName) } : {};
-    const consent = register?.acceptsMarketing ? { acceptsMarketing: true, marketingConsentAt: new Date() } : {};
-    const opened = { hasAccount: true, emailVerifiedAt: existing?.emailVerifiedAt ?? new Date() };
-    const customer = existing
-      ? await tx.customer.update({
-          where: { id: existing.id },
-          // An account that is open already keeps its password; a registration cannot replace it.
-          data: { ...opened, ...(existing.hasAccount ? {} : { ...names, ...consent, passwordHash: register?.passwordHash ?? null }) },
-        })
-      : await tx.customer.create({ data: { ...opened, ...names, ...consent, storeId: store.id, email, emailNormalized: email, passwordHash: register?.passwordHash ?? null } });
-    await claimOrdersTx(tx, { id: customer.id, storeId: store.id, emailNormalized: email });
-    return customer;
-  });
 }
 
 const registerSchema = z.object({

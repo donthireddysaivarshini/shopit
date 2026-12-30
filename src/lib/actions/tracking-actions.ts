@@ -5,6 +5,7 @@ import { z } from "zod";
 import { logActivity } from "@/lib/audit";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
+import { GOOGLE_SIGNIN, isGoogleConfigured } from "@/lib/customers/google";
 import { FEED_PROVIDER, feedSettingsSchema, type FeedSettings } from "@/lib/feed/google";
 import { canAccessOrder } from "@/lib/order-access";
 import { getActionStore } from "@/lib/request-store";
@@ -75,6 +76,22 @@ export async function saveProductFeedAction(storeId: string, input: { isEnabled:
     await logActivity({ storeId, actorUserId: user.id, action: "PRODUCT_FEED_SAVED", entityType: "MerchantIntegration", metadata: { isEnabled: data.isEnabled } });
     revalidatePath(`/dashboard/stores/${storeId}/integrations`);
     return { error: null, success: "Saved." };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message };
+    throw err;
+  }
+}
+
+/** Whether shoppers may use "Continue with Google". Nothing to set up at Google for the merchant. */
+export async function saveGoogleSignInAction(storeId: string, isEnabled: boolean): Promise<TrackingState> {
+  try {
+    const { user } = await requireStorePermission(storeId, "INTEGRATIONS_WRITE");
+    if (isEnabled === true && !isGoogleConfigured()) return { error: "Google sign-in is not available on Shopit yet." };
+    const data = { category: "AUTH", isTestMode: false, isEnabled: isEnabled === true };
+    await prisma.merchantIntegration.upsert({ where: { storeId_provider: { storeId, provider: GOOGLE_SIGNIN } }, create: { storeId, provider: GOOGLE_SIGNIN, ...data }, update: data });
+    await logActivity({ storeId, actorUserId: user.id, action: "GOOGLE_SIGNIN_SAVED", entityType: "MerchantIntegration", metadata: { isEnabled: data.isEnabled } });
+    revalidatePath(`/dashboard/stores/${storeId}/integrations`);
+    return { error: null, success: data.isEnabled ? "Customers can now sign in with Google." : "Switched off. These customers can sign in with a code by email." };
   } catch (err) {
     if (err instanceof ForbiddenError) return { error: err.message };
     throw err;

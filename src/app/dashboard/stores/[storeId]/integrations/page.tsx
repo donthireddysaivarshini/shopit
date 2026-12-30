@@ -4,6 +4,8 @@ import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
 import { getWebhookOrigin } from "@/lib/request-origin";
 import { readPrivacySettings } from "@/lib/store-settings";
+import { GoogleSignInPanel } from "@/components/dashboard/google-signin-panel";
+import { GOOGLE_SIGNIN, isGoogleConfigured } from "@/lib/customers/google";
 import { FeedPanel } from "@/components/dashboard/feed-panel";
 import { FEED_PROVIDER, feedHealth, feedSettingsSchema } from "@/lib/feed/google";
 import { getCanonicalOrigin } from "@/lib/storefront-seo";
@@ -107,6 +109,7 @@ webhookUrl: row?.webhookToken ? `${webhookOrigin}/api/webhooks/payments/${d.prov
         storeId={storeId} canEdit={canEdit} askFirst={readPrivacySettings(ctx.store.settings).cookieConsent === "REQUIRED"}
         saved={Object.fromEntries(rows.filter((r) => r.category === "ANALYTICS").map((r) => [r.provider, { id: String((r.publicConfig as { id?: string } | null)?.id ?? ""), isEnabled: r.isEnabled }]))}
       />
+      <GoogleSignInPanel storeId={storeId} canEdit={canEdit} isAvailable={isGoogleConfigured()} isEnabled={byProvider.get(GOOGLE_SIGNIN)?.isEnabled ?? false} />
       <FeedPanel storeId={storeId} canEdit={canEdit} url={`${shopOrigin}/feeds/google.xml`} isEnabled={feed?.isEnabled ?? false} settings={feedSettings} health={health} />
     </div>
   );

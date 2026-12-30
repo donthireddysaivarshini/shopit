@@ -54,6 +54,11 @@ export function decideRoute(input: { host: string; pathname: string; signedIn: b
   // Order files exist on store hosts only.
   if (under(pathname, "/order") || under(pathname, "/api/orders")) return { kind: "not_found" };
 
+  // Shoppers coming from and going to Google; the only pages of the auth host.
+  if (under(pathname, "/google")) {
+    const open = host.kind === "auth" || isLocalHostname(host.hostname);
+    return open && (pathname === "/google/start" || pathname === "/google/callback") ? { kind: "next" } : { kind: "not_found" };
+  }
   if (host.kind === "auth" || host.kind === "api") return { kind: "not_found" };
 
   if (host.kind === "admin") {
