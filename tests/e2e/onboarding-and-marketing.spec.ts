@@ -99,7 +99,7 @@ test.describe("Phase 4 Marketing Site, Pricing, Legal Pages & Onboarding Wizard"
     await page.goto(`/dashboard/stores/${storeId}/settings`);
     await page.getByRole("button", { name: "Take the store offline" }).click({ timeout: 25_000 });
     await page.getByRole("button", { name: "Yes, take it offline" }).click();
-    await expect(page.getByRole("button", { name: /take/i })).toHaveCount(0, { timeout: 25_000 });
+    await expect(page.getByText("The store is not live.")).toBeVisible({ timeout: 25_000 });
     expect((await page.goto(storeUrl(subdomain)))?.status()).toBe(404);
   });
 });

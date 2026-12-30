@@ -42,10 +42,16 @@ export async function submitReviewAction(param: string, input: z.input<typeof re
   }
 }
 
-async function moderate(storeId: string, reviewId: string, action: string, change: Parameters<typeof prisma.review.updateMany>[0]["data"]): Promise<ReviewResult> {
+type Change = { action: string; data: Parameters<typeof prisma.review.updateMany>[0]["data"] };
+
+/** Asks for the permission before it looks at what was sent. */
+async function moderate(storeId: string, reviewId: string, read: () => Change | { error: string }): Promise<ReviewResult> {
   try {
     const { user } = await requireStorePermission(storeId, "CATALOG_WRITE");
-    const { count } = await prisma.review.updateMany({ where: { id: reviewId, storeId }, data: change });
+    const change = read();
+    if ("error" in change) return change;
+    const { action, data } = change;
+    const { count } = await prisma.review.updateMany({ where: { id: reviewId, storeId }, data });
     if (count === 0) return { error: "Review not found." };
     await logActivity({ storeId, actorUserId: user.id, action, entityType: "Review", entityId: reviewId });
     revalidatePath(`/dashboard/stores/${storeId}/reviews`);
@@ -58,19 +64,22 @@ async function moderate(storeId: string, reviewId: string, action: string, chang
 }
 
 export async function moderateReviewAction(storeId: string, reviewId: string, status: string): Promise<ReviewResult> {
-  const parsed = z.enum(["APPROVED", "REJECTED", "PENDING"]).safeParse(status);
-  if (!parsed.success) return { error: "Unknown state." };
-  return moderate(storeId, reviewId, `REVIEW_${parsed.data}`, { status: parsed.data, isApproved: parsed.data === "APPROVED", ...(parsed.data === "APPROVED" ? {} : { isFeatured: false }) });
+  return moderate(storeId, reviewId, () => {
+    const to = z.enum(["APPROVED", "REJECTED", "PENDING"]).safeParse(status).data;
+    return to ? { action: `REVIEW_${to}`, data: { status: to, isApproved: to === "APPROVED", ...(to === "APPROVED" ? {} : { isFeatured: false }) } } : { error: "Unknown state." };
+  });
 }
 
 export async function replyToReviewAction(storeId: string, reviewId: string, reply: string): Promise<ReviewResult> {
-  const parsed = z.string().trim().max(1000, "The answer can have at most 1000 letters.").safeParse(reply);
-  if (!parsed.success) return { error: parsed.error.issues[0].message };
-  return moderate(storeId, reviewId, "REVIEW_ANSWERED", { merchantReply: parsed.data || null, merchantRepliedAt: parsed.data ? new Date() : null });
+  return moderate(storeId, reviewId, () => {
+    const parsed = z.string().trim().max(1000, "The answer can have at most 1000 letters.").safeParse(reply);
+    if (!parsed.success) return { error: parsed.error.issues[0].message };
+    return { action: "REVIEW_ANSWERED", data: { merchantReply: parsed.data || null, merchantRepliedAt: parsed.data ? new Date() : null } };
+  });
 }
 
 export async function setReviewFeaturedAction(storeId: string, reviewId: string, isFeatured: boolean): Promise<ReviewResult> {
-  return moderate(storeId, reviewId, isFeatured === true ? "REVIEW_FEATURED" : "REVIEW_NOT_FEATURED", { isFeatured: isFeatured === true });
+  return moderate(storeId, reviewId, () => ({ action: isFeatured === true ? "REVIEW_FEATURED" : "REVIEW_NOT_FEATURED", data: { isFeatured: isFeatured === true } }));
 }
 
 /** For a photo that shows something it should not; the words of the buyer are never changed. */

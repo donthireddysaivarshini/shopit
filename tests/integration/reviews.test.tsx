@@ -147,8 +147,8 @@ describe("Reviews", () => {
 
     session.id = fx.storeB.ownerId;
     expect((await moderateReviewAction(fx.storeB.id, id, "APPROVED")).error).toBe("Review not found.");
-    for (const attempt of [moderateReviewAction(a, id, "APPROVED"), replyToReviewAction(a, id, "x"), updateReviewSettingsAction(a, { enabled: false, requireApproval: false, allowPhotos: false })]) {
-      expect(await attempt.then((r) => r.error, (e: Error) => e.message)).toBeTruthy();
+    for (const attempt of [() => moderateReviewAction(a, id, "APPROVED"), () => replyToReviewAction(a, id, "x"), () => updateReviewSettingsAction(a, { enabled: false, requireApproval: false, allowPhotos: false })]) {
+      expect(await attempt().then((r) => r.error, (e: Error) => e.message)).toBeTruthy();
     }
     expect(await of(item)).toMatchObject({ status: "PENDING", merchantReply: null });
   });
@@ -189,7 +189,11 @@ describe("Reviews", () => {
     await signIn(people.asha);
     expect(find(await page(slug, item), "ReviewForm")).toMatchObject({ orderItemId: item, name: "Asha R.", allowPhotos: true });
     await write(item);
+    // What the shopper reads right after sending.
     expect(find(await page(slug), "ReviewForm")).toBeNull();
+    expect(text(await page(slug))).toContain("once the store has approved it");
+    await prisma.review.update({ where: { orderItemId: item }, data: { status: "APPROVED" } });
+    expect(text(await page(slug))).toContain("now live");
     await signIn(people.ravi);
     expect(text(await page(slug))).toContain("Only customers who bought");
   });

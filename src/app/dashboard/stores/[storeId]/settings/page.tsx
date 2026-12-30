@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { taxChoiceValue } from "@/lib/gst/tax-rules";
 import { checkPagePermission } from "@/lib/dal";
 import { storefrontHostLabel } from "@/lib/storefront-url";
@@ -76,6 +77,7 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Opening</h2>
         <MaintenanceForm storeId={storeId} on={store.maintenanceMode} message={store.maintenanceMessage ?? ""} />
         {store.status === "ACTIVE" && hasStorePermission(role, "BILLING_MANAGE") && <div className="mt-6 border-t border-neutral-200 pt-6"><UnpublishButton storeId={storeId} /></div>}
+        {store.status === "DRAFT" && <p className="mt-6 border-t border-neutral-200 pt-6 text-sm">The store is not live. Shoppers cannot open it. <Link href={`/dashboard/stores/${storeId}/onboarding?step=8`} className="underline">Go live</Link></p>}
       </section>
 
       <section id="domains" className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">

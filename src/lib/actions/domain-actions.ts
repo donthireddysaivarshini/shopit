@@ -211,39 +211,3 @@ export async function removeDomainByIdAction(storeId: string, domainId: string):
 }
 
 /** Backward-compatible single-domain actions */
-export async function verifyDomainAction(storeId: string): Promise<void> {
-  const primary = await prisma.domain.findFirst({
-    where: { storeId, type: "CUSTOM" },
-    orderBy: { isPrimary: "desc" },
-  });
-  if (primary) {
-    await verifyDomainByIdAction(storeId, primary.id);
-  }
-}
-
-export async function removeCustomDomainAction(storeId: string): Promise<void> {
-  const primary = await prisma.domain.findFirst({
-    where: { storeId, type: "CUSTOM" },
-    orderBy: { isPrimary: "desc" },
-  });
-  if (primary) {
-    await removeDomainByIdAction(storeId, primary.id);
-    return;
-  }
-  const { user, store } = await requireStorePermission(storeId, "DOMAINS_WRITE");
-  await prisma.store.update({
-    where: { id: storeId },
-    data: { customDomain: null, domainStatus: "NONE", domainVerificationToken: null },
-  });
-  if (store.customDomain) {
-    await invalidateDomainCache(store.customDomain);
-  }
-  await logActivity({
-    storeId,
-    actorUserId: user.id,
-    action: "DOMAIN_REMOVED",
-    entityType: "Store",
-    entityId: storeId,
-  });
-  revalidatePath(`/dashboard/stores/${storeId}/settings`);
-}
