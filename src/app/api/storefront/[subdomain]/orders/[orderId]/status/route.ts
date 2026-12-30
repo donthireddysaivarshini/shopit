@@ -21,6 +21,7 @@ export async function GET(
       customerId: true,
       orderNumber: true,
       status: true,
+      paymentStatus: true,
       updatedAt: true,
       payments: {
         orderBy: { createdAt: "desc" },
@@ -38,7 +39,7 @@ export async function GET(
     id: order.id,
     orderNumber: order.orderNumber,
     status: order.status,
-    paymentStatus: order.payments[0]?.status ?? null,
+    paymentStatus: order.paymentStatus,
     provider: order.payments[0]?.provider ?? null,
     updatedAt: order.updatedAt.toISOString(),
   });

@@ -1,31 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
 
 const findManyMock = vi.hoisted(() => vi.fn(async () => [] as Array<Record<string, unknown>>));
-
-vi.mock("@/lib/db", () => ({
-  prisma: {
-    merchantIntegration: {
-      findMany: findManyMock,
-    },
-  },
-}));
+vi.mock("@/lib/db", () => ({ prisma: { merchantIntegration: { findMany: findManyMock } } }));
 
 import { getStoreCheckoutPaymentOptions } from "@/lib/payments/integrations";
 
-describe("Phase 0 Tasks 0.8 & 0.9: Checkout payment guards (B-03, B-04, B-05)", () => {
-  it("returns empty array when no payment integration is enabled (no PhonePe fallback)", async () => {
-    findManyMock.mockResolvedValueOnce([]);
-    const options = await getStoreCheckoutPaymentOptions("store_1", 100000);
-    expect(options).toEqual([]);
+describe("Ways to pay at the checkout (B-03, B-04, B-05, AC-PAY-08)", () => {
+  const options = async (rows: Array<Record<string, unknown>>) => {
+    findManyMock.mockResolvedValueOnce(rows);
+    return getStoreCheckoutPaymentOptions("store_1", 100000);
+  };
+
+  it("offers nothing when nothing is connected, and never asks for Cashfree", async () => {
+    expect(await options([])).toEqual([]);
+    expect(findManyMock).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ provider: { in: ["RAZORPAY", "PHONEPE", "COD", "MOCK"] } }) }));
   });
 
-  it("hides RAZORPAY and CASHFREE unless PHASE_9_PAYMENTS_ENABLED is true", async () => {
-    findManyMock.mockResolvedValueOnce([
-      { provider: "RAZORPAY", isEnabled: true, settings: {} },
-      { provider: "CASHFREE", isEnabled: true, settings: {} },
-      { provider: "COD", isEnabled: true, settings: { feeInPaise: 0 } },
+  it("hides a provider that refused the keys, says when it is test mode, and keeps cash last", async () => {
+    const found = await options([
+      { provider: "COD", settings: { feeInPaise: 4050 } }, { provider: "PHONEPE", isTestMode: false, lastTestStatus: "ERROR" }, { provider: "RAZORPAY", isTestMode: true, lastTestStatus: "OK" },
     ]);
-    const options = await getStoreCheckoutPaymentOptions("store_1", 100000);
-    expect(options.map((o) => o.provider)).toEqual(["COD"]);
+    expect(found.map((o) => o.provider)).toEqual(["RAZORPAY", "COD"]);
+    expect(found[0].description).toMatch(/Test mode/);
+    expect(found[1].description).toContain("₹40.50");
   });
 });

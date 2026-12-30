@@ -6,6 +6,8 @@ import { checkDiscountTx, recordDiscountUseTx } from "@/lib/discounts/redemption
 import { findOrCreateCustomerTx } from "@/lib/customers/identity";
 import { reserveOrDeductStockTx } from "@/lib/inventory";
 import { nextOrderNumberTx } from "@/lib/orders/numbers";
+import { refreshPaymentStatusTx } from "@/lib/orders/payment-status";
+import { newAttemptId } from "@/lib/payments/attempts";
 import { readCheckoutSettings } from "@/lib/store-settings";
 
 export type OrderAddress = {
@@ -28,7 +30,7 @@ export async function placeOrderTx(
     billingAddress: OrderAddress | null;
     paymentMethod: string;
     source: "STOREFRONT" | "MANUAL" | "WHATSAPP";
-    status: "PENDING_PAYMENT" | "PAID" | "CONFIRMED";
+    status: "PENDING_PAYMENT" | "CONFIRMED";
     paid: boolean;
     takeStockNow: boolean;
     idempotencyKey?: string;
@@ -37,7 +39,7 @@ export async function placeOrderTx(
     actorUserId?: string;
     message: string;
   }
-): Promise<{ id: string; orderNumber: string; customerId: string }> {
+): Promise<{ id: string; orderNumber: string; customerId: string; paymentId: string }> {
   const { store, bag, quote, buyer } = input;
   const storeId = store.id;
   const id = `ord_${randomBytes(10).toString("hex")}`;
@@ -68,11 +70,13 @@ export async function placeOrderTx(
         payments: {
           create: {
             storeId, purpose: "STOREFRONT_ORDER", provider: input.paymentMethod, status: input.paid ? "SUCCESS" : input.paymentMethod === "COD" || input.paymentMethod === "MANUAL" ? "PENDING" : "INITIATED",
-            amountInPaise: totals.totalInPaise, merchantTransactionId: `ord_${id}`, verifiedAt: input.paid ? new Date() : null,
+            amountInPaise: totals.totalInPaise, merchantTransactionId: newAttemptId(), verifiedAt: input.paid ? new Date() : null, capturedAt: input.paid ? new Date() : null,
           },
         },
       },
     });
   if (discount) await recordDiscountUseTx(tx, { storeId, discount, orderId: id, customerId: customer.id, email: buyer.email });
-  return { id, orderNumber, customerId: customer.id };
+  await refreshPaymentStatusTx(tx, id);
+  const { id: paymentId } = await tx.payment.findFirstOrThrow({ where: { orderId: id }, select: { id: true } });
+  return { id, orderNumber, customerId: customer.id, paymentId };
 }

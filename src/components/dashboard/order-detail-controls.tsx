@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addOrderNoteAction, updateOrderStatusV2Action } from "@/lib/actions/order-actions";
-import { processOrderRefundAction } from "@/lib/actions/integration-actions";
+import { markCodCollectedAction, processOrderRefundAction } from "@/lib/actions/integration-actions";
 import { createOrderShipmentAction } from "@/lib/actions/shipping-actions";
 import { ALLOWED_ORDER_TRANSITIONS, type OrderStatusKey } from "@/lib/orders";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,9 @@ export function OrderDetailControls({
   canFulfill,
   canCancelRefund,
   maxRefundablePaise,
+  refundByGateway,
+  codOpen,
+  waitsForPayment,
 }: {
   storeId: string;
   orderId: string;
@@ -27,6 +30,9 @@ export function OrderDetailControls({
   canFulfill: boolean;
   canCancelRefund: boolean;
   maxRefundablePaise: number;
+  refundByGateway: boolean;
+  codOpen: boolean;
+  waitsForPayment: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -38,8 +44,13 @@ export function OrderDetailControls({
     maxRefundablePaise > 0 ? (maxRefundablePaise / 100).toFixed(2) : ""
   );
   const [refundReason, setRefundReason] = useState("Customer request");
+  const [manual, setManual] = useState(!refundByGateway);
+  const [reference, setReference] = useState("");
+  // One key per refund: two clicks, or a lost answer, never send the money twice.
+  const [refundKey, setRefundKey] = useState(() => crypto.randomUUID());
 
   const allowedTransitions = (ALLOWED_ORDER_TRANSITIONS[currentStatus as OrderStatusKey] ?? []).filter((s) => {
+    if (waitsForPayment && s === "CONFIRMED") return false;
     if (s === "CANCELLED" || s === "REFUNDED" || s === "RETURNED") return canCancelRefund;
     return canFulfill;
   });
@@ -134,7 +145,7 @@ export function OrderDetailControls({
               <Button
                 key={next}
                 type="button"
-                variant={next === "CANCELLED" || next === "REFUNDED" ? "secondary" : "primary"}
+                variant={next === "CANCELLED" ? "secondary" : "primary"}
                 disabled={pending}
                 onClick={() => runTransition(next)}
               >
@@ -142,6 +153,17 @@ export function OrderDetailControls({
               </Button>
             ))}
           </div>
+        </section>
+      )}
+
+      {canFulfill && codOpen && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200 bg-white p-5">
+          <p className="text-sm">Cash on delivery: not collected yet.</p>
+          <Button type="button" variant="secondary" disabled={pending} onClick={() => startTransition(async () => {
+            const res = await markCodCollectedAction(storeId, orderId);
+            setFeedback(res.ok ? { ok: res.message } : { error: res.message });
+            router.refresh();
+          })}>Mark cash collected</Button>
         </section>
       )}
 
@@ -166,25 +188,33 @@ export function OrderDetailControls({
               <Input id="refund-reason" value={refundReason} onChange={(e) => setRefundReason(e.target.value)} />
             </div>
           </div>
+          <div className="mt-3 space-y-3 text-sm">
+            {refundByGateway && <label className="flex items-center gap-2"><input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} /> I sent the money back myself, outside the payment provider</label>}
+            {manual && (
+              <div>
+                <Label htmlFor="refund-reference">Bank or UPI reference</Label>
+                <Input id="refund-reference" value={reference} maxLength={100} onChange={(e) => setReference(e.target.value)} />
+              </div>
+            )}
+          </div>
           <Button
             type="button"
             variant="secondary"
             className="mt-3"
             disabled={pending}
             onClick={() => {
-              const paise = Math.round(Number(refundRupees) * 100);
               setFeedback(null);
               startTransition(async () => {
-                const res = await processOrderRefundAction(storeId, orderId, paise, refundReason);
-                if (!res.ok) setFeedback({ error: res.error });
-                else {
-                  setFeedback({ ok: "Refund processed successfully." });
-                  router.refresh();
-                }
+                const res = await processOrderRefundAction(storeId, orderId, {
+                  amountInPaise: Math.round(Number(refundRupees) * 100), reason: refundReason, method: manual ? "MANUAL" : "GATEWAY", ...(manual ? { manualReference: reference } : {}), key: refundKey,
+                });
+                setFeedback(res.ok ? { ok: res.message } : { error: res.message });
+                if (res.status) setRefundKey(crypto.randomUUID()); // answered: the next click is a new refund
+                router.refresh();
               });
             }}
           >
-            Process refund
+            {manual ? "Record refund" : "Refund"}
           </Button>
         </section>
       )}

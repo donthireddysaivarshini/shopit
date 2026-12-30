@@ -13,6 +13,9 @@ describe("Phase 12 Orders v2 State Machine & Formula-Safe CSV (Unit)", () => {
     expect(canTransitionOrderStatus("SHIPPED", "DELIVERED")).toBe(true);
     expect(canTransitionOrderStatus("FAILED", "DELIVERED")).toBe(false);
     expect(canTransitionOrderStatus("REFUNDED", "PAID")).toBe(false);
+    // Money is never a button (PO-STAT-03).
+    expect(canTransitionOrderStatus("PENDING_PAYMENT", "PAID")).toBe(false);
+    expect(canTransitionOrderStatus("DELIVERED", "REFUNDED")).toBe(false);
 
     expect(requiredPermissionForOrderTransition("SHIPPED")).toBe("ORDERS_FULFILL");
     expect(requiredPermissionForOrderTransition("CANCELLED")).toBe("ORDERS_CANCEL_REFUND");

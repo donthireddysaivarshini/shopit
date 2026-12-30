@@ -9,6 +9,8 @@ import { quoteBag } from "@/lib/checkout/quote";
 import { prisma } from "@/lib/db";
 import { releaseDiscountTx } from "@/lib/discounts/redemptions";
 import { rupeesToPaise } from "@/lib/money";
+import { refreshPaymentStatusTx } from "@/lib/orders/payment-status";
+import { isOnline } from "@/lib/payments/attempts";
 import { placeOrderTx } from "@/lib/orders/place-order";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
@@ -75,6 +77,7 @@ export async function updateOrderStatusAction(
       },
     });
 
+    await refreshPaymentStatusTx(tx, orderId);
     return { orderNumber: current.orderNumber, didRestock };
   }, { maxWait: 15_000, timeout: 30_000 });
 
@@ -130,12 +133,15 @@ export async function updateOrderStatusV2Action(
         };
       }
 
+      // Money is never confirmed by hand for an online order (PO-REC-02).
+      if (current.status === "PENDING_PAYMENT" && nextStatus === "CONFIRMED" && isOnline(current.paymentMethod)) {
+        return { ok: false as const, error: "This order is waiting for its online payment. It is confirmed by itself when the payment arrives." };
+      }
+
       const claimed = await tx.order.updateMany({
         where: { id: orderId, storeId, status: current.status },
         data: {
           status: nextStatus as OrderStatus,
-          ...(nextStatus === "REFUNDED" ? { paymentStatus: "REFUNDED" } : {}),
-          ...(nextStatus === "PAID" || nextStatus === "CONFIRMED" ? { paymentStatus: "PAID" } : {}),
           ...(courierName !== undefined ? { courierName } : {}),
           ...(trackingNumber !== undefined ? { trackingNumber } : {}),
         },
@@ -145,7 +151,7 @@ export async function updateOrderStatusV2Action(
       }
 
       // Confirming an order by hand takes the stock it was holding.
-      if (nextStatus === "PAID" || nextStatus === "CONFIRMED") {
+      if (nextStatus === "CONFIRMED") {
         await convertReservationsAndDeductStockTx(tx, orderId);
       }
 
@@ -177,7 +183,7 @@ export async function updateOrderStatusV2Action(
         data: {
           orderId,
           storeId,
-          type: nextStatus === "CANCELLED" ? "CANCELLED" : nextStatus === "REFUNDED" ? "REFUNDED" : "STATUS_CHANGED",
+          type: nextStatus === "CANCELLED" ? "CANCELLED" : "STATUS_CHANGED",
           fromStatus: current.status,
           toStatus: nextStatus,
           message: messageParts.join(" "),
@@ -186,6 +192,9 @@ export async function updateOrderStatusV2Action(
         },
       });
 
+      // Delivered by the store itself: the cash was taken at the door (§3.1).
+      if (nextStatus === "DELIVERED") await tx.payment.updateMany({ where: { orderId, storeId, provider: "COD", status: { not: "SUCCESS" } }, data: { status: "SUCCESS", capturedAt: new Date(), verifiedAt: new Date() } });
+      await refreshPaymentStatusTx(tx, orderId);
       return { ok: true as const, orderNumber: current.orderNumber };
     }, { maxWait: 15_000, timeout: 30_000 });
   } catch (err) {
@@ -291,7 +300,7 @@ export async function createManualOrderAction(storeId: string, _prev: OrderFormS
     placed = await prisma.$transaction(
       (tx) =>
         placeOrderTx(tx, {
-          store, bag, quote, buyer, customer: null, billingAddress: null, paymentMethod: data.paymentMethod, source: data.source, status: isPaid ? "CONFIRMED" : "PENDING_PAYMENT", paid: isPaid, takeStockNow: true,
+          store, bag, quote, buyer, customer: null, billingAddress: null, paymentMethod: data.paymentMethod, source: data.source, status: "CONFIRMED", paid: isPaid, takeStockNow: true,
           shippingAddress: { recipientName: data.customerName, phone: data.customerPhone, addressLine: data.addressLine, addressLine2: data.addressLine2, landmark: data.landmark, city: data.city, state: data.state, stateCode, pincode: data.pincode },
           notes: data.notes || null, actorUserId: ctx.user.id, message: `Manual ${data.source.toLowerCase()} order created (${data.paymentMethod})`,
         }),

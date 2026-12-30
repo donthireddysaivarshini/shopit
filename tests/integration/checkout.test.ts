@@ -271,7 +271,7 @@ describe("Bag, checkout and totals", () => {
     await prisma.store.update({ where: { id: storeId }, data: { flatShippingInPaise: 0 } });
     await add(p.id);
     await applyCouponAction("x", d.code);
-    expect(await order(await place({ paymentMethod: "" }))).toMatchObject({ totalInPaise: 0, status: "PAID", paymentStatus: "PAID" });
+    expect(await order(await place({ paymentMethod: "" }))).toMatchObject({ totalInPaise: 0, status: "CONFIRMED", paymentStatus: "PAID" });
     await prisma.taxSettings.update({ where: { storeId }, data: { pricesIncludeTax: false } });
     await add(p.id);
     expect(await place()).toMatch(/can't take orders yet/);

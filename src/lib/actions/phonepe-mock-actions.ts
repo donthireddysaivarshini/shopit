@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { buildMockWebhookCall } from "@/lib/phonepe/client";
+import { signMockPaymentWebhook } from "@/lib/payments/mock";
 import { getPhonePeConfig } from "@/lib/phonepe/config";
 import { getOrigin, getWebhookOrigin } from "@/lib/request-origin";
 
@@ -36,35 +37,21 @@ export async function simulatePhonePeAction(formData: FormData): Promise<void> {
   const webhookOrigin = getWebhookOrigin();
   const allowedOrigins = [requestOrigin, webhookOrigin];
 
-  const callbackUrl = assertAllowedLocalUrl(rawCallbackUrl, allowedOrigins, ["/api/webhooks/phonepe/"]);
+  const callbackUrl = assertAllowedLocalUrl(rawCallbackUrl, allowedOrigins, ["/api/webhooks/phonepe/", "/api/webhooks/payments/mock/"]);
   const redirectUrl = assertAllowedLocalUrl(rawRedirectUrl, allowedOrigins, ["/dashboard/", "/order/"]);
 
   const state = outcome === "success" ? "COMPLETED" : "FAILED";
   const transactionId = `MOCKTXN_${Date.now()}`;
+  const send = (body: string, headers: Record<string, string>) => fetch(callbackUrl.toString(), { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body });
 
-  const data =
-    purpose === "subscription-mandate"
-      ? {
-          merchantSubscriptionId: String(formData.get("merchantSubscriptionId")),
-          merchantTransactionId: `${String(formData.get("merchantSubscriptionId"))}_mandate`,
-          transactionId,
-          amount,
-          state,
-        }
-      : {
-          merchantTransactionId: String(formData.get("merchantTransactionId")),
-          transactionId,
-          amount,
-          state,
-        };
-
-  const { body, headers } = buildMockWebhookCall(data);
-
-  await fetch(callbackUrl.toString(), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify(body),
-  });
+  if (purpose === "subscription-mandate") {
+    const id = String(formData.get("merchantSubscriptionId"));
+    const { body, headers } = buildMockWebhookCall({ merchantSubscriptionId: id, merchantTransactionId: `${id}_mandate`, transactionId, amount, state });
+    await send(JSON.stringify(body), headers);
+  } else {
+    const body = JSON.stringify({ eventId: transactionId, merchantTransactionId: String(formData.get("merchantTransactionId")), providerPaymentId: transactionId, amountInPaise: amount, status: state });
+    await send(body, { "x-mock-signature": signMockPaymentWebhook(body) });
+  }
 
   redirect(redirectUrl.toString());
 }

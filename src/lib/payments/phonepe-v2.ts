@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { gatewayFetch } from "@/lib/payments/http";
+import { GatewayAuthError, GatewayRejectedError, gatewayFetch } from "@/lib/payments/http";
 import type {
   CreateGatewayOrderInput,
   CreateGatewayOrderResult,
@@ -138,15 +138,13 @@ export class PhonePeV2PaymentProvider implements PaymentProvider {
     };
   }
 
-  async testConnection(): Promise<{ ok: boolean; message: string }> {
-    if (!this.creds.clientId || !this.creds.clientSecret || !this.creds.clientVersion) {
-      return { ok: false, message: "Client ID, Client Secret, and Client Version are required." };
-    }
+  async testConnection(): Promise<{ ok: boolean; message: string; unreachable?: boolean }> {
     try {
       await this.fetchAccessToken();
-      return { ok: true, message: "PhonePe v2 OAuth token acquired successfully." };
-    } catch {
-      return { ok: false, message: "Failed to authenticate with PhonePe v2 OAuth endpoint." };
+      return { ok: true, message: "PhonePe accepted your keys." };
+    } catch (err) {
+      if (err instanceof GatewayAuthError || err instanceof GatewayRejectedError) return { ok: false, message: "PhonePe refused these keys. Copy the Client ID, Client Secret and Client Version again." };
+      return { ok: false, unreachable: true, message: "PhonePe did not answer. Please try again in a few minutes." };
     }
   }
 }

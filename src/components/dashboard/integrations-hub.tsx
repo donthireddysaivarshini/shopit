@@ -1,8 +1,11 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
+  disconnectIntegrationAction,
   savePaymentIntegrationAction,
+  setDefaultIntegrationAction,
   testPaymentIntegrationAction,
   type IntegrationFormState,
 } from "@/lib/actions/integration-actions";
@@ -10,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
 export type IntegrationCardData = {
-  provider: "RAZORPAY" | "PHONEPE" | "CASHFREE" | "COD" | "MOCK";
+  provider: "RAZORPAY" | "PHONEPE" | "COD" | "MOCK";
   title: string;
   description: string;
   isEnabled: boolean;
@@ -24,7 +27,11 @@ export type IntegrationCardData = {
     maxOrderInPaise?: number;
     requireOtp?: boolean;
   };
-  webhookUrl: string;
+  webhookUrl: string | null;
+  lastWebhookAt: string | null;
+  isConnected: boolean;
+  isDefault: boolean;
+  hasError: boolean;
 };
 
 const initialState: IntegrationFormState = { error: null, success: null };
@@ -44,7 +51,8 @@ function IntegrationCard({
   );
   const [testing, startTesting] = useTransition();
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const router = useRouter();
+  const [note, setNote] = useState<string | null>(null);
 
   return (
     <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
@@ -69,22 +77,47 @@ function IntegrationCard({
         )}
       </div>
 
-      {item.provider !== "COD" && (
-        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs">
-          <span className="font-semibold text-neutral-500">Webhook URL:</span>
-          <code className="flex-1 truncate font-mono text-neutral-800">{item.webhookUrl}</code>
-          <button
-            type="button"
-            onClick={() => {
-              navigator.clipboard?.writeText(item.webhookUrl);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            }}
-            className="font-semibold text-brand-700 hover:underline"
-          >
-            {copied ? "Copied" : "Copy"}
-          </button>
+      {item.hasError && (
+        <p role="alert" className="mt-4 rounded-lg border-2 border-neutral-900 p-3 text-sm">
+          <strong>Shoppers cannot use {item.title} now.</strong> {item.lastTestError} Enter working keys and save.
+        </p>
+      )}
+      {(item.provider === "RAZORPAY" || item.provider === "PHONEPE") && (
+        <details className="mt-4 rounded-lg border border-neutral-200 p-3 text-sm" open={!item.isConnected}>
+          <summary className="cursor-pointer font-semibold">How to connect {item.title}</summary>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-neutral-700">
+            {item.provider === "RAZORPAY" ? (
+              <>
+                <li>In your Razorpay dashboard open Account &amp; Settings, API Keys, and make a key. Start in test mode.</li>
+                <li>Paste both values below and save. We check them at once.</li>
+                <li>We then show a webhook address and a secret. In Razorpay open Webhooks, add them and choose the events payment.captured, payment.failed, order.paid, refund.processed and refund.failed.</li>
+                <li>Under Payment Capture choose automatic capture. Otherwise payments wait and orders are not confirmed.</li>
+              </>
+            ) : (
+              <>
+                <li>In PhonePe Business open Developer Settings and copy the Client ID, Client Secret and Client Version.</li>
+                <li>Paste them below and save. We check them at once.</li>
+                <li>We then show a webhook address, a user name and a password. Add them in PhonePe and choose the order and refund events.</li>
+              </>
+            )}
+            <li>Make one test order. Then switch to live mode with your live keys.</li>
+          </ol>
+        </details>
+      )}
+      {state.webhook && (
+        <div role="status" className="mt-4 space-y-2 rounded-lg border-2 border-neutral-900 p-3 text-sm">
+          <p className="font-semibold">Copy this now. We show the secret only once.</p>
+          <dl className="space-y-1">
+            {[{ label: "Webhook address", value: state.webhook.url }, ...state.webhook.fields].map((f) => (
+              <div key={f.label}><dt className="text-xs text-neutral-600">{f.label}</dt><dd className="font-mono text-xs break-all">{f.value}</dd></div>
+            ))}
+          </dl>
         </div>
+      )}
+      {item.webhookUrl && !state.webhook && (
+        <p className="mt-4 text-xs break-all text-neutral-600">
+          Webhook address: <code>{item.webhookUrl}</code>. {item.lastWebhookAt ? `Last message: ${item.lastWebhookAt}.` : "No message has arrived yet."}
+        </p>
       )}
 
       <form action={formAction} className="mt-4 space-y-3">
@@ -124,10 +157,6 @@ function IntegrationCard({
               <Label htmlFor={`rzp-sec-${storeId}`}>Key Secret</Label>
               <Input id={`rzp-sec-${storeId}`} name="keySecret" type="password" placeholder="Leave blank to keep" disabled={!canEdit} />
             </div>
-            <div>
-              <Label htmlFor={`rzp-wh-${storeId}`}>Webhook Secret</Label>
-              <Input id={`rzp-wh-${storeId}`} name="webhookSecret" type="password" placeholder="Optional" disabled={!canEdit} />
-            </div>
           </div>
         )}
 
@@ -144,31 +173,6 @@ function IntegrationCard({
             <div>
               <Label htmlFor={`pp-cver-${storeId}`}>Client Version</Label>
               <Input id={`pp-cver-${storeId}`} name="clientVersion" defaultValue="1" disabled={!canEdit} />
-            </div>
-            <div>
-              <Label htmlFor={`pp-whu-${storeId}`}>Webhook Username</Label>
-              <Input id={`pp-whu-${storeId}`} name="webhookUsername" placeholder="Optional" disabled={!canEdit} />
-            </div>
-            <div className="sm:col-span-2">
-              <Label htmlFor={`pp-whp-${storeId}`}>Webhook Password</Label>
-              <Input id={`pp-whp-${storeId}`} name="webhookPassword" type="password" placeholder="Optional" disabled={!canEdit} />
-            </div>
-          </div>
-        )}
-
-        {item.provider === "CASHFREE" && (
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <Label htmlFor={`cf-app-${storeId}`}>App ID</Label>
-              <Input id={`cf-app-${storeId}`} name="appId" placeholder="TEST..." disabled={!canEdit} />
-            </div>
-            <div>
-              <Label htmlFor={`cf-sec-${storeId}`}>Secret Key</Label>
-              <Input id={`cf-sec-${storeId}`} name="secretKey" type="password" placeholder="Leave blank to keep" disabled={!canEdit} />
-            </div>
-            <div>
-              <Label htmlFor={`cf-wh-${storeId}`}>Webhook Secret</Label>
-              <Input id={`cf-wh-${storeId}`} name="webhookSecret" type="password" placeholder="Optional" disabled={!canEdit} />
             </div>
           </div>
         )}
@@ -232,9 +236,28 @@ function IntegrationCard({
               {testing ? "Testing..." : "Test connection"}
             </Button>
           )}
+          {canEdit && item.isConnected && (item.provider === "RAZORPAY" || item.provider === "PHONEPE") && (
+            <>
+              {!item.isDefault && <button type="button" disabled={testing} className="text-xs underline" onClick={() => startTesting(async () => {
+                setNote((await setDefaultIntegrationAction(storeId, item.provider)).error);
+                router.refresh();
+              })}>Offer this one first</button>}
+              <button type="button" disabled={testing} className="text-xs underline" onClick={() => {
+                if (!confirm(`Remove the keys of ${item.title}?`)) return;
+                startTesting(async () => {
+                  setNote((await disconnectIntegrationAction(storeId, item.provider)).error);
+                  router.refresh();
+                });
+              }}>Disconnect</button>
+            </>
+          )}
         </div>
 
-        {state.error && <p className="text-xs font-medium text-neutral-900">{state.error}</p>}
+        {canEdit && item.isConnected && item.webhookUrl && item.provider !== "MOCK" && (
+          <label className="flex items-center gap-2 text-xs"><input type="checkbox" name="renewWebhook" /> Make a new webhook secret when saving. The old one stops working at once.</label>
+        )}
+        {note && <p role="alert" className="text-xs">{note}</p>}
+        {state.error && <p role="alert" className="text-xs font-medium text-neutral-900">{state.error}</p>}
         {state.success && <p className="text-xs font-medium text-neutral-900">{state.success}</p>}
         {testResult && (
           <p className={`text-xs font-medium ${testResult.ok ? "text-neutral-900" : "text-neutral-900"}`}>

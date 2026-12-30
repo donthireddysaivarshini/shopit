@@ -8,6 +8,8 @@ import { formatPaise } from "@/lib/money";
 import { createOrderAccessToken } from "@/lib/order-access";
 import { getStorefrontUrl } from "@/lib/storefront-url";
 import { StatusBadge } from "@/components/dashboard/status-badge";
+import { isOnline } from "@/lib/payments/attempts";
+import { refundablePayments } from "@/lib/payments/refunds";
 import { OrderDetailControls } from "@/components/dashboard/order-detail-controls";
 
 export default async function OrderDetailPage({
@@ -35,11 +37,9 @@ export default async function OrderDetailPage({
   const canFulfill = hasStorePermission(ctx.role, "ORDERS_FULFILL");
   const canCancelRefund = hasStorePermission(ctx.role, "ORDERS_CANCEL_REFUND");
 
-  const capturedPayment = order.payments.find((p) => p.status === "SUCCESS");
-  const refundedSoFar = order.refunds
-    .filter((r) => r.status === "PENDING" || r.status === "PROCESSED")
-    .reduce((sum, r) => sum + r.amountInPaise, 0);
-  const maxRefundablePaise = capturedPayment ? Math.max(0, capturedPayment.amountInPaise - refundedSoFar) : 0;
+  const refundable = await refundablePayments(prisma, storeId, orderId);
+  const largest = refundable.reduce((max, p) => Math.max(max, p.leftInPaise), 0);
+  const needsRefund = refundable.some((p) => p.isSurplus) || (["CANCELLED", "FAILED"].includes(order.status) && refundable.length > 0);
 
   const customerOrderUrl = `${getStorefrontUrl(ctx.store.subdomain)}/order/${order.id}/access?t=${createOrderAccessToken(order)}`;
 
@@ -149,6 +149,12 @@ export default async function OrderDetailPage({
         </section>
       </div>
 
+      {needsRefund && (
+        <p role="status" className="rounded-2xl border-2 border-neutral-900 bg-white p-4 text-sm">
+          <strong>Money has to go back.</strong> The customer paid, but this order is closed or was paid already. Use Refund below.
+        </p>
+      )}
+
       <OrderDetailControls
         storeId={storeId}
         orderId={order.id}
@@ -157,8 +163,29 @@ export default async function OrderDetailPage({
         trackingNumber={order.trackingNumber ?? ""}
         canFulfill={canFulfill}
         canCancelRefund={canCancelRefund}
-        maxRefundablePaise={maxRefundablePaise}
+        maxRefundablePaise={largest}
+        refundByGateway={refundable.some((p) => p.provider && isOnline(p.provider))}
+        codOpen={order.paymentStatus === "COD_PENDING" && order.status !== "PENDING_PAYMENT"}
+        waitsForPayment={order.status === "PENDING_PAYMENT" && isOnline(order.paymentMethod)}
       />
+
+      {order.payments.length > 0 && (
+        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <h2 className="mb-3 text-sm font-bold text-neutral-900">Payments</h2>
+          <ul className="space-y-2 text-xs">
+            {order.payments.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-4 rounded-lg bg-neutral-50 px-3 py-2">
+                <span>
+                  <span className="font-semibold">{formatPaise(p.amountInPaise)}</span> {p.provider}{p.method && `, ${p.method}`}, {p.createdAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}
+                  {p.isSurplus && <strong className="block">Arrived too late or twice: send it back</strong>}
+                  {(p.providerPaymentId || p.failureMessage) && <span className="block text-neutral-600">{p.failureMessage ?? `Payment id ${p.providerPaymentId}`}</span>}
+                </span>
+                <StatusBadge status={p.status} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {order.refunds.length > 0 && (
         <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-lift">
@@ -167,7 +194,8 @@ export default async function OrderDetailPage({
             {order.refunds.map((r) => (
               <div key={r.id} className="flex items-center justify-between rounded-lg bg-neutral-50 px-3 py-2">
                 <span>
-                  <span className="font-semibold">{formatPaise(r.amountInPaise)}</span> — {r.reason || "Refund"} ({r.provider})
+                  <span className="font-semibold">{formatPaise(r.amountInPaise)}</span> — {r.reason || "Refund"} ({r.method === "MANUAL" ? `sent by you, reference ${r.manualReference}` : r.provider})
+                  {r.failureMessage && <span className="block text-neutral-600">{r.failureMessage}</span>}
                 </span>
                 <StatusBadge status={r.status} />
               </div>

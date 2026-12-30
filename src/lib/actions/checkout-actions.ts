@@ -5,7 +5,7 @@ import { z } from "zod";
 import { clearCart, getCart, getCoupon, saveCoupon } from "@/lib/cart";
 import { addressFields, mobileField, stateCodeOf } from "@/lib/checkout/address";
 import { checkItems } from "@/lib/checkout/bag";
-import { quoteBag, toCheckoutQuote, type CheckoutQuote, type Quote } from "@/lib/checkout/quote";
+import { quoteBag, toCheckoutQuote, type CheckoutQuote } from "@/lib/checkout/quote";
 import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
 import { normalizeCustomerEmail } from "@/lib/customers/identity";
 import { prisma } from "@/lib/db";
@@ -14,10 +14,8 @@ import { OutOfStockError } from "@/lib/inventory";
 import { formatPaise } from "@/lib/money";
 import { grantOrderAccess } from "@/lib/order-access";
 import { placeOrderTx, type OrderAddress } from "@/lib/orders/place-order";
-import { buildPaymentAdapter, getDecryptedPaymentIntegration } from "@/lib/payments/integrations";
-import type { PaymentProviderKey } from "@/lib/payments/types";
-import { createOneTimePayment } from "@/lib/phonepe/client";
-import { getOrigin, getWebhookOrigin } from "@/lib/request-origin";
+import { startPaymentAttempt } from "@/lib/payments/attempts";
+import { getOrigin } from "@/lib/request-origin";
 import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { readCheckoutSettings } from "@/lib/store-settings";
@@ -107,7 +105,7 @@ export async function checkoutAction(subdomainParam: string, _prev: CheckoutStat
 
   const paymentMethod = isFree ? data.paymentMethod || "MANUAL" : data.paymentMethod;
   const isCod = !isFree && paymentMethod === "COD";
-  let placed: { id: string; repeated: boolean };
+  let placed: { id: string; repeated: boolean; paymentId?: string };
   try {
     placed = await prisma.$transaction(async (tx) => {
       // The second of two clicks waits here and then finds the order of the first (AC-CHK-02).
@@ -116,7 +114,7 @@ export async function checkoutAction(subdomainParam: string, _prev: CheckoutStat
       if (again) return { id: again.id, repeated: true };
       const order = await placeOrderTx(tx, {
         store, bag, quote, buyer, customer: shopper, shippingAddress, billingAddress, paymentMethod, source: "STOREFRONT",
-        status: isFree ? "PAID" : "PENDING_PAYMENT", paid: isFree, takeStockNow: isFree || isCod, idempotencyKey: data.idempotencyKey,
+        status: isFree || isCod ? "CONFIRMED" : "PENDING_PAYMENT", paid: isFree, takeStockNow: isFree || isCod, idempotencyKey: data.idempotencyKey,
         customerNote: readCheckoutSettings(store.settings).orderNotes ? data.customerNote || null : null,
         message: isCod ? "Order placed via Cash on Delivery." : isFree ? "Zero-total order confirmed." : `Order initiated via ${paymentMethod}.`,
       });
@@ -128,7 +126,7 @@ export async function checkoutAction(subdomainParam: string, _prev: CheckoutStat
           await tx.customerAddress.create({ data: { ...shippingAddress, storeId, customerId: shopper.id, isDefault: own.length === 0 } });
         }
       }
-      return { id: order.id, repeated: false };
+      return { id: order.id, repeated: false, paymentId: order.paymentId };
     }, { maxWait: 15_000, timeout: 30_000 });
   } catch (err) {
     if (err instanceof OutOfStockError) return { error: "Some items in your bag are out of stock or held by another shopper.", refresh: true };
@@ -142,31 +140,12 @@ export async function checkoutAction(subdomainParam: string, _prev: CheckoutStat
   }
 
   // The order exists; a provider that does not answer must not lose it (B-13).
-  const paymentUrl = await startPayment({ storeId, orderId: placed.id, provider: paymentMethod as PaymentProviderKey, param: subdomainParam, quote, buyer }).catch((err: unknown) => {
-    console.error(`[checkout] payment start failed for order ${placed.id}:`, err instanceof Error ? err.message : "unknown error");
-    return null;
-  });
-  if (!paymentUrl) return open(placed.id, "?payment=not-started") as never;
+  const origin = await getOrigin();
+  const page = (path: string) => `${origin}${storefrontPath(subdomainParam, `/order/${placed.id}/${path}`)}`;
+  const started = await startPaymentAttempt({ storeId, orderId: placed.id, paymentId: placed.paymentId!, orderPageUrl: page("confirmation"), returnUrl: page("payment-return") });
+  if (started.kind !== "REDIRECT") return open(placed.id, started.kind === "WINDOW" ? "?payment=open" : "?payment=not-started") as never;
   await grantOrderAccess(storeId, placed.id);
-  redirect(paymentUrl);
-}
-
-async function startPayment(input: { storeId: string; orderId: string; provider: PaymentProviderKey; param: string; quote: Quote; buyer: { name: string; email: string; phone: string } }): Promise<string> {
-  const { storeId, orderId, provider, buyer } = input;
-  const amountInPaise = input.quote.totals.totalInPaise;
-  const merchantTransactionId = `ord_${orderId}`;
-  const redirectUrl = `${await getOrigin()}${storefrontPath(input.param, `/order/${orderId}/confirmation`)}`;
-  const own = await getDecryptedPaymentIntegration(storeId, provider);
-  if (own?.row.isEnabled && provider !== "MOCK") {
-    const created = await buildPaymentAdapter(provider, own.credentials, own.row.isTestMode).createOrder({
-      storeId, orderId, merchantTransactionId, amountInPaise, customerName: buyer.name, customerEmail: buyer.email, customerPhone: buyer.phone, redirectUrl,
-      callbackUrl: `${getWebhookOrigin()}/api/webhooks/payments/${provider.toLowerCase()}/${storeId}`,
-    });
-    await prisma.payment.update({ where: { merchantTransactionId }, data: { providerOrderId: created.providerOrderId } });
-    return created.redirectUrl;
-  }
-  const result = await createOneTimePayment({ merchantTransactionId, amountInPaise, redirectUrl, callbackUrl: `${getWebhookOrigin()}/api/webhooks/phonepe/order`, mobileNumber: buyer.phone });
-  return result.redirectUrl;
+  redirect(started.url);
 }
 
 /** The totals for what the shopper has chosen so far. The page never adds up anything itself. */

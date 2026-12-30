@@ -9,7 +9,7 @@ export const ORDER_WORDS: Record<string, string> = {
   PENDING_PAYMENT: "Waiting for payment", PAID: "Paid", CONFIRMED: "Confirmed", READY_TO_SHIP: "Packed", SHIPPED: "On its way", FULFILLED: "On its way", DELIVERED: "Delivered",
   RETURN_REQUESTED: "Return requested", RETURNED: "Returned", REFUNDED: "Refunded", CANCELLED: "Cancelled", FAILED: "Payment failed",
 };
-export const orderWords = (order: { status: string; paymentMethod: string }) => (order.status === "PENDING_PAYMENT" && order.paymentMethod === "COD" ? "Placed, pay on delivery" : (ORDER_WORDS[order.status] ?? order.status));
+export const orderWords = (order: { status: string; paymentMethod: string }) => (order.status === "CONFIRMED" && order.paymentMethod === "COD" ? "Placed, pay on delivery" : (ORDER_WORDS[order.status] ?? order.status));
 
 const PER_PAGE = 10;
 

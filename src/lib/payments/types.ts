@@ -108,5 +108,6 @@ export interface PaymentProvider {
     providerOrderId?: string | null;
   }): Promise<GatewayStatusResult>;
   fetchRefund(input: { providerRefundId: string | null; idempotencyKey: string }): Promise<GatewayRefundResult>;
-  testConnection(): Promise<{ ok: boolean; message: string }>;
+  /** `unreachable`: no answer, which says nothing about the keys. */
+  testConnection(): Promise<{ ok: boolean; message: string; unreachable?: boolean }>;
 }

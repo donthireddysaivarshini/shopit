@@ -2,375 +2,213 @@
 
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/db";
-import { ForbiddenError, requireStorePermission } from "@/lib/dal";
+import { z } from "zod";
 import { logActivity } from "@/lib/audit";
-import {
-  buildPaymentAdapter,
-  computeCredentialMask,
-  encryptIntegrationCredentials,
-  encryptWebhookSecret,
-  getDecryptedPaymentIntegration,
-  SUPPORTED_PAYMENT_PROVIDERS,
-} from "@/lib/payments/integrations";
+import { ForbiddenError, requireStorePermission } from "@/lib/dal";
+import { prisma } from "@/lib/db";
+import { rupeesToPaise } from "@/lib/money";
+import { refreshPaymentStatusTx } from "@/lib/orders/payment-status";
+import { computeCredentialMask, buildPaymentAdapter, encryptIntegrationCredentials, encryptWebhookSecret, getDecryptedPaymentIntegration } from "@/lib/payments/integrations";
+import { RefundError, refundOrder } from "@/lib/payments/refunds";
 import type { CodSettings, PaymentProviderKey } from "@/lib/payments/types";
+import { getWebhookOrigin } from "@/lib/request-origin";
 
 export type IntegrationFormState = {
   error: string | null;
   success: string | null;
+  /** Shown once, right after they were made. */
+  webhook?: { url: string; fields: { label: string; value: string }[] };
 };
 
-export async function savePaymentIntegrationAction(
-  storeId: string,
-  providerRaw: string,
-  _prev: IntegrationFormState,
-  formData: FormData
-): Promise<IntegrationFormState> {
-  let actorId: string;
+const OFFERED: PaymentProviderKey[] = ["RAZORPAY", "PHONEPE", "COD", "MOCK"];
+const bad = (error: string): IntegrationFormState => ({ error, success: null });
+const amount = z.coerce.number().min(0).max(10_000_000);
+const codSchema = z.object({ feeRupees: amount.default(0), minOrderRupees: amount.default(0), maxOrderRupees: amount.default(0) });
+
+/** Signs in who saves; "INTEGRATIONS_WRITE" is the owner's right. */
+async function allowed(storeId: string) {
   try {
-    const ctx = await requireStorePermission(storeId, "INTEGRATIONS_WRITE");
-    actorId = ctx.user.id;
+    return { userId: (await requireStorePermission(storeId, "INTEGRATIONS_WRITE")).user.id, error: null } as const;
   } catch (err) {
-    if (err instanceof ForbiddenError) return { error: err.message, success: null };
+    if (err instanceof ForbiddenError) return { userId: null, error: err.message } as const;
     throw err;
   }
-
-  const provider = providerRaw.toUpperCase() as PaymentProviderKey;
-  if (!SUPPORTED_PAYMENT_PROVIDERS.includes(provider)) {
-    return { error: "Unsupported payment provider.", success: null };
-  }
-  if (provider === "MOCK" && process.env.NODE_ENV === "production") {
-    return { error: "Mock gateway cannot be enabled in production.", success: null };
-  }
-
-  const isEnabled = formData.get("isEnabled") === "on" || formData.get("isEnabled") === "true";
-  const isTestMode = formData.get("isTestMode") !== "false";
-
-  const existing = await prisma.merchantIntegration.findUnique({
-    where: { storeId_provider: { storeId, provider } },
-  });
-
-  if (provider === "COD") {
-    const feeRupees = Number(formData.get("feeRupees") ?? 0);
-    const minRupees = Number(formData.get("minOrderRupees") ?? 0);
-    const maxRupees = Number(formData.get("maxOrderRupees") ?? 0);
-    if (!Number.isFinite(feeRupees) || feeRupees < 0 || !Number.isFinite(minRupees) || minRupees < 0 || !Number.isFinite(maxRupees) || maxRupees < 0) {
-      return { error: "COD amounts must be 0 or greater.", success: null };
-    }
-    const settings: CodSettings = {
-      feeInPaise: Math.round(feeRupees * 100),
-      minOrderInPaise: Math.round(minRupees * 100),
-      maxOrderInPaise: maxRupees > 0 ? Math.round(maxRupees * 100) : undefined,
-      requireOtp: formData.get("requireOtp") === "on",
-    };
-
-    await prisma.merchantIntegration.upsert({
-      where: { storeId_provider: { storeId, provider: "COD" } },
-      create: {
-        storeId,
-        provider: "COD",
-        category: "PAYMENT",
-        isEnabled,
-        isTestMode: false,
-        credentialsEnc: "",
-        credentialMask: "Cash on Delivery",
-        settings,
-      },
-      update: { isEnabled, settings, credentialMask: "Cash on Delivery" },
-    });
-
-    await logActivity({
-      storeId,
-      actorUserId: actorId,
-      action: "INTEGRATION_SAVED",
-      entityType: "MerchantIntegration",
-      metadata: { provider: "COD", isEnabled },
-    });
-
-    revalidatePath(`/dashboard/stores/${storeId}/integrations`);
-    return { error: null, success: "COD settings saved." };
-  }
-
-  let credentials: Record<string, unknown> = {};
-  if (provider === "RAZORPAY") {
-    const keyId = String(formData.get("keyId") ?? "").trim();
-    const keySecret = String(formData.get("keySecret") ?? "").trim();
-    const webhookSecret = String(formData.get("webhookSecret") ?? "").trim();
-    if (!existing && (!keyId || !keySecret)) {
-      return { error: "Razorpay Key ID and Key Secret are required.", success: null };
-    }
-    const prev = existing?.credentialsEnc
-      ? (await getDecryptedPaymentIntegration(storeId, "RAZORPAY"))?.credentials ?? {}
-      : {};
-    credentials = {
-      keyId: keyId || prev.keyId || "",
-      keySecret: keySecret || prev.keySecret || "",
-      webhookSecret: webhookSecret || prev.webhookSecret || "",
-    };
-  } else if (provider === "PHONEPE") {
-    const clientId = String(formData.get("clientId") ?? "").trim();
-    const clientSecret = String(formData.get("clientSecret") ?? "").trim();
-    const clientVersion = String(formData.get("clientVersion") ?? "1").trim();
-    const webhookUsername = String(formData.get("webhookUsername") ?? "").trim();
-    const webhookPassword = String(formData.get("webhookPassword") ?? "").trim();
-    if (!existing && (!clientId || !clientSecret)) {
-      return { error: "PhonePe Client ID and Client Secret are required.", success: null };
-    }
-    const prev = existing?.credentialsEnc
-      ? (await getDecryptedPaymentIntegration(storeId, "PHONEPE"))?.credentials ?? {}
-      : {};
-    credentials = {
-      clientId: clientId || prev.clientId || "",
-      clientSecret: clientSecret || prev.clientSecret || "",
-      clientVersion: clientVersion || String(prev.clientVersion ?? "1"),
-      webhookUsername: webhookUsername || prev.webhookUsername || "",
-      webhookPassword: webhookPassword || prev.webhookPassword || "",
-    };
-  } else if (provider === "CASHFREE") {
-    const appId = String(formData.get("appId") ?? "").trim();
-    const secretKey = String(formData.get("secretKey") ?? "").trim();
-    const webhookSecret = String(formData.get("webhookSecret") ?? "").trim();
-    if (!existing && (!appId || !secretKey)) {
-      return { error: "Cashfree App ID and Secret Key are required.", success: null };
-    }
-    const prev = existing?.credentialsEnc
-      ? (await getDecryptedPaymentIntegration(storeId, "CASHFREE"))?.credentials ?? {}
-      : {};
-    credentials = {
-      appId: appId || prev.appId || "",
-      secretKey: secretKey || prev.secretKey || "",
-      webhookSecret: webhookSecret || prev.webhookSecret || "",
-    };
-  }
-
-  let credentialsEnc = "";
-  let webhookSecretEnc: string | null = existing?.webhookSecretEnc ?? null;
-  try {
-    credentialsEnc = encryptIntegrationCredentials(storeId, provider, credentials);
-    const rawWhSecret = typeof credentials.webhookSecret === "string" ? credentials.webhookSecret : "";
-    if (rawWhSecret) {
-      webhookSecretEnc = encryptWebhookSecret(storeId, provider, rawWhSecret);
-    }
-  } catch (err) {
-    return {
-      error: err instanceof Error ? err.message : "Failed to encrypt credentials.",
-      success: null,
-    };
-  }
-
-  const credentialMask = computeCredentialMask(provider, credentials);
-
-  await prisma.merchantIntegration.upsert({
-    where: { storeId_provider: { storeId, provider } },
-    create: {
-      storeId,
-      provider,
-      category: "PAYMENT",
-      isEnabled,
-      isTestMode,
-      credentialsEnc,
-      credentialMask,
-      webhookSecretEnc,
-    },
-    update: {
-      isEnabled,
-      isTestMode,
-      credentialsEnc,
-      credentialMask,
-      webhookSecretEnc,
-    },
-  });
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "INTEGRATION_SAVED",
-    entityType: "MerchantIntegration",
-    metadata: { provider, isEnabled, isTestMode },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/integrations`);
-  return { error: null, success: `${provider} integration saved (keys encrypted with AES-256-GCM).` };
 }
 
-export async function testPaymentIntegrationAction(
-  storeId: string,
-  providerRaw: string
-): Promise<{ ok: boolean; message: string }> {
+export async function savePaymentIntegrationAction(storeId: string, providerRaw: string, _prev: IntegrationFormState, formData: FormData): Promise<IntegrationFormState> {
+  void _prev;
+  const who = await allowed(storeId);
+  if (who.error !== null) return bad(who.error);
+  const provider = providerRaw.toUpperCase() as PaymentProviderKey;
+  if (!OFFERED.includes(provider)) return bad("Unsupported payment provider.");
+  if (provider === "MOCK" && process.env.NODE_ENV === "production") return bad("Mock gateway cannot be enabled in production.");
+
+  const isEnabled = ["on", "true"].includes(String(formData.get("isEnabled")));
+  const isTestMode = formData.get("isTestMode") !== "false";
+  const key = { storeId_provider: { storeId, provider } };
+  const saved = async (success: string, webhook?: IntegrationFormState["webhook"]): Promise<IntegrationFormState> => {
+    await logActivity({ storeId, actorUserId: who.userId, action: "INTEGRATION_SAVED", entityType: "MerchantIntegration", metadata: { provider, isEnabled, isTestMode } });
+    revalidatePath(`/dashboard/stores/${storeId}/integrations`);
+    return { error: null, success, webhook };
+  };
+
+  if (provider === "COD") {
+    const parsed = codSchema.safeParse(Object.fromEntries([...formData].filter(([, v]) => v !== "")));
+    if (!parsed.success) return bad("COD amounts must be 0 or greater.");
+    const { feeRupees, minOrderRupees, maxOrderRupees } = parsed.data;
+    const settings: CodSettings = { feeInPaise: rupeesToPaise(feeRupees), minOrderInPaise: rupeesToPaise(minOrderRupees), maxOrderInPaise: maxOrderRupees > 0 ? rupeesToPaise(maxOrderRupees) : undefined };
+    const data = { isEnabled, settings, credentialMask: "Cash on Delivery" };
+    await prisma.merchantIntegration.upsert({ where: key, create: { storeId, provider, isTestMode: false, ...data }, update: data });
+    return saved("COD settings saved.");
+  }
+  if (provider === "MOCK") {
+    await prisma.merchantIntegration.upsert({ where: key, create: { storeId, provider, isEnabled, credentialMask: "Dev Mock", webhookToken: randomBytes(16).toString("hex") }, update: { isEnabled } });
+    return saved("MOCK integration saved.");
+  }
+
+  const known = await getDecryptedPaymentIntegration(storeId, provider);
+  const old = (known?.credentials ?? {}) as Record<string, string>;
+  const field = (name: string) => String(formData.get(name) ?? "").trim().slice(0, 200) || old[name] || "";
+  const credentials: Record<string, string> = provider === "RAZORPAY" ? { keyId: field("keyId"), keySecret: field("keySecret") } : { clientId: field("clientId"), clientSecret: field("clientSecret"), clientVersion: field("clientVersion") || "1" };
+  if (Object.values(credentials).some((v) => !v)) return bad(provider === "RAZORPAY" ? "Razorpay Key ID and Key Secret are required." : "PhonePe Client ID and Client Secret are required.");
+  if (provider === "RAZORPAY" && !credentials.keyId.startsWith(isTestMode ? "rzp_test_" : "rzp_live_")) {
+    return bad(isTestMode ? 'In test mode the Key ID starts with "rzp_test_".' : 'In live mode the Key ID starts with "rzp_live_".');
+  }
+
+  // Keys that do not work are not saved; a provider that does not answer does not block saving.
+  const test = await buildPaymentAdapter(provider, credentials, isTestMode).testConnection();
+  if (!test.ok && !test.unreachable) return bad(test.message);
+
+  // Shopit makes the secrets of the messages, so nobody has to invent or copy weak ones.
+  const renew = formData.get("renewWebhook") === "on";
+  const hasSecret = provider === "RAZORPAY" ? Boolean(known?.webhookSecret || old.webhookSecret) : Boolean(old.webhookUsername && old.webhookPassword);
+  const fields: { label: string; value: string }[] = [];
+  let webhookSecretEnc = known?.row.webhookSecretEnc ?? null;
+  if (provider === "RAZORPAY") {
+    const secret = hasSecret && !renew ? (known?.webhookSecret ?? old.webhookSecret) : randomBytes(24).toString("hex");
+    if (!hasSecret || renew) fields.push({ label: "Secret", value: secret });
+    webhookSecretEnc = encryptWebhookSecret(storeId, provider, secret);
+  } else if (hasSecret && !renew) Object.assign(credentials, { webhookUsername: old.webhookUsername, webhookPassword: old.webhookPassword });
+  else {
+    // PhonePe: a user name of 5 to 20 letters and digits, a password of 8 to 20 with both.
+    Object.assign(credentials, { webhookUsername: `shopit${randomBytes(5).toString("hex")}`, webhookPassword: `a1${randomBytes(9).toString("hex")}` });
+    fields.push({ label: "Username", value: credentials.webhookUsername }, { label: "Password", value: credentials.webhookPassword });
+  }
+  const webhookToken = known?.row.webhookToken ?? randomBytes(16).toString("hex");
+  const others = await prisma.merchantIntegration.count({ where: { storeId, category: "PAYMENT", isDefault: true, provider: { not: provider } } });
+  const data = {
+    isEnabled, isTestMode, credentialsEnc: encryptIntegrationCredentials(storeId, provider, credentials), credentialMask: computeCredentialMask(provider, credentials), webhookSecretEnc, webhookToken,
+    publicConfig: provider === "RAZORPAY" ? { keyId: credentials.keyId } : {}, isDefault: others === 0,
+    lastTestedAt: new Date(), lastTestStatus: test.ok ? "OK" : null, lastTestError: test.ok ? null : test.message, consecutiveFailures: 0,
+  };
+  await prisma.merchantIntegration.upsert({ where: key, create: { storeId, provider, ...data }, update: data });
+  return saved(test.ok ? "Connected and saved." : `Saved, but the connection could not be checked: ${test.message}`, fields.length > 0 ? { url: `${getWebhookOrigin()}/api/webhooks/payments/${provider.toLowerCase()}/${webhookToken}`, fields } : undefined);
+}
+
+export async function testPaymentIntegrationAction(storeId: string, providerRaw: string): Promise<{ ok: boolean; message: string }> {
+  const who = await allowed(storeId);
+  if (who.error !== null) return { ok: false, message: who.error };
+  const provider = providerRaw.toUpperCase() as PaymentProviderKey;
+  if (provider === "COD") return { ok: true, message: "COD does not require an external API connection." };
+  const known = await getDecryptedPaymentIntegration(storeId, provider);
+  if (!known) return { ok: false, message: `Save your ${provider} credentials first.` };
+  const result = await buildPaymentAdapter(provider, known.credentials, known.row.isTestMode).testConnection();
+  if (!result.unreachable) {
+    await prisma.merchantIntegration.update({
+      where: { id: known.row.id },
+      data: { lastTestedAt: new Date(), lastTestStatus: result.ok ? "OK" : "ERROR", lastTestError: result.ok ? null : result.message, consecutiveFailures: result.ok ? 0 : { increment: 1 } },
+    });
+    revalidatePath(`/dashboard/stores/${storeId}/integrations`);
+  }
+  const heard = provider === "MOCK" ? "" : known.row.lastWebhookAt ? " Messages from the provider arrive." : " No message from the provider has arrived yet: check the webhook address after your first test payment.";
+  return { ok: result.ok, message: result.message + (result.ok ? heard : "") };
+}
+
+export async function setDefaultIntegrationAction(storeId: string, provider: string): Promise<{ error: string | null }> {
+  const who = await allowed(storeId);
+  if (who.error !== null) return { error: who.error };
+  const row = await prisma.merchantIntegration.findFirst({ where: { storeId, provider, category: "PAYMENT" } });
+  if (!row) return { error: "Connect this provider first." };
+  await prisma.$transaction([
+    prisma.merchantIntegration.updateMany({ where: { storeId, category: "PAYMENT" }, data: { isDefault: false } }),
+    prisma.merchantIntegration.update({ where: { id: row.id }, data: { isDefault: true } }),
+  ]);
+  revalidatePath(`/dashboard/stores/${storeId}/integrations`);
+  return { error: null };
+}
+
+/** Removes the keys. Not while somebody is paying with them, or while a refund is on its way. */
+export async function disconnectIntegrationAction(storeId: string, provider: string): Promise<{ error: string | null }> {
+  const who = await allowed(storeId);
+  if (who.error !== null) return { error: who.error };
+  const [open, refunds] = await Promise.all([
+    prisma.payment.count({ where: { storeId, provider, status: { in: ["INITIATED", "PENDING"] }, order: { status: "PENDING_PAYMENT" } } }),
+    prisma.refund.count({ where: { storeId, provider, status: "PENDING" } }),
+  ]);
+  if (open > 0 || refunds > 0) return { error: `${open} payment(s) and ${refunds} refund(s) are still open with this provider. Turn it off now and disconnect it when they are finished.` };
+  await prisma.merchantIntegration.updateMany({
+    where: { storeId, provider, category: "PAYMENT" },
+    data: { isEnabled: false, isDefault: false, credentialsEnc: "", credentialMask: "", webhookSecretEnc: null, webhookToken: null, publicConfig: {}, lastTestStatus: null, lastTestError: null, lastWebhookAt: null },
+  });
+  await logActivity({ storeId, actorUserId: who.userId, action: "INTEGRATION_DISCONNECTED", entityType: "MerchantIntegration", metadata: { provider } });
+  revalidatePath(`/dashboard/stores/${storeId}/integrations`);
+  return { error: null };
+}
+
+const refundSchema = z
+  .object({
+    amountInPaise: z.number().int().positive("Refund amount must be greater than ₹0."),
+    reason: z.string().trim().min(3, "Write a reason of at least 3 letters.").max(300),
+    method: z.enum(["GATEWAY", "MANUAL"]),
+    manualReference: z.string().trim().max(100).optional(),
+    key: z.uuid("Please reload the page and try again."),
+  })
+  .refine((r) => r.method === "GATEWAY" || (r.manualReference?.length ?? 0) >= 3, "Enter the bank or UPI reference of the money you sent back.");
+
+export type RefundInput = z.input<typeof refundSchema>;
+
+/** Says "done" only when the provider said so, or when a bank reference was recorded (AC-PAY-03). */
+export async function processOrderRefundAction(storeId: string, orderId: string, input: RefundInput): Promise<{ ok: boolean; status?: "PENDING" | "PROCESSED" | "FAILED"; message: string }> {
+  let actorUserId: string;
   try {
-    await requireStorePermission(storeId, "INTEGRATIONS_WRITE");
+    actorUserId = (await requireStorePermission(storeId, "ORDERS_CANCEL_REFUND")).user.id;
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     throw err;
   }
-
-  const provider = providerRaw.toUpperCase() as PaymentProviderKey;
-  if (provider === "COD") {
-    return { ok: true, message: "COD does not require an external API connection." };
-  }
-
-  const integ = await getDecryptedPaymentIntegration(storeId, provider);
-  if (!integ) {
-    return { ok: false, message: `Save your ${provider} credentials first.` };
-  }
-
-  const adapter = buildPaymentAdapter(provider, integ.credentials, integ.row.isTestMode);
-  const result = await adapter.testConnection();
-
-  await prisma.merchantIntegration.update({
-    where: { id: integ.row.id },
-    data: {
-      lastTestedAt: new Date(),
-      lastTestStatus: result.ok ? "OK" : "ERROR",
-      lastTestError: result.ok ? null : result.message,
-      consecutiveFailures: result.ok ? 0 : { increment: 1 },
-    },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/integrations`);
-  return result;
-}
-
-export async function processOrderRefundAction(
-  storeId: string,
-  orderId: string,
-  amountInPaise: number,
-  reason = "Merchant refund"
-): Promise<{ ok: boolean; error?: string; refundId?: string }> {
-  let actorId: string;
+  const parsed = refundSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0].message };
   try {
-    const ctx = await requireStorePermission(storeId, "ORDERS_CANCEL_REFUND");
-    actorId = ctx.user.id;
+    const refund = await refundOrder({ storeId, orderId, actorUserId, ...parsed.data });
+    await logActivity({ storeId, actorUserId, action: "ORDER_REFUND", entityType: "Order", entityId: orderId, metadata: { refundId: refund.refundId, status: refund.status, amountInPaise: parsed.data.amountInPaise } });
+    revalidatePath(`/dashboard/stores/${storeId}/orders`, "layout");
+    return { ok: refund.status !== "FAILED", status: refund.status, message: refund.message };
   } catch (err) {
-    if (err instanceof ForbiddenError) return { ok: false, error: err.message };
+    if (err instanceof RefundError) return { ok: false, message: err.message };
     throw err;
   }
+}
 
-  const safeAmount = Math.round(amountInPaise);
-  if (!Number.isInteger(safeAmount) || safeAmount <= 0) {
-    return { ok: false, error: "Refund amount must be greater than ₹0." };
-  }
-
-  const idempotencyKey = `rfnd_${orderId}_${randomBytes(6).toString("hex")}`;
-
-  // Atomic over-refund guard: lock Payment row before checking SUM(refunds)
-  let lockedPayment: {
-    id: string;
-    provider: string;
-    providerPaymentId: string | null;
-    merchantTransactionId: string;
-    refundId: string;
-  };
-
+/** For parcels the store delivers itself. Couriers report it with the delivery. */
+export async function markCodCollectedAction(storeId: string, orderId: string): Promise<{ ok: boolean; message: string }> {
+  let actorUserId: string;
   try {
-    lockedPayment = await prisma.$transaction(async (tx) => {
-      const payment = await tx.payment.findFirst({
-        where: { orderId, order: { storeId }, status: "SUCCESS" },
-        orderBy: { createdAt: "desc" },
-      });
-      if (!payment) {
-        throw new Error("No captured payment found for this order.");
-      }
-
-      await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${payment.id} FOR UPDATE`;
-
-      const existingAgg = await tx.refund.aggregate({
-        _sum: { amountInPaise: true },
-        where: { paymentId: payment.id, status: { in: ["PENDING", "PROCESSED"] } },
-      });
-      const alreadyRefunded = existingAgg._sum.amountInPaise ?? 0;
-      if (alreadyRefunded + safeAmount > payment.amountInPaise) {
-        throw new Error(
-          `Refund exceeds remaining refundable balance (₹${((payment.amountInPaise - alreadyRefunded) / 100).toFixed(2)}).`
-        );
-      }
-
-      const provider = (payment.provider || "MOCK").toUpperCase();
-      const refund = await tx.refund.create({
-        data: {
-          storeId,
-          orderId,
-          paymentId: payment.id,
-          amountInPaise: safeAmount,
-          reason,
-          status: provider === "COD" ? "PROCESSED" : "PENDING",
-          provider,
-          idempotencyKey,
-          createdByUserId: actorId,
-        },
-      });
-
-      return {
-        id: payment.id,
-        provider,
-        providerPaymentId: payment.providerPaymentId,
-        merchantTransactionId: payment.merchantTransactionId,
-        refundId: refund.id,
-      };
-    }, { maxWait: 15_000, timeout: 30_000 });
+    actorUserId = (await requireStorePermission(storeId, "ORDERS_FULFILL")).user.id;
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Unable to initiate refund." };
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    throw err;
   }
-
-  if (lockedPayment.provider !== "COD") {
-    try {
-      const integ = await getDecryptedPaymentIntegration(storeId, lockedPayment.provider as PaymentProviderKey);
-      if (!integ) {
-        await prisma.refund.update({
-          where: { id: lockedPayment.refundId },
-          data: { status: "FAILED" },
-        });
-        return { ok: false, error: `Payment integration (${lockedPayment.provider}) is not configured; refund failed.` };
-      }
-
-      const adapterProvider = lockedPayment.provider as PaymentProviderKey;
-      if (adapterProvider === "MOCK" && process.env.NODE_ENV === "production") {
-        await prisma.refund.update({
-          where: { id: lockedPayment.refundId },
-          data: { status: "FAILED" },
-        });
-        return { ok: false, error: "Mock gateway cannot process refunds in production." };
-      }
-
-      const adapter = buildPaymentAdapter(
-        adapterProvider,
-        integ.credentials,
-        integ.row.isTestMode ?? true
-      );
-      const gwResult = await adapter.refund({
-        providerPaymentId: lockedPayment.providerPaymentId,
-        merchantTransactionId: lockedPayment.merchantTransactionId,
-        amountInPaise: safeAmount,
-        idempotencyKey,
-        reason,
-      });
-      await prisma.refund.update({
-        where: { id: lockedPayment.refundId },
-        data: {
-          status: gwResult.status,
-          providerRefundId: gwResult.providerRefundId,
-          rawResponse: gwResult.raw as object | undefined,
-        },
-      });
-    } catch (err) {
-      await prisma.refund.update({
-        where: { id: lockedPayment.refundId },
-        data: { status: "FAILED", rawResponse: { error: err instanceof Error ? err.message : "Refund failed" } },
-      });
-      return { ok: false, error: err instanceof Error ? err.message : "Gateway refund call failed." };
-    }
-  }
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "ORDER_REFUNDED",
-    entityType: "Order",
-    entityId: orderId,
-    metadata: { refundId: lockedPayment.refundId, amountInPaise: safeAmount, reason },
+  const done = await prisma.$transaction(async (tx) => {
+    const [order] = await tx.$queryRaw<{ status: string }[]>`SELECT status::text FROM "Order" WHERE id = ${orderId} AND "storeId" = ${storeId} AND "paymentMethod" = 'COD' FOR UPDATE`;
+    if (!order || ["CANCELLED", "FAILED", "PENDING_PAYMENT"].includes(order.status)) return false;
+    const now = new Date();
+    const { count } = await tx.payment.updateMany({ where: { orderId, storeId, provider: "COD", status: { not: "SUCCESS" } }, data: { status: "SUCCESS", capturedAt: now, verifiedAt: now } });
+    if (count === 0) return false;
+    await tx.orderEvent.create({ data: { orderId, storeId, type: "COD_COLLECTED", message: "Cash collected.", actorUserId } });
+    await refreshPaymentStatusTx(tx, orderId);
+    return true;
   });
-
-  revalidatePath(`/dashboard/stores/${storeId}/orders`);
-  revalidatePath(`/dashboard/stores/${storeId}/orders/${orderId}`);
-  return { ok: true, refundId: lockedPayment.refundId };
+  if (!done) return { ok: false, message: "This order has no open cash payment." };
+  revalidatePath(`/dashboard/stores/${storeId}/orders`, "layout");
+  return { ok: true, message: "Cash marked as collected." };
 }

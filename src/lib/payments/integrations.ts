@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { formatPaise } from "@/lib/money";
 import { decryptSecret, encryptSecret, maskSecret } from "@/lib/crypto";
 import { RazorpayPaymentProvider } from "@/lib/payments/razorpay";
 import { PhonePeV2PaymentProvider } from "@/lib/payments/phonepe-v2";
@@ -125,73 +126,28 @@ export type CheckoutPaymentOption = {
   codIneligibleReason?: string;
 };
 
-/**
- * Returns the enabled checkout payment options for a store.
- * Returns [] if no MerchantIntegration is enabled (no platform PhonePe fallback).
- * Razorpay and Cashfree are hidden until Phase 9 (PHASE_9_PAYMENTS_ENABLED="true").
- */
-export async function getStoreCheckoutPaymentOptions(
-  storeId: string,
-  subtotalInPaise: number
-): Promise<CheckoutPaymentOption[]> {
-  const integrations = await prisma.merchantIntegration.findMany({
-    where: { storeId, category: "PAYMENT", isEnabled: true },
-    orderBy: { provider: "asc" },
+/** The ways to pay that work now. A provider that refused the keys is left out until the owner has fixed them (AC-PAY-08). */
+export async function getStoreCheckoutPaymentOptions(storeId: string, subtotalInPaise: number): Promise<CheckoutPaymentOption[]> {
+  const rows = await prisma.merchantIntegration.findMany({
+    where: { storeId, category: "PAYMENT", isEnabled: true, provider: { in: ["RAZORPAY", "PHONEPE", "COD", "MOCK"] } }, orderBy: [{ isDefault: "desc" }, { provider: "asc" }],
   });
-
-  if (integrations.length === 0) {
-    return [];
-  }
-
-  const phase9Enabled = process.env.PHASE_9_PAYMENTS_ENABLED === "true";
-  const options: CheckoutPaymentOption[] = [];
-  for (const integ of integrations) {
-    const provider = integ.provider as PaymentProviderKey;
-    if (provider === "MOCK" && process.env.NODE_ENV === "production") continue;
-    if ((provider === "RAZORPAY" || provider === "CASHFREE") && !phase9Enabled) continue;
-
-    if (provider === "COD") {
-      const eligibility = evaluateCodEligibility(subtotalInPaise, integ.settings);
-      options.push({
-        provider: "COD",
-        label: "Cash on Delivery (COD)",
-        description: eligibility.eligible
-          ? eligibility.feeInPaise > 0
-            ? `Pay cash at delivery (+₹${(eligibility.feeInPaise / 100).toFixed(0)} COD fee)`
-            : "Pay cash when your order arrives"
-          : eligibility.reason,
-        codSettings: (integ.settings ?? {}) as CodSettings,
-        codEligible: eligibility.eligible,
-        codFeeInPaise: eligibility.eligible ? eligibility.feeInPaise : 0,
-        codIneligibleReason: eligibility.eligible ? undefined : eligibility.reason,
+  const online: CheckoutPaymentOption[] = [];
+  const cash: CheckoutPaymentOption[] = [];
+  for (const row of rows) {
+    if (row.provider === "COD") {
+      const rules = evaluateCodEligibility(subtotalInPaise, row.settings);
+      cash.push({
+        provider: "COD", label: "Cash on Delivery (COD)", codSettings: (row.settings ?? {}) as CodSettings, codEligible: rules.eligible, codFeeInPaise: rules.eligible ? rules.feeInPaise : 0, codIneligibleReason: rules.eligible ? undefined : rules.reason,
+        description: !rules.eligible ? rules.reason : rules.feeInPaise > 0 ? `Pay cash at delivery (fee ${formatPaise(rules.feeInPaise)})` : "Pay cash when your order arrives",
       });
-    } else if (provider === "RAZORPAY") {
-      options.push({
-        provider: "RAZORPAY",
-        label: "Pay with Razorpay",
-        description: "UPI, credit/debit cards, net banking & wallets",
-      });
-    } else if (provider === "PHONEPE") {
-      options.push({
-        provider: "PHONEPE",
-        label: "Pay with PhonePe",
-        description: "UPI, cards & PhonePe wallet",
-      });
-    } else if (provider === "CASHFREE") {
-      options.push({
-        provider: "CASHFREE",
-        label: "Pay with Cashfree",
-        description: "UPI, cards & net banking",
-      });
-    } else if (provider === "MOCK") {
-      options.push({
-        provider: "MOCK",
-        label: "Mock Gateway (Dev)",
-        description: "Simulated instant payment for local testing",
-      });
+      continue;
     }
+    if (row.lastTestStatus === "ERROR" || (row.provider === "MOCK" && process.env.NODE_ENV === "production")) continue;
+    const test = row.isTestMode && row.provider !== "MOCK" ? "Test mode, no real payment. " : "";
+    online.push({
+      provider: row.provider as PaymentProviderKey, label: row.provider === "MOCK" ? "Mock Gateway (Dev)" : online.some((o) => o.provider !== "MOCK") ? `Pay with ${row.provider === "PHONEPE" ? "PhonePe" : "Razorpay"}` : "Pay online",
+      description: test + (row.provider === "MOCK" ? "Simulated instant payment for local testing" : "UPI, cards, net banking and wallets"),
+    });
   }
-
-  // Keep online gateway ahead of COD unless only COD exists
-  return options.sort((a, b) => (a.provider === "COD" ? 1 : b.provider === "COD" ? -1 : 0));
+  return [...online, ...cash];
 }

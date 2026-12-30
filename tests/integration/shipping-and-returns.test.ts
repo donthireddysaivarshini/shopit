@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { reserveOrDeductStockTx } from "@/lib/inventory";
@@ -17,6 +18,7 @@ import {
   requestOrderReturnAction,
   updateReturnRequestAction,
 } from "@/lib/actions/shipping-actions";
+import { markCodCollectedAction, processOrderRefundAction } from "@/lib/actions/integration-actions";
 import { POST as shippingWebhookPost } from "@/app/api/webhooks/shipping/[provider]/[storeId]/route";
 
 describe("Phase 13 Shipping, Courier Webhook, Returns & COD Remittance (Integration)", () => {
@@ -73,6 +75,7 @@ describe("Phase 13 Shipping, Courier Webhook, Returns & COD Remittance (Integrat
         shippingAddress: { addressLine: "1 MG Rd", city: "Bengaluru", pincode: "560001" },
         subtotalInPaise: 50000,
         totalInPaise: 50000,
+        payments: { create: { storeId, purpose: "STOREFRONT_ORDER", provider: "COD", status: "PENDING", amountInPaise: 50000, merchantTransactionId: `cod_${suffix}` } },
         items: {
           create: { productId, productNameSnapshot: "P13 Product", priceInPaiseSnapshot: 50000, quantity: 1 },
         },
@@ -134,6 +137,10 @@ describe("Phase 13 Shipping, Courier Webhook, Returns & COD Remittance (Integrat
 
     expect((await updateReturnRequestAction(storeId, retReq.returnId, "APPROVED")).ok).toBe(true);
     expect((await updateReturnRequestAction(storeId, retReq.returnId, "PICKUP_SCHEDULED")).ok).toBe(true);
+    // Cash: nothing is "refunded" before the money went back and its reference was written down.
+    expect(await updateReturnRequestAction(storeId, retReq.returnId, "REFUNDED")).toMatchObject({ ok: false, error: expect.stringContaining("reference") });
+    expect((await markCodCollectedAction(storeId, orderId)).ok).toBe(true);
+    expect(await processOrderRefundAction(storeId, orderId, { amountInPaise: 50000, reason: "Returned", method: "MANUAL", manualReference: "UTR998877", key: randomUUID() })).toMatchObject({ ok: true, status: "PROCESSED" });
     expect((await updateReturnRequestAction(storeId, retReq.returnId, "REFUNDED")).ok).toBe(true);
 
     const prod = await prisma.product.findUniqueOrThrow({ where: { id: productId } });

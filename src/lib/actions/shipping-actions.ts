@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
-import { processOrderRefundAction } from "@/lib/actions/integration-actions";
+import { isOnline } from "@/lib/payments/attempts";
+import { RefundError, refundOrder } from "@/lib/payments/refunds";
 import { returnOrderStockTx } from "@/lib/inventory";
 import {
   buildShippingAdapter,
@@ -359,14 +360,20 @@ export async function updateReturnRequestAction(
   }
 
   if (nextStatus === "REFUNDED") {
-    const refundRes = await processOrderRefundAction(
-      storeId,
-      ret.orderId,
-      ret.refundAmountInPaise || ret.order.totalInPaise,
-      `Return refund (${ret.reason})`
-    );
-    if (!refundRes.ok && !refundRes.error?.includes("No captured payment")) {
-      return { ok: false, error: refundRes.error };
+    // A return counts as refunded only when the money really went back (PO-STAT-09).
+    const wanted = ret.refundAmountInPaise || ret.order.totalInPaise;
+    const done = await prisma.refund.aggregate({ _sum: { amountInPaise: true }, where: { storeId, orderId: ret.orderId, status: "PROCESSED" } });
+    if ((done._sum.amountInPaise ?? 0) < wanted) {
+      if (!isOnline(ret.order.paymentMethod)) return { ok: false, error: "Send the money back first and record the bank or UPI reference under Refund on the order page." };
+      // After a refused refund the next click is a new refund; while one is open it stays the same one.
+      const refused = await prisma.refund.count({ where: { storeId, orderId: ret.orderId, status: "FAILED" } });
+      try {
+        const refund = await refundOrder({ storeId, orderId: ret.orderId, amountInPaise: wanted, reason: `Return refund (${ret.reason})`, method: "GATEWAY", key: `return_${ret.id}_${refused}`, actorUserId: actorId });
+        if (refund.status !== "PROCESSED") return { ok: false, error: refund.message };
+      } catch (err) {
+        if (err instanceof RefundError) return { ok: false, error: err.message };
+        throw err;
+      }
     }
   }
 
@@ -395,10 +402,7 @@ export async function updateReturnRequestAction(
       }
       await tx.order.update({
         where: { id: ret.orderId },
-        data: {
-          status: nextStatus === "REFUNDED" ? "REFUNDED" : "RETURNED",
-          ...(nextStatus === "REFUNDED" ? { paymentStatus: "REFUNDED" } : {}),
-        },
+        data: { status: "RETURNED" },
       });
     }
   });

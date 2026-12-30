@@ -4,6 +4,8 @@ import { createRedisWorkerConnection } from "../lib/redis";
 import { exitOnEnvProblems } from "../lib/env-check";
 import { deliverNotification, sweepNotifications } from "../lib/notifications/outbox";
 import { releaseAbandonedCheckouts } from "../lib/orders/abandoned";
+import { findLatePayments, settlePendingOrders, settlePendingRefunds } from "../lib/payments/reconcile";
+import { processWebhookEvent, sweepWebhookEvents } from "../lib/payments/webhooks";
 import { refreshAllCollections } from "../lib/catalog/collections";
 import { runProductImport } from "../lib/catalog/product-import";
 import { getQueue, SHOPIT_QUEUES, WORKER_HEARTBEAT_KEY, type NotificationJobData, type SystemPingJobData } from "../lib/queues";
@@ -76,6 +78,22 @@ async function startWorker() {
   );
   importWorker.on("failed", (job, err) => console.error(`[worker] import ${job?.data.jobId} failed:`, err.message));
 
+  const paymentWorker = new Worker(
+    SHOPIT_QUEUES.PAYMENTS,
+    async (job: Job) => {
+      if (job.name === "webhook.process") return processWebhookEvent(String((job.data as { logId?: string }).logId));
+      if (job.name === "payments.settle") return { webhooks: await sweepWebhookEvents(), ...(await settlePendingOrders()) };
+      if (job.name === "payments.refunds") return settlePendingRefunds();
+      if (job.name === "payments.late") return findLatePayments();
+      return null;
+    },
+    { connection: createRedisWorkerConnection(), concurrency: 5 }
+  );
+  paymentWorker.on("failed", (job, err) => console.error(`[worker] ${job?.name} failed:`, err.message));
+  for (const [name, every] of [["payments.settle", 5], ["payments.refunds", 60], ["payments.late", 24 * 60]] as const) {
+    await getQueue(SHOPIT_QUEUES.PAYMENTS)?.upsertJobScheduler(name, { every: every * 60_000 }, { name, data: {} });
+  }
+
   const beat = async () => {
     try {
       await heartbeatRedis.set(WORKER_HEARTBEAT_KEY, String(Date.now()), "EX", HEARTBEAT_TTL_SEC);
@@ -90,7 +108,7 @@ async function startWorker() {
   const shutdown = async (signal: string) => {
     console.log(`[worker] received ${signal}, shutting down gracefully...`);
     clearInterval(timer);
-    await Promise.all([pingWorker.close(), notificationWorker.close(), maintenanceWorker.close(), importWorker.close()]);
+    await Promise.all([pingWorker.close(), notificationWorker.close(), maintenanceWorker.close(), importWorker.close(), paymentWorker.close()]);
     await heartbeatRedis.quit();
     process.exit(0);
   };

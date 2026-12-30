@@ -1,49 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 
-export function OrderStatusPoller({
-  orderId,
-  initialStatus,
-  isCod = false,
-}: {
-  orderId: string;
-  initialStatus: string;
-  isCod?: boolean;
-}) {
+/** While an order waits for its payment, the page asks every 3 seconds for a minute, then every 15 seconds for ten. */
+export function OrderStatusPoller({ orderId, status, paymentStatus }: { orderId: string; status: string; paymentStatus: string }) {
   const router = useRouter();
-  const [polls, setPolls] = useState(0);
-
   useEffect(() => {
-    if (isCod || initialStatus !== "PENDING_PAYMENT" || polls >= 20) return;
-
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/orders/${orderId}/status`, {
-          cache: "no-store",
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { status?: string };
-          if (data.status && data.status !== initialStatus) {
-            router.refresh();
-            return;
-          }
-        }
-      } catch {
-        // Retry silently on transient network error
-      }
-      setPolls((p) => p + 1);
-    }, 3000);
-
+    if (status !== "PENDING_PAYMENT") return;
+    let [asked, timer] = [0, undefined as ReturnType<typeof setTimeout> | undefined];
+    const ask = async () => {
+      asked += 1;
+      const now = await fetch(`/api/orders/${orderId}/status`, { cache: "no-store" }).then((r) => (r.ok ? (r.json() as Promise<{ status?: string; paymentStatus?: string }>) : null), () => null);
+      if (now?.status && (now.status !== status || now.paymentStatus !== paymentStatus)) router.refresh();
+      else if (asked < 60) timer = setTimeout(ask, asked < 20 ? 3000 : 15_000);
+    };
+    timer = setTimeout(ask, 3000);
     return () => clearTimeout(timer);
-  }, [initialStatus, isCod, orderId, polls, router]);
-
-  if (isCod || initialStatus !== "PENDING_PAYMENT") return null;
-
-  return (
-    <p className="mt-2 text-xs opacity-60">
-      Auto-checking payment status… ({Math.min(polls + 1, 20)}/20)
-    </p>
-  );
+  }, [orderId, paymentStatus, router, status]);
+  return null;
 }

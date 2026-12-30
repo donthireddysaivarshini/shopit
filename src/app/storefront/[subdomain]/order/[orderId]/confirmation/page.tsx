@@ -11,10 +11,13 @@ import { OrderTotals } from "@/components/storefront/order-totals";
 import { formatPaise } from "@/lib/money";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { ClearCartOnPaid } from "@/components/storefront/clear-cart-on-paid";
+import { PaymentStep, type PaymentStepProps } from "@/components/storefront/payment-step";
+import { getStoreCheckoutPaymentOptions } from "@/lib/payments/integrations";
+import { codOffer } from "@/lib/payments/switch-to-cod";
 import { OrderStatusPoller } from "@/components/storefront/order-status-poller";
 
 const STATUS_COPY: Record<string, { icon: string; title: string; detail: string }> = {
-  PENDING_PAYMENT: { icon: "…", title: "Payment processing", detail: "We're confirming your payment — refresh in a moment." },
+  PENDING_PAYMENT: { icon: "…", title: "Finish your payment", detail: "" },
   PAID: { icon: "✓", title: "Order confirmed!", detail: "Payment received. We'll get it ready soon." },
   CONFIRMED: { icon: "✓", title: "Order confirmed!", detail: "Your order is confirmed and being prepared." },
   READY_TO_SHIP: { icon: "📦", title: "Ready to ship", detail: "Your order is packed and awaiting pickup." },
@@ -25,7 +28,7 @@ const STATUS_COPY: Record<string, { icon: string; title: string; detail: string 
   RETURNED: { icon: "↩", title: "Order returned", detail: "Your return has been received." },
   REFUNDED: { icon: "✓", title: "Order refunded", detail: "Your refund has been initiated." },
   CANCELLED: { icon: "✕", title: "Order cancelled", detail: "This order was cancelled." },
-  FAILED: { icon: "✕", title: "Payment failed", detail: "Something went wrong — please try checking out again." },
+  FAILED: { icon: "✕", title: "Order not paid", detail: "This order has expired. You have not been charged, or your money will be sent back." },
 };
 
 export const metadata = { ...PRIVATE_PAGE, title: "Your order" };
@@ -43,42 +46,41 @@ export default async function OrderConfirmationPage({
 
   const order = await prisma.order.findFirst({
     where: { id: orderId, storeId: store.id },
-    include: { items: true, payments: { orderBy: { createdAt: "desc" }, take: 1 } },
+    include: { items: true, payments: { orderBy: { createdAt: "desc" } } },
   });
   // An order id is not a secret: only its owner or a browser with access may open it (AC-CUS-02).
   if (!order || !(await canAccessOrder(order))) notFound();
 
   const shopper = await getAuthenticatedShopper(store.id);
-  const latestPayment = order.payments[0] ?? null;
-  const isCod = latestPayment?.provider === "COD";
-  const copy =
-    isCod && order.status === "PENDING_PAYMENT"
-      ? {
-          icon: "✓",
-          title: "Order placed (Cash on Delivery)",
-          detail: "Pay cash when your order is delivered.",
-        }
-      : STATUS_COPY[order.status] ?? STATUS_COPY.PENDING_PAYMENT;
-  const isGood =
-    order.status === "PAID" ||
-    order.status === "CONFIRMED" ||
-    order.status === "READY_TO_SHIP" ||
-    order.status === "SHIPPED" ||
-    order.status === "FULFILLED" ||
-    order.status === "DELIVERED" ||
-    (isCod && order.status === "PENDING_PAYMENT");
+  const latest = order.payments[0] ?? null;
+  const isCod = order.paymentMethod === "COD";
+  const isGood = ["PAID", "CONFIRMED", "READY_TO_SHIP", "SHIPPED", "FULFILLED", "DELIVERED"].includes(order.status);
+  const waiting = order.status === "PENDING_PAYMENT";
+  const copy = isCod && order.status === "CONFIRMED" ? { icon: "✓", title: "Order placed (Cash on Delivery)", detail: "Pay cash when your order is delivered." } : (STATUS_COPY[order.status] ?? STATUS_COPY.PENDING_PAYMENT);
+  const surplus = order.payments.some((p) => p.isSurplus);
 
-  const waiting = order.status === "PENDING_PAYMENT" && !isCod;
-  const hold = waiting ? await prisma.stockReservation.findFirst({ where: { orderId: order.id, storeId: store.id, status: "ACTIVE", expiresAt: { gt: new Date() } }, select: { expiresAt: true } }) : null;
+  let step: PaymentStepProps | null = null;
+  if (waiting) {
+    const [hold, options, cod, gateway] = await Promise.all([
+      prisma.stockReservation.aggregate({ _max: { expiresAt: true }, where: { orderId: order.id, storeId: store.id, status: "ACTIVE" } }),
+      getStoreCheckoutPaymentOptions(store.id, order.subtotalInPaise - order.discountInPaise),
+      codOffer(store, order),
+      prisma.merchantIntegration.findUnique({ where: { storeId_provider: { storeId: store.id, provider: "RAZORPAY" } }, select: { publicConfig: true } }),
+    ]);
+    const keyId = (gateway?.publicConfig as { keyId?: string } | null)?.keyId;
+    const usable = latest?.provider === "RAZORPAY" && latest.providerOrderId && latest.status !== "FAILED" && keyId;
+    step = {
+      param: subdomain, orderId: order.id, storeName: store.name, amountInPaise: order.totalInPaise, holdUntil: hold._max.expiresAt?.toISOString() ?? null,
+      state: payment === "not-started" || !latest?.providerOrderId ? "not-started" : latest.status === "FAILED" ? "failed" : usable ? "open" : "waiting",
+      razorpay: usable ? { keyId, orderId: latest.providerOrderId!, prefill: { name: order.customerName, email: order.customerEmail, contact: order.customerPhone } } : null,
+      openNow: payment === "open", methods: options.filter((o) => o.provider !== "COD").map(({ provider, label, description }) => ({ provider, label, description })), cod: cod && { feeInPaise: cod.feeInPaise, totalInPaise: cod.totalInPaise },
+    };
+  }
 
   return (
     <div className="mx-auto max-w-lg text-center">
       <ClearCartOnPaid subdomainParam={subdomain} isPaid={isGood} />
-      <OrderStatusPoller
-        orderId={order.id}
-        initialStatus={order.status}
-        isCod={isCod}
-      />
+      <OrderStatusPoller orderId={order.id} status={order.status} paymentStatus={order.paymentStatus} />
       <div
         className="mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl"
         style={{ background: isGood ? "var(--store-primary)" : "#9ca3af", color: "white" }}
@@ -90,8 +92,10 @@ export default async function OrderConfirmationPage({
         Order <span className="font-mono">{order.orderNumber}</span>
         <StatusBadge status={order.status} />
       </p>
-      <p className="mt-1 text-sm opacity-70">{waiting && payment === "not-started" ? "The payment page could not be opened, and nothing was charged. Please contact the store to finish this order." : copy.detail}</p>
-      {hold && <p className="mt-1 text-sm">Your items are held until {hold.expiresAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}.</p>}
+      {!waiting && <p className="mt-1 text-sm">{copy.detail}</p>}
+      {surplus && !isGood && <p role="status" className="mt-2 text-sm font-medium">Your payment arrived after this order was closed. {store.name} will send it back.</p>}
+      {step && <div className="mt-6 border border-current/20 p-5 text-left"><PaymentStep key={`${latest?.id}-${latest?.status}`} {...step} /></div>}
+      {order.status === "FAILED" && <p className="mt-4"><Link href={storefrontPath(subdomain, "/cart")} className="text-sm font-medium underline underline-offset-4">Back to your bag</Link></p>}
 
       <div className="mt-8 space-y-2 rounded-lg border border-current/10 p-4 text-left">
         {order.items.map((item) => (

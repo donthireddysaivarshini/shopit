@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { GatewayRejectedError, gatewayFetch } from "@/lib/payments/http";
+import { GatewayAuthError, GatewayRejectedError, gatewayFetch } from "@/lib/payments/http";
 import type {
   CreateGatewayOrderInput,
   CreateGatewayOrderResult,
@@ -121,18 +121,13 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     };
   }
 
-  async testConnection(): Promise<{ ok: boolean; message: string }> {
-    if (!this.creds.keyId || !this.creds.keySecret) {
-      return { ok: false, message: "Key ID and Key Secret are required." };
-    }
+  async testConnection(): Promise<{ ok: boolean; message: string; unreachable?: boolean }> {
     try {
-      const res = await fetch("https://api.razorpay.com/v1/orders?count=1", {
-        headers: { Authorization: this.authHeader() },
-      });
-      if (res.ok) return { ok: true, message: "Connected to Razorpay API successfully." };
-      return { ok: false, message: `Razorpay returned HTTP ${res.status}. Verify your Key ID and Secret.` };
-    } catch {
-      return { ok: false, message: "Unable to reach Razorpay API from this server." };
+      await this.call("/orders?count=1");
+      return { ok: true, message: "Razorpay accepted your keys." };
+    } catch (err) {
+      if (err instanceof GatewayAuthError || err instanceof GatewayRejectedError) return { ok: false, message: "Razorpay refused these keys. Copy the Key ID and the Key Secret again." };
+      return { ok: false, unreachable: true, message: "Razorpay did not answer. Please try again in a few minutes." };
     }
   }
 }

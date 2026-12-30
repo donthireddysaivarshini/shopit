@@ -33,7 +33,9 @@ test.describe("Phase 1 MVP Regression (Demo Storefront & Checkout)", () => {
     await page.getByRole("button", { name: /Simulate failure/i }).click();
 
     await expect(page).toHaveURL(/\/confirmation/, { timeout: 25000 });
-    await expect(page.getByText(/Payment failed/i)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Payment didn.t go through/i)).toBeVisible({ timeout: 15000 });
+    // The same order can be paid again while its items are held.
+    await expect(page.getByRole("button", { name: /Try again: / }).first()).toBeEnabled();
 
     // Cart MUST remain intact after failed payment
     await page.goto(storeUrl("demo", "/cart"));

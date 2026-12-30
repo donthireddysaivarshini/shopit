@@ -43,7 +43,7 @@ function addressText(raw: unknown): string | null {
   return text || null;
 }
 
-const PAYMENT_NAMES: Record<string, string> = { RAZORPAY: "UPI, cards and netbanking", PHONEPE: "PhonePe, UPI and cards", CASHFREE: "UPI, cards and netbanking", COD: "cash on delivery" };
+const PAYMENT_NAMES: Record<string, string> = { RAZORPAY: "UPI, cards and netbanking", PHONEPE: "UPI, cards and netbanking", COD: "cash on delivery" };
 
 /** Header, footer and what they show about the store and the shopper. */
 export async function loadThemeFrame(store: Store, param: string) {
@@ -54,7 +54,7 @@ export async function loadThemeFrame(store: Store, param: string) {
     getAuthenticatedShopper(store.id),
     prisma.policyPage.findMany({ where: { storeId: store.id, isPublished: true }, select: { slug: true, title: true }, orderBy: { slug: "asc" } }),
     prisma.storeProfile.findUnique({ where: { storeId: store.id } }),
-    prisma.merchantIntegration.findMany({ where: { storeId: store.id, category: "PAYMENT", isEnabled: true }, select: { provider: true } }),
+    prisma.merchantIntegration.findMany({ where: { storeId: store.id, category: "PAYMENT", isEnabled: true, OR: [{ lastTestStatus: null }, { lastTestStatus: "OK" }] }, select: { provider: true } }),
   ]);
   const path = (to: string) => storefrontPath(param, to);
   const plan = store.subscription;

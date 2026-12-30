@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { releaseDiscountTx } from "@/lib/discounts/redemptions";
+import { ONLINE_PROVIDERS } from "@/lib/payments/attempts";
 import { releaseExpiredStockReservations } from "@/lib/inventory";
 
 /**
@@ -9,7 +10,7 @@ import { releaseExpiredStockReservations } from "@/lib/inventory";
 export async function releaseAbandonedCheckouts(now = new Date()): Promise<{ holds: number; coupons: number }> {
   const holds = await releaseExpiredStockReservations(now);
   const orders = await prisma.order.findMany({
-    where: { status: "PENDING_PAYMENT", discountRedemption: { isNot: null }, payments: { some: { status: "INITIATED" } } },
+    where: { status: "PENDING_PAYMENT", discountRedemption: { isNot: null }, paymentMethod: { in: [...ONLINE_PROVIDERS] } },
     select: { id: true }, take: 500,
   });
   let coupons = 0;

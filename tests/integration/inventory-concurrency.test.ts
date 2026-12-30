@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { visitStore } from "../lib/request-context";
-import { buildMockWebhookCall } from "@/lib/phonepe/client";
-import { POST as orderWebhookPost } from "@/app/api/webhooks/phonepe/order/route";
+import { settlePendingOrders } from "@/lib/payments/reconcile";
 import { releaseExpiredStockReservations, reserveOrDeductStockTx } from "@/lib/inventory";
 
 const mockedSessionUser = vi.hoisted(() => ({
@@ -156,29 +155,16 @@ describe("Phase 7 Concurrency, StockReservation Lifecycle & Restock (IT-02)", ()
     expect(redirects).toHaveLength(1);
     expect(outOfStockErrors).toHaveLength(4);
 
-    // Extract winning orderId from redirect URL and simulate FAILED webhook -> reservation releases!
-    const redirectMsg = String(redirects[0].reason);
-    const winningOrderId = new URLSearchParams(redirectMsg.split("?")[1]).get("merchantTransactionId")!.replace("ord_", "");
-
-    const { body, headers } = buildMockWebhookCall({
-      merchantTransactionId: `ord_${winningOrderId}`,
-      transactionId: "TXN_FAIL_REL",
-      amount: 50000,
-      state: "FAILED",
-    });
-    const failRes = await orderWebhookPost(
-      new Request("http://localhost:3000/api/webhooks/phonepe/order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...headers },
-        body: JSON.stringify(body),
-      })
-    );
-    expect(failRes.status).toBe(200);
-
-    const activeReservations = await prisma.stockReservation.count({
-      where: { productId, status: "ACTIVE" },
-    });
-    expect(activeReservations).toBe(0);
+    // Not paid in time: the scheduled check closes the order and the piece is for sale again.
+    const winner = await prisma.order.findFirstOrThrow({ where: { storeId, status: "PENDING_PAYMENT" } });
+    const past = new Date(Date.now() - 3_600_000);
+    await prisma.order.update({ where: { id: winner.id }, data: { placedAt: past } });
+    await settlePendingOrders();
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: winner.id } })).status).toBe("PENDING_PAYMENT"); // still held
+    await prisma.stockReservation.updateMany({ where: { orderId: winner.id }, data: { expiresAt: past } });
+    await settlePendingOrders();
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: winner.id } })).toMatchObject({ status: "FAILED", paymentStatus: "FAILED" });
+    expect(await prisma.stockReservation.count({ where: { productId, status: "ACTIVE" } })).toBe(0);
   }, 30_000);
 
   it("sweeps expired reservations and restocks PAID orders atomically once on cancellation", async () => {

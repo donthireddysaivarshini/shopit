@@ -21,36 +21,17 @@ export default async function IntegrationsPage({ params }: { params: Promise<{ s
   const byProvider = new Map(rows.map((r) => [r.provider, r]));
   const webhookOrigin = getWebhookOrigin();
 
-  const phase9Enabled = process.env.PHASE_9_PAYMENTS_ENABLED === "true";
-
   const defs: Array<{
     provider: IntegrationCardData["provider"];
     title: string;
     description: string;
   }> = [
-    ...(phase9Enabled
-      ? [
-          {
-            provider: "RAZORPAY" as const,
-            title: "Razorpay",
-            description: "Accept UPI, cards, net banking & wallets directly into your Razorpay account (0% Shopit fee).",
-          },
-        ]
-      : []),
+    { provider: "RAZORPAY", title: "Razorpay", description: "UPI, cards, net banking and wallets. The money goes straight to your own Razorpay account." },
     {
       provider: "PHONEPE",
-      title: "PhonePe v2 OAuth",
-      description: "Standard Checkout v2 using OAuth 2.0 client credentials and authenticated webhooks.",
+      title: "PhonePe",
+      description: "UPI, cards and net banking on the PhonePe page. The money goes straight to your own PhonePe account.",
     },
-    ...(phase9Enabled
-      ? [
-          {
-            provider: "CASHFREE" as const,
-            title: "Cashfree PG v3",
-            description: "Accept UPI, cards & net banking with your Cashfree merchant account.",
-          },
-        ]
-      : []),
     {
       provider: "COD",
       title: "Cash on Delivery (COD)",
@@ -79,7 +60,11 @@ export default async function IntegrationsPage({ params }: { params: Promise<{ s
       lastTestStatus: row?.lastTestStatus ?? null,
       lastTestError: row?.lastTestError ?? null,
       settings: (row?.settings && typeof row.settings === "object" ? row.settings : {}) as IntegrationCardData["settings"],
-      webhookUrl: `${webhookOrigin}/api/webhooks/payments/${d.provider.toLowerCase()}/${storeId}`,
+webhookUrl: row?.webhookToken ? `${webhookOrigin}/api/webhooks/payments/${d.provider.toLowerCase()}/${row.webhookToken}` : null,
+      lastWebhookAt: row?.lastWebhookAt?.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) ?? null,
+      isConnected: Boolean(row?.credentialsEnc),
+      isDefault: row?.isDefault ?? false,
+      hasError: row?.isEnabled === true && row.lastTestStatus === "ERROR",
     };
   });
 

@@ -34,7 +34,7 @@ export function buildSecurityHeadersForHost(
     "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:",
     "connect-src 'self' https:",
     // Videos in a section of the store design; the address is built from a video id only.
-    "frame-src 'self' https://www.youtube-nocookie.com",
+    "frame-src 'self' https://www.youtube-nocookie.com https://api.razorpay.com https://checkout.razorpay.com",
     `frame-ancestors ${frameAncestors}`,
   ].join("; ");
 
