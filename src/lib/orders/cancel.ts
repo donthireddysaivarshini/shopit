@@ -24,6 +24,7 @@ export async function cancelOrder(input: { storeId: string; orderId: string; act
   const live = parcels.filter(isLiveShipment);
   const back = live.length > 0 && live.every((s) => ["RTO_DELIVERED", "LOST"].includes(s.status));
   if (!back && live.some((s) => !NOT_PICKED_UP.includes(s.status))) throw new OrderError(LEFT_THE_SHOP);
+  if (live.some((s) => s.status === "PENDING")) throw new OrderError("A parcel of this order is being booked. Please try again in a few minutes.");
   if (byShopper && live.some((s) => s.status !== "PENDING")) throw new OrderError("Your order is packed already. Please contact the store.");
   if (!back) for (const parcel of live) await cancelWithCourier(parcel);
 

@@ -1,10 +1,17 @@
+import type { ShipmentStatus } from "@/lib/orders/states";
+
 export type ShippingProviderKey = "DELHIVERY" | "SHIPROCKET" | "SELF_SHIP" | "MOCK";
 
+/** The courier said no. The message is for the merchant. Nothing was booked. */
+export class CourierRefusedError extends Error {}
+/** No clear answer: it may have been booked. Ask again later, never book anew. */
+export class CourierUnknownError extends Error {}
+
 export type ServiceabilityResult = {
-  serviceable: boolean;
+  /** UNKNOWN is never shown as "available" and never blocks an order (SHIPPING §3, AC-SHIP-06). */
+  state: "YES" | "NO" | "UNKNOWN";
   codAvailable: boolean;
-  estimatedDays: string;
-  courierName: string;
+  estimatedDays: number | null;
   message: string;
 };
 
@@ -12,15 +19,19 @@ export type CreateShipmentInput = {
   storeId: string;
   orderId: string;
   orderNumber: string;
+  /** Our own id of the parcel. The courier gets it as reference, so a repeated call books nothing new. */
+  shipmentId: string;
   customerName: string;
   customerPhone: string;
   addressLine: string;
   city: string;
+  state: string;
   pincode: string;
   paymentMethod: string;
+  /** Value of the parcel; for cash orders the amount to collect. */
   totalInPaise: number;
   weightGrams: number;
-  items: Array<{ name: string; quantity: number; priceInPaise: number }>;
+  items: Array<{ name: string; sku: string | null; quantity: number; priceInPaise: number }>;
 };
 
 export type CreateShipmentResult = {
@@ -30,26 +41,22 @@ export type CreateShipmentResult = {
   raw?: unknown;
 };
 
+export type TrackingEvent = { status: ShipmentStatus | null; message: string; location: string | null; at: Date };
 export type TrackingResult = {
-  status: "MANIFESTED" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "RTO" | "CANCELLED";
-  location?: string;
-  message: string;
-  raw?: unknown;
+  /** Null: the courier has no news or an unknown code. The parcel keeps its status. */
+  status: ShipmentStatus | null;
+  events: TrackingEvent[];
 };
 
 export interface ShippingProvider {
   readonly providerKey: ShippingProviderKey;
-  checkServiceability(pincode: string): Promise<ServiceabilityResult>;
+  checkServiceability(pincode: string, options?: { cod?: boolean; weightGrams?: number }): Promise<ServiceabilityResult>;
+  /** Throws CourierRefusedError or CourierUnknownError. Safe to repeat with the same shipmentId. */
   createShipment(input: CreateShipmentInput): Promise<CreateShipmentResult>;
   track(awbNumber: string): Promise<TrackingResult>;
   cancel(awbNumber: string): Promise<{ ok: boolean; message: string }>;
-  createReturn(input: {
-    orderNumber: string;
-    customerName: string;
-    customerPhone: string;
-    addressLine: string;
-    city: string;
-    pincode: string;
-  }): Promise<{ reverseAwb: string; raw?: unknown }>;
   testConnection(): Promise<{ ok: boolean; message: string }>;
 }
+
+export const BAD_PINCODE: ServiceabilityResult = { state: "NO", codAvailable: false, estimatedDays: null, message: "Enter a valid 6-digit pincode." };
+export const PINCODE_UNKNOWN: ServiceabilityResult = { state: "UNKNOWN", codAvailable: true, estimatedDays: null, message: "We couldn't check right now. You can still place your order." };

@@ -5,6 +5,8 @@ import type {
   ShippingProvider,
   TrackingResult,
 } from "@/lib/shipping/types";
+import { isValidIndianPincode } from "@/lib/shipping/guards";
+import { BAD_PINCODE, PINCODE_UNKNOWN } from "@/lib/shipping/types";
 
 export type DelhiveryCredentials = {
   apiToken: string;
@@ -32,30 +34,14 @@ export class DelhiveryShippingProvider implements ShippingProvider {
   }
 
   async checkServiceability(pincode: string): Promise<ServiceabilityResult> {
-    if (!/^\d{6}$/.test(pincode)) {
-      return { serviceable: false, codAvailable: false, estimatedDays: "-", courierName: "Delhivery", message: "Invalid 6-digit pincode." };
-    }
+    if (!isValidIndianPincode(pincode)) return BAD_PINCODE;
     try {
-      const res = await fetch(`${this.baseUrl()}/c/api/pin-codes/json/?filter_codes=${pincode}`, {
-        headers: this.headers(),
-      });
-      if (!res.ok) {
-        return { serviceable: true, codAvailable: true, estimatedDays: "3–5 days", courierName: "Delhivery", message: "Standard delivery available." };
-      }
-      const raw = (await res.json()) as { delivery_codes?: Array<{ postal_code?: { cod?: string } }> };
-      const entry = raw.delivery_codes?.[0]?.postal_code;
-      if (!entry) {
-        return { serviceable: false, codAvailable: false, estimatedDays: "-", courierName: "Delhivery", message: `Pincode ${pincode} is not serviceable by Delhivery.` };
-      }
-      return {
-        serviceable: true,
-        codAvailable: entry.cod === "Y",
-        estimatedDays: "3–5 days",
-        courierName: "Delhivery",
-        message: "Delivery available in 3–5 business days.",
-      };
+      const res = await fetch(`${this.baseUrl()}/c/api/pin-codes/json/?filter_codes=${pincode}`, { headers: this.headers(), signal: AbortSignal.timeout(4000) });
+      if (!res.ok) return PINCODE_UNKNOWN;
+      const entry = ((await res.json()) as { delivery_codes?: Array<{ postal_code?: { cod?: string } }> }).delivery_codes?.[0]?.postal_code;
+      return entry ? { state: "YES", codAvailable: entry.cod === "Y", estimatedDays: null, message: "Delivery available." } : { state: "NO", codAvailable: false, estimatedDays: null, message: "We don't deliver to this pincode yet." };
     } catch {
-      return { serviceable: true, codAvailable: true, estimatedDays: "3–5 days", courierName: "Delhivery", message: "Standard delivery available." };
+      return PINCODE_UNKNOWN;
     }
   }
 
@@ -100,23 +86,9 @@ export class DelhiveryShippingProvider implements ShippingProvider {
     };
   }
 
-  async track(awbNumber: string): Promise<TrackingResult> {
-    const res = await fetch(`${this.baseUrl()}/api/v1/packages/json/?waybill=${encodeURIComponent(awbNumber)}`, {
-      headers: this.headers(),
-    });
-    if (!res.ok) return { status: "IN_TRANSIT", message: "Tracking unavailable.", raw: null };
-    const raw = (await res.json()) as { ShipmentData?: Array<{ Shipment?: { Status?: { Status?: string; StatusLocation?: string } } }> };
-    const st = raw.ShipmentData?.[0]?.Shipment?.Status;
-    const label = (st?.Status ?? "").toUpperCase();
-    const status: TrackingResult["status"] =
-      label.includes("DELIVERED")
-        ? "DELIVERED"
-        : label.includes("OUT FOR")
-          ? "OUT_FOR_DELIVERY"
-          : label.includes("RTO")
-            ? "RTO"
-            : "IN_TRANSIT";
-    return { status, location: st?.StatusLocation, message: st?.Status ?? "In transit", raw };
+  /** Not read yet: the store reports the steps itself. */
+  async track(): Promise<TrackingResult> {
+    return { status: null, events: [] };
   }
 
   async cancel(awbNumber: string): Promise<{ ok: boolean; message: string }> {
@@ -126,31 +98,6 @@ export class DelhiveryShippingProvider implements ShippingProvider {
       body: JSON.stringify({ waybill: awbNumber, cancellation: "true" }),
     });
     return { ok: res.ok, message: res.ok ? "Shipment cancelled with Delhivery." : `HTTP ${res.status}` };
-  }
-
-  async createReturn(input: {
-    orderNumber: string;
-    customerName: string;
-    customerPhone: string;
-    addressLine: string;
-    city: string;
-    pincode: string;
-  }): Promise<{ reverseAwb: string; raw?: unknown }> {
-    const created = await this.createShipment({
-      storeId: "return",
-      orderId: input.orderNumber,
-      orderNumber: `RET-${input.orderNumber}`,
-      customerName: input.customerName,
-      customerPhone: input.customerPhone,
-      addressLine: input.addressLine,
-      city: input.city,
-      pincode: input.pincode,
-      paymentMethod: "PREPAID",
-      totalInPaise: 0,
-      weightGrams: 500,
-      items: [{ name: "Return Pickup", quantity: 1, priceInPaise: 0 }],
-    });
-    return { reverseAwb: created.awbNumber, raw: created.raw };
   }
 
   async testConnection(): Promise<{ ok: boolean; message: string }> {

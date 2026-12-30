@@ -1,48 +1,27 @@
 import { randomBytes } from "node:crypto";
-import type {
-  CreateShipmentInput,
-  CreateShipmentResult,
-  ServiceabilityResult,
-  ShippingProvider,
-  TrackingResult,
-} from "@/lib/shipping/types";
+import { isValidIndianPincode } from "@/lib/shipping/guards";
+import { BAD_PINCODE, type CreateShipmentInput, type CreateShipmentResult, type ServiceabilityResult, type ShippingProvider, type TrackingResult } from "@/lib/shipping/types";
 
+/** The store brings or sends the parcel itself. Works also when every courier is down (SH-09). */
 export class SelfShipProvider implements ShippingProvider {
   readonly providerKey = "SELF_SHIP" as const;
 
   async checkServiceability(pincode: string): Promise<ServiceabilityResult> {
-    if (!/^\d{6}$/.test(pincode)) {
-      return { serviceable: false, codAvailable: false, estimatedDays: "-", courierName: "Self-ship", message: "Enter a valid 6-digit pincode." };
-    }
-    return {
-      serviceable: true,
-      codAvailable: true,
-      estimatedDays: "3–6 days",
-      courierName: "Self-ship",
-      message: "Delivery available in 3–6 days.",
-    };
+    return isValidIndianPincode(pincode) ? { state: "YES", codAvailable: true, estimatedDays: null, message: "Delivery available." } : BAD_PINCODE;
   }
 
   async createShipment(input: CreateShipmentInput): Promise<CreateShipmentResult> {
     const awbNumber = `SELF-${randomBytes(4).toString("hex").toUpperCase()}`;
-    return {
-      awbNumber,
-      courierName: "Self-ship",
-      labelUrl: `/api/stores/${input.storeId}/shipments/label?awb=${awbNumber}`,
-      raw: { selfShip: true },
-    };
+    return { awbNumber, courierName: "Self-ship", labelUrl: `/api/stores/${input.storeId}/shipments/label?awb=${awbNumber}` };
   }
 
+  /** Nobody reports steps but the store. */
   async track(): Promise<TrackingResult> {
-    return { status: "IN_TRANSIT", message: "Dispatched via merchant self-shipping." };
+    return { status: null, events: [] };
   }
 
   async cancel(): Promise<{ ok: boolean; message: string }> {
-    return { ok: true, message: "Self-ship consignment cancelled." };
-  }
-
-  async createReturn(input: { orderNumber: string }): Promise<{ reverseAwb: string }> {
-    return { reverseAwb: `SELF-RET-${input.orderNumber}` };
+    return { ok: true, message: "Parcel cancelled." };
   }
 
   async testConnection(): Promise<{ ok: boolean; message: string }> {

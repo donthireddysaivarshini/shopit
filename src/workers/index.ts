@@ -4,6 +4,7 @@ import { createRedisWorkerConnection } from "../lib/redis";
 import { exitOnEnvProblems } from "../lib/env-check";
 import { deliverNotification, sweepNotifications } from "../lib/notifications/outbox";
 import { releaseAbandonedCheckouts } from "../lib/orders/abandoned";
+import { finishWaitingShipments } from "../lib/orders/shipments";
 import { findLatePayments, settlePendingOrders, settlePendingRefunds } from "../lib/payments/reconcile";
 import { processWebhookEvent, sweepWebhookEvents } from "../lib/payments/webhooks";
 import { refreshAllCollections } from "../lib/catalog/collections";
@@ -52,7 +53,7 @@ async function startWorker() {
   const maintenanceWorker = new Worker(
     SHOPIT_QUEUES.MAINTENANCE,
     async (job: Job) => {
-      if (job.name === "inventory.releaseExpired") return releaseAbandonedCheckouts();
+      if (job.name === "inventory.releaseExpired") return { ...(await releaseAbandonedCheckouts()), parcels: await finishWaitingShipments() };
       if (job.name === "collection.refresh") return refreshAllCollections();
       return null;
     },
