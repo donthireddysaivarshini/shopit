@@ -103,18 +103,6 @@ export async function setProductPhotosTx(tx: Tx, storeId: string, productId: str
     WHERE id = ${productId} AND "storeId" = ${storeId}`;
 }
 
-/** For sample products and spreadsheet imports, whose photos are addresses and not uploads. */
-export async function setProductPhotosFromUrlsTx(tx: Tx, storeId: string, productId: string, urls: string[]): Promise<void> {
-  const photos: ProductPhoto[] = [];
-  for (const url of new Set(urls)) {
-    const asset =
-      (await tx.mediaAsset.findFirst({ where: { storeId, url }, select: { id: true } })) ??
-      (await tx.mediaAsset.create({ data: { storeId, url, folder: "products" }, select: { id: true } }));
-    photos.push({ mediaId: asset.id });
-  }
-  await setProductPhotosTx(tx, storeId, productId, photos);
-}
-
 export type MediaUse = { label: string; href: string };
 
 /** Every place that shows the picture, in words the merchant understands. */

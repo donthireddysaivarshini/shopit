@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { thumbnailUrl } from "@/lib/image-sizes";
+import { isDemoStore } from "@/lib/demo-stores";
 import { isPreviewParam } from "@/lib/preview";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { getCanonicalOrigin } from "@/lib/main-address";
@@ -44,7 +45,7 @@ export async function storeMetadata(param: string): Promise<Metadata> {
     openGraph: { siteName: store.name, type: "website", ...(share ? { images: [share] } : {}) },
     ...(icon ? { icons: { icon } } : {}),
     ...(verification && !isPreviewParam(param) ? { verification: { google: verification } } : {}),
-    ...(isPreviewParam(param) ? { robots: { index: false, follow: false } } : {}),
+    ...(isPreviewParam(param) || isDemoStore(store.subdomain) ? { robots: { index: false, follow: false } } : {}),
   };
 }
 

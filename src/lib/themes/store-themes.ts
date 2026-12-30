@@ -128,6 +128,19 @@ export async function ensureStoreThemeTx(tx: Tx, storeId: string, templateKey: s
   await tx.storeTheme.createMany({ data: [{ ...row, role: "DRAFT" }, { ...row, role: "PUBLISHED", publishedAt: new Date() }], skipDuplicates: true });
 }
 
+/** The finished design a new store starts with. Refused as soon as anybody changed or published something. */
+export async function setFirstDesign(storeId: string, templateKey: string, input: ThemeDocument): Promise<boolean> {
+  const manifest = manifestOrFail(templateKey);
+  const { document, problems } = checkDocument(manifest, input, { publishing: true });
+  if (!document) throw new ThemeError("VALIDATION_FAILED", problems[0].message, problems);
+  return prisma.$transaction(async (tx) => {
+    const { draft, published } = await lockTheme(tx, { storeId, templateKey, userId: "" });
+    if (draft.revision !== published.revision || draft.updatedByUserId || published.updatedByUserId) return false;
+    await tx.storeTheme.updateMany({ where: { storeId, templateKey }, data: { document: asJson(document), schemaVersion: manifest.schemaVersion } });
+    return true;
+  });
+}
+
 // ---------- Reading ----------
 
 /** Cached with the tag of the store; publishing empties it. */

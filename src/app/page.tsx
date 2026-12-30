@@ -21,10 +21,12 @@ import { fadeUpIn, liftCard } from "@/lib/design-tokens";
 import { BrandMark, MarketingFooter, MarketingHeader } from "@/components/marketing/marketing-chrome";
 import { PricingGrid, type PricingPlanCard } from "@/components/marketing/pricing-grid";
 import { ScrollReveal } from "@/components/marketing/scroll-reveal";
+import { TemplateThumbnail } from "@/components/marketing/template-thumbnail";
+import { loadDemoUrls } from "@/lib/demo-links";
+import { inTemplateOrder } from "@/lib/demo-stores";
 
 export const dynamic = "force-dynamic";
 
-const DEMO_SUBDOMAINS = ["demo", "atelier-verve"];
 
 const QUICK_STATS = [
   { value: "0%", label: "Extra sales cut", detail: "Keep every rupee from your orders" },
@@ -119,24 +121,19 @@ const FAQS = [
   },
   {
     q: "Can I see how a finished store looks first?",
-    a: "Yes. Click 'View demo store' anytime to browse products, add to cart, and test checkout just like a real customer.",
+    a: "Yes. Click 'View demo store' anytime to browse products, choose sizes and colours, fill a bag and walk through the checkout. A demo shop never places a real order.",
   },
 ];
 
 export default async function MarketingHomePage() {
-  const [templates, plans, demoStores] = await Promise.all([
-    prisma.template.findMany({ orderBy: { createdAt: "asc" } }),
+  const [allTemplates, plans, demoUrls] = await Promise.all([
+    prisma.template.findMany({ where: { isEnabled: true }, orderBy: { createdAt: "asc" } }),
     prisma.plan.findMany({ orderBy: { priceInPaise: "asc" } }),
-    prisma.store.findMany({
-      where: { subdomain: { in: DEMO_SUBDOMAINS }, status: "ACTIVE" },
-      select: { subdomain: true, templateId: true },
-    }),
+    loadDemoUrls(),
   ]);
 
-  // Only link demo stores that exist and use the template they are shown under.
-  const demoUrlByTemplate = new Map(demoStores.map((d) => [d.templateId, getStorefrontUrl(d.subdomain)]));
-  const mainDemo = DEMO_SUBDOMAINS.find((name) => demoStores.some((d) => d.subdomain === name));
-  const mainDemoUrl = mainDemo ? getStorefrontUrl(mainDemo) : null;
+  const templates = inTemplateOrder(allTemplates);
+  const mainDemoUrl = demoUrls[templates.find((t) => demoUrls[t.key])?.key ?? ""] ?? null;
 
   const pricingCards: PricingPlanCard[] = plans.map((p) => ({
     id: p.id,
@@ -468,20 +465,15 @@ export default async function MarketingHomePage() {
                     )}
                   >
                     <div>
-                      <div className="mb-4 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={template.previewImageUrl}
-                          alt={`${template.name} template preview`}
-                          className="h-44 w-full object-cover grayscale transition-all duration-300 group-hover:grayscale-0"
-                        />
+                      <div className="mb-4">
+                        <TemplateThumbnail name={template.name} demoUrl={demoUrls[template.key]} drawing={template.previewImageUrl} />
                       </div>
                       <h3 className="text-base font-medium tracking-tight text-black">{template.name}</h3>
                       <p className="mt-1.5 text-sm leading-relaxed text-neutral-600">{template.description}</p>
                     </div>
                     <div className="mt-5 flex items-center justify-between border-t border-neutral-100 pt-4 text-xs font-medium">
-                      {demoUrlByTemplate.has(template.id) ? (
-                        <a href={demoUrlByTemplate.get(template.id)} className="text-black underline underline-offset-4">
+                      {demoUrls[template.key] ? (
+                        <a href={demoUrls[template.key]} aria-label={`View demo store of ${template.name}`} className="text-black underline underline-offset-4">
                           View demo store ↗
                         </a>
                       ) : (
@@ -489,6 +481,7 @@ export default async function MarketingHomePage() {
                       )}
                       <Link
                         href={`/signup?template=${encodeURIComponent(template.key)}`}
+                        aria-label={`Start with this: ${template.name}`}
                         className="text-neutral-500 transition-colors hover:text-black"
                       >
                         Start with this

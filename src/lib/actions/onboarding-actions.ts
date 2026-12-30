@@ -2,17 +2,14 @@
 
 import { revalidatePath, updateTag } from "next/cache";
 import { prisma } from "@/lib/db";
-import { refreshStoreCollections } from "@/lib/catalog/collections";
-import { recordOpeningStockTx } from "@/lib/inventory";
-import { setProductPhotosFromUrlsTx } from "@/lib/media";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
 import { themeSchema } from "@/lib/theme";
 import { syncLegacyLook, themeTag } from "@/lib/themes/store-themes";
-import { slugify } from "@/lib/store-resolution";
 import { loadReadiness } from "@/lib/launch";
-import { getSampleProductsForCategory } from "@/lib/onboarding";
+import { sampleKitOf } from "@/lib/onboarding";
+import { addSampleCatalogue, removeSamples } from "@/lib/starter/install";
 import { POLICY_TYPES } from "@/lib/policy-templates";
 import { refreshStandardPoliciesTx, rememberTx } from "@/lib/seller";
 import type { Prisma, ProductCardStyle } from "@/generated/prisma/client";
@@ -100,9 +97,11 @@ export async function saveOnboardingBrandAction(
 
 export async function loadSampleProductsAction(storeId: string): Promise<OnboardingActionState> {
   let actorId: string;
+  let templateKey: string;
   try {
     const ctx = await requireStorePermission(storeId, "CATALOG_WRITE");
     actorId = ctx.user.id;
+    templateKey = ctx.store.template.key;
     await assertEntitlement(storeId, "create_product");
   } catch (err) {
     if (err instanceof ForbiddenError || err instanceof EntitlementError) {
@@ -118,57 +117,21 @@ export async function loadSampleProductsAction(storeId: string): Promise<Onboard
     return { error: null, success: "Sample products are already loaded." };
   }
 
-  const profile = await prisma.storeProfile.findUnique({
-    where: { storeId },
-    select: { businessCategory: true, onboardingStep: true },
-  });
-  const presets = getSampleProductsForCategory(profile?.businessCategory);
-
-  await prisma.$transaction(async (tx) => {
-    const created = await tx.product.createManyAndReturn({
-    data: presets.map((item, i) => ({
-      storeId,
-      name: item.name,
-      slug: `${slugify(item.name)}-sample-${i + 1}`,
-      description: item.description,
-      priceInPaise: item.priceInPaise,
-      inventory: item.inventory,
-      isActive: true,
-      status: "ACTIVE",
-      publishedAt: new Date(),
-      isSample: true,
-    })),
-    skipDuplicates: true,
-    select: { id: true, slug: true },
-  });
-    await recordOpeningStockTx(tx, storeId, created.map((p) => p.id), actorId);
-    for (const product of created) {
-      const preset = presets.find((item, i) => `${slugify(item.name)}-sample-${i + 1}` === product.slug);
-      await setProductPhotosFromUrlsTx(tx, storeId, product.id, preset?.images ?? []);
-    }
-  });
-
-  await refreshStoreCollections(storeId);
-  await prisma.storeProfile.upsert({
-    where: { storeId },
-    create: { storeId, sampleProductsLoaded: true, onboardingStep: 4 },
-    update: {
-      sampleProductsLoaded: true,
-      onboardingStep: Math.max(profile?.onboardingStep ?? 1, 4),
-    },
-  });
+  const profile = await prisma.storeProfile.findUnique({ where: { storeId }, select: { businessCategory: true, onboardingStep: true } });
+  const added = await addSampleCatalogue(storeId, actorId, sampleKitOf(profile?.businessCategory) ?? templateKey);
+  await prisma.storeProfile.update({ where: { storeId }, data: { onboardingStep: Math.max(profile?.onboardingStep ?? 1, 4) } });
 
   await logActivity({
     storeId,
     actorUserId: actorId,
     action: "ONBOARDING_SAMPLES_LOADED",
     entityType: "Product",
-    metadata: { count: presets.length },
+    metadata: { count: added },
   });
 
   revalidatePath(`/dashboard/stores/${storeId}/onboarding`);
   revalidatePath(`/dashboard/stores/${storeId}/products`);
-  return { error: null, success: `Loaded ${presets.length} sample products.` };
+  return { error: null, success: `Loaded ${added} sample products.` };
 }
 
 export async function removeSampleProductsAction(storeId: string): Promise<OnboardingActionState> {
@@ -184,34 +147,14 @@ export async function removeSampleProductsAction(storeId: string): Promise<Onboa
     throw err;
   }
 
-  const samples = await prisma.product.findMany({
-    where: { storeId, isSample: true, deletedAt: null },
-    select: { id: true, _count: { select: { orderItems: true } } },
-  });
-
-  for (const prod of samples) {
-    if (prod._count.orderItems > 0) {
-      await prisma.product.update({
-        where: { id: prod.id },
-        data: { isActive: false, status: "ARCHIVED", deletedAt: new Date() },
-      });
-    } else {
-      await prisma.product.delete({ where: { id: prod.id } });
-    }
-  }
-
-  await prisma.storeProfile.upsert({
-    where: { storeId },
-    create: { storeId, sampleProductsLoaded: false },
-    update: { sampleProductsLoaded: false },
-  });
+  const removed = await removeSamples(storeId);
 
   await logActivity({
     storeId,
     actorUserId: actorId,
     action: "ONBOARDING_SAMPLES_REMOVED",
     entityType: "Product",
-    metadata: { count: samples.length },
+    metadata: { count: removed },
   });
 
   revalidatePath(`/dashboard/stores/${storeId}/onboarding`);

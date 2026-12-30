@@ -1,4 +1,6 @@
+import { DEMO_SUBDOMAINS, isDemoStore } from "@/lib/demo-stores";
 import { isPlatformHost, type HostClass } from "@/lib/hosts";
+import { getAppOrigin, getMarketingOrigin, getStorefrontUrl } from "@/lib/storefront-url";
 
 export type SecurityHeaderEntry = {
   key: string;
@@ -23,7 +25,10 @@ export function buildSecurityHeadersForHost(
     !allowSameOriginFraming &&
     (hostClass.kind === "admin" || hostClass.kind === "auth" || hostClass.kind === "app");
   const frameOption = isStrictPlatformHost ? "DENY" : "SAMEORIGIN";
-  const frameAncestors = isStrictPlatformHost ? "'none'" : "'self'";
+  // The template cards on our own pages show the demo shops in small frames. Every other shop stays closed.
+  const isDemo = hostClass.kind === "store_subdomain" && isDemoStore(hostClass.subdomain);
+  const frameAncestors = isStrictPlatformHost ? "'none'" : isDemo ? `'self' ${getMarketingOrigin()} ${getAppOrigin()}` : "'self'";
+  const demoFrames = hostClass.kind === "marketing" || hostClass.kind === "app" ? ` ${DEMO_SUBDOMAINS.map((name) => getStorefrontUrl(name)).join(" ")}` : "";
 
   const csp = [
     "default-src 'self'",
@@ -36,7 +41,7 @@ export function buildSecurityHeadersForHost(
     `script-src 'self' 'unsafe-inline'${ownScriptsOnly ? (nodeEnv === "production" ? "" : " 'unsafe-eval'") : " 'unsafe-eval' https:"}`,
     "connect-src 'self' https:",
     // Videos in a section of the store design; the address is built from a video id only.
-    "frame-src 'self' https://www.youtube-nocookie.com https://api.razorpay.com https://checkout.razorpay.com",
+    `frame-src 'self' https://www.youtube-nocookie.com https://api.razorpay.com https://checkout.razorpay.com${demoFrames}`,
     `frame-ancestors ${frameAncestors}`,
   ].join("; ");
 

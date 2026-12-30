@@ -16,6 +16,7 @@ import { DiscountGoneError } from "@/lib/discounts/redemptions";
 import { OutOfStockError } from "@/lib/inventory";
 import { formatPaise } from "@/lib/money";
 import { grantOrderAccess } from "@/lib/order-access";
+import { isDemoStore } from "@/lib/demo-stores";
 import { placeOrderTx, type OrderAddress } from "@/lib/orders/place-order";
 import { startPaymentAttempt } from "@/lib/payments/attempts";
 import { getOrigin } from "@/lib/request-origin";
@@ -55,6 +56,7 @@ export async function checkoutAction(subdomainParam: string, _prev: CheckoutStat
   const target = await getActionStore(subdomainParam);
   if (!target) return { error: "This store is not currently accepting orders." };
   if (target.isPreview) return { error: "This is a preview. Open your live store to place an order." };
+  if (isDemoStore(target.store.subdomain)) return { error: "This is a demo shop, so no order was placed. In your own shop the order would be made now." };
   const { storeId } = target;
 
   const parsed = inputSchema.safeParse(Object.fromEntries(formData));

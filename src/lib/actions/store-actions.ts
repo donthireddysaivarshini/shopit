@@ -9,6 +9,7 @@ import { ensureStoreThemeTx } from "@/lib/themes/store-themes";
 import { createSystemCollectionsTx } from "@/lib/catalog/collections";
 import { ForbiddenError, requireUser, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
+import { installStarterKit } from "@/lib/starter/install";
 import { slugify, isReservedSubdomain } from "@/lib/store-resolution";
 import { extractAndValidateCustomFields } from "@/lib/custom-fields";
 import { getStoreRootDomain } from "@/lib/hosts";
@@ -36,7 +37,7 @@ export async function createStoreAction(_prevState: FormState, formData: FormDat
     return { error: `"${requestedSubdomain}" is reserved. Please choose another subdomain.` };
   }
 
-  const template = await prisma.template.findUnique({ where: { id: templateId } });
+  const template = await prisma.template.findFirst({ where: { id: templateId, isEnabled: true } });
   if (!template) {
     return { error: "Please select a valid template." };
   }
@@ -107,6 +108,15 @@ export async function createStoreAction(_prevState: FormState, formData: FormDat
     entityId: store.id,
     metadata: { name, subdomain: requestedSubdomain },
   });
+
+  if (formData.get("withSamples") === "on") {
+    // The store exists already; without its samples it is still a working store, and the wizard can load them again.
+    try {
+      await installStarterKit({ storeId: store.id, userId: user.id, templateKey: template.key });
+    } catch (err) {
+      console.error("[store] starter content not added:", store.id, err instanceof Error ? err.message : err);
+    }
+  }
 
   redirect(`/dashboard/stores/${store.id}`);
 }

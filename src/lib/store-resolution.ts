@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { prisma } from "@/lib/db";
 import { cacheVerifiedDomainMapping, getCachedDomainSubdomain } from "@/lib/domains";
+import { isDemoStore } from "@/lib/demo-stores";
 import { isPreviewParam, isSharedPreviewParam, previewStoreId } from "@/lib/preview";
 import { isValidPreviewKey, PREVIEW_COOKIE } from "@/lib/preview-key";
 
@@ -111,5 +112,5 @@ const RESERVED_SUBDOMAINS = new Set([
 ]);
 
 export function isReservedSubdomain(subdomain: string): boolean {
-  return RESERVED_SUBDOMAINS.has(subdomain);
+  return RESERVED_SUBDOMAINS.has(subdomain) || isDemoStore(subdomain);
 }

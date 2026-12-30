@@ -5,8 +5,9 @@ import { createStoreAction, type FormState } from "@/lib/actions/store-actions";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import clsx from "clsx";
+import { TemplateThumbnail } from "@/components/marketing/template-thumbnail";
 
-type TemplateOption = { id: string; key: string; name: string; description: string };
+type TemplateOption = { id: string; key: string; name: string; description: string; previewImageUrl: string };
 
 const initialState: FormState = { error: null };
 
@@ -14,10 +15,12 @@ export function CreateStoreForm({
   templates,
   storeRootDomain,
   initialTemplateKey,
+  demoUrls,
 }: {
   templates: TemplateOption[];
   storeRootDomain: string;
   initialTemplateKey?: string;
+  demoUrls: Record<string, string>;
 }) {
   const [state, formAction, pending] = useActionState(createStoreAction, initialState);
   const [selectedTemplateId, setSelectedTemplateId] = useState(
@@ -98,31 +101,43 @@ export function CreateStoreForm({
       </div>
 
       <div>
-        <Label htmlFor="templateId">Choose a template</Label>
+        <p className="mb-1.5 text-sm font-medium text-neutral-700">Choose a template</p>
         <input type="hidden" name="templateId" value={selectedTemplateId} />
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {templates.map((template) => (
-            <button
+            <div
               key={template.id}
-              type="button"
-              onClick={() => setSelectedTemplateId(template.id)}
               className={clsx(
-                "rounded-lg border p-4 text-left transition-colors",
-                selectedTemplateId === template.id
-                  ? "border-black ring-1 ring-black"
-                  : "border-neutral-200 hover:border-neutral-300"
+                "flex flex-col rounded-xl border p-3 transition-colors",
+                selectedTemplateId === template.id ? "border-black ring-1 ring-black" : "border-neutral-200 hover:border-neutral-300"
               )}
             >
-              <p className="font-medium text-neutral-900">{template.name}</p>
-              <p className="mt-1 text-xs text-neutral-500">{template.description}</p>
-            </button>
+              <button type="button" aria-pressed={selectedTemplateId === template.id} onClick={() => setSelectedTemplateId(template.id)} className="flex-1 text-left">
+                <TemplateThumbnail name={template.name} demoUrl={demoUrls[template.key]} drawing={template.previewImageUrl} />
+                <span className="mt-3 block font-medium text-neutral-900">{template.name}</span>
+                <span className="mt-1 block text-xs text-neutral-500">{template.description}</span>
+              </button>
+              {demoUrls[template.key] && (
+                <a href={demoUrls[template.key]} target="_blank" rel="noreferrer" aria-label={`View demo store of ${template.name}`} className="mt-3 text-xs font-medium underline underline-offset-4">
+                  View demo store ↗
+                </a>
+              )}
+            </div>
           ))}
         </div>
       </div>
 
+      <label className="flex items-start gap-3 rounded-xl border border-neutral-200 p-4 text-sm">
+        <input type="checkbox" name="withSamples" defaultChecked className="mt-0.5 h-4 w-4" />
+        <span>
+          <span className="block font-medium text-neutral-900">Start with sample products and photos</span>
+          <span className="mt-0.5 block text-xs text-neutral-500">Your shop looks finished from the first minute. Change what you like and remove the samples with one click before you open.</span>
+        </span>
+      </label>
+
       {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
       <Button type="submit" disabled={pending}>
-        {pending ? "Creating..." : "Create store"}
+        {pending ? "Setting up your store..." : "Create store"}
       </Button>
     </form>
   );
