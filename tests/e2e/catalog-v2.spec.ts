@@ -40,7 +40,7 @@ test("Merchant creates 2-axis matrix product, collections, exports/imports CSV &
   await expect(page.getByText("S / Black")).toBeVisible();
 
   // A photo from the computer, tied to one colour.
-  await page.locator('input[type="file"]').setInputFiles({ name: "tee.png", mimeType: "image/png", buffer: PNG });
+  await page.getByLabel("Upload photos").setInputFiles({ name: "tee.png", mimeType: "image/png", buffer: PNG });
   await page.getByLabel("Description of photo 1").fill("White tee, front");
   await page.getByLabel("Photo 1 is shown for").selectOption({ label: "White" });
 
