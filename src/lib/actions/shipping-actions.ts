@@ -1,22 +1,24 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
-import { isOnline } from "@/lib/payments/attempts";
-import { RefundError, refundOrder } from "@/lib/payments/refunds";
-import { returnOrderStockTx } from "@/lib/inventory";
+import { moveReturn, refundReturn, resolveExchange } from "@/lib/orders/returns";
+import { OrderError, type Actor } from "@/lib/orders/service";
+import { createShipment, moveShipment } from "@/lib/orders/shipments";
+import { RefundError } from "@/lib/payments/refunds";
+import type { StorePermission } from "@/lib/rbac";
+import { validateTrackingUrl } from "@/lib/shipping/guards";
 import {
   buildShippingAdapter,
   decryptShippingCredentials,
   encryptShippingCredentials,
-  getStoreShippingAdapter,
   maskShippingCredentials,
   SUPPORTED_SHIPPING_PROVIDERS,
 } from "@/lib/shipping/registry";
 import type { ShippingProviderKey } from "@/lib/shipping/types";
-import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 
 export async function saveShippingIntegrationAction(
   storeId: string,
@@ -114,121 +116,46 @@ export async function testShippingIntegrationAction(
   return adapter.testConnection();
 }
 
-export async function createOrderShipmentAction(
-  storeId: string,
-  orderId: string,
-  preferredProvider?: ShippingProviderKey
-): Promise<{ ok: boolean; awbNumber?: string; error?: string }> {
-  let actorId: string;
+type ShipResult = { ok: boolean; awbNumber?: string; error?: string };
+
+const parcelSchema = z.object({
+  provider: z.enum(["DELHIVERY", "SHIPROCKET", "SELF_SHIP", "MOCK"]).optional(),
+  items: z.array(z.object({ orderItemId: z.string().min(1).max(60), quantity: z.number().int().min(0).max(999) })).max(100).optional(),
+  own: z.object({
+    courierName: z.string().trim().min(2, "Enter who delivers the parcel.").max(80),
+    trackingNumber: z.string().trim().max(60).regex(/^[\w./-]*$/, "The tracking number can hold letters, numbers and - . / only."),
+    trackingUrl: z.string().trim().max(500).refine((v) => v === "" || validateTrackingUrl(v) !== null, "The tracking link has to start with https://.").transform((v) => validateTrackingUrl(v)),
+  }).optional(),
+});
+
+/** Runs an order step for staff and turns refusals into messages. */
+async function asStaff<T extends object>(storeId: string, permission: StorePermission, orderPages: boolean, work: (actor: Actor & { userId: string }) => Promise<T>): Promise<T & { ok: boolean; error?: string }> {
   try {
-    const ctx = await requireStorePermission(storeId, "ORDERS_FULFILL");
-    actorId = ctx.user.id;
+    const { user } = await requireStorePermission(storeId, permission);
+    const result = await work({ type: "STAFF", userId: user.id });
+    if (orderPages) for (const page of ["orders", "returns", "inventory"]) revalidatePath(`/dashboard/stores/${storeId}/${page}`, "layout");
+    return { ok: true, ...result };
   } catch (err) {
-    if (err instanceof ForbiddenError) return { ok: false, error: err.message };
+    if (err instanceof ForbiddenError || err instanceof OrderError || err instanceof RefundError) return { ok: false, error: err.message } as T & { ok: boolean; error?: string };
+    if (err instanceof z.ZodError) return { ok: false, error: err.issues[0].message } as T & { ok: boolean; error?: string };
     throw err;
   }
-
-  const order = await prisma.order.findFirst({
-    where: { id: orderId, storeId },
-    include: { items: true, shipments: true },
-  });
-  if (!order) return { ok: false, error: "Order not found." };
-  if (order.shipments.some((s) => s.status !== "CANCELLED")) {
-    return { ok: false, error: "An active shipment already exists for this order." };
-  }
-
-  const addr = (order.shippingAddress ?? {}) as { addressLine?: string; city?: string; pincode?: string };
-  const adapter = await getStoreShippingAdapter(storeId, preferredProvider);
-  const created = await adapter.createShipment({
-    storeId,
-    orderId: order.id,
-    orderNumber: order.orderNumber,
-    customerName: order.customerName,
-    customerPhone: order.customerPhone,
-    addressLine: addr.addressLine ?? "",
-    city: addr.city ?? "",
-    pincode: addr.pincode ?? "560001",
-    paymentMethod: order.paymentMethod,
-    totalInPaise: order.totalInPaise,
-    weightGrams: 500,
-    items: order.items.map((i) => ({
-      name: i.productNameSnapshot,
-      quantity: i.quantity,
-      priceInPaise: i.priceInPaiseSnapshot,
-    })),
-  });
-
-  await prisma.$transaction(async (tx) => {
-    const shipment = await tx.shipment.create({
-      data: {
-        storeId,
-        orderId: order.id,
-        provider: adapter.providerKey,
-        awbNumber: created.awbNumber,
-        courierName: created.courierName,
-        status: "MANIFESTED",
-        labelUrl: created.labelUrl,
-        codAmountInPaise: order.paymentMethod === "COD" ? order.totalInPaise : 0,
-        rawResponse: created.raw as object | undefined,
-      },
-    });
-    await tx.shipmentEvent.create({
-      data: {
-        shipmentId: shipment.id,
-        status: "MANIFESTED",
-        message: `Shipment created with ${created.courierName} (AWB: ${created.awbNumber}).`,
-      },
-    });
-    await tx.order.update({
-      where: { id: order.id },
-      data: {
-        status: "READY_TO_SHIP",
-        courierName: created.courierName,
-        trackingNumber: created.awbNumber,
-      },
-    });
-    await tx.orderEvent.create({
-      data: {
-        orderId: order.id,
-        storeId,
-        type: "TRACKING_UPDATED",
-        fromStatus: order.status,
-        toStatus: "READY_TO_SHIP",
-        message: `Shipped via ${created.courierName} · AWB ${created.awbNumber}`,
-        actorUserId: actorId,
-      },
-    });
-  }, { maxWait: 15_000, timeout: 30_000 });
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "SHIPMENT_CREATED",
-    entityType: "Order",
-    entityId: order.id,
-    metadata: { awbNumber: created.awbNumber, courier: created.courierName },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/orders`);
-  revalidatePath(`/dashboard/stores/${storeId}/orders/${order.id}`);
-  revalidatePath(`/dashboard/stores/${storeId}/returns`);
-  return { ok: true, awbNumber: created.awbNumber };
 }
 
-export async function bulkShipOrdersAction(
-  storeId: string,
-  orderIds: string[]
-): Promise<{ shipped: number; failed: number }> {
-  await requireStorePermission(storeId, "ORDERS_FULFILL");
-  const capped = orderIds.slice(0, 50);
-  let shipped = 0;
-  let failed = 0;
-  for (const id of capped) {
-    const res = await createOrderShipmentAction(storeId, id);
-    if (res.ok) shipped += 1;
-    else failed += 1;
-  }
-  return { shipped, failed };
+export async function createOrderShipmentAction(storeId: string, orderId: string, input: z.input<typeof parcelSchema> = {}): Promise<ShipResult> {
+  return asStaff(storeId, "ORDERS_FULFILL", true, async (actor) => {
+    const { awbNumber } = await createShipment({ storeId, orderId, actor, ...parcelSchema.parse(input) });
+    await logActivity({ storeId, actorUserId: actor.userId, action: "SHIPMENT_CREATED", entityType: "Order", entityId: orderId, metadata: { awbNumber } });
+    return { awbNumber };
+  });
+}
+
+/** Steps staff report for a parcel. */
+export async function updateShipmentStatusAction(storeId: string, shipmentId: string, to: string): Promise<{ ok: boolean; error?: string }> {
+  return asStaff(storeId, "ORDERS_FULFILL", true, async (actor) => {
+    await moveShipment({ storeId, shipmentId, to: z.enum(["PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "UNDELIVERED", "RTO_INITIATED", "RTO_DELIVERED", "CANCELLED", "LOST"]).parse(to), actor });
+    return {};
+  });
 }
 
 export async function markCodRemittedAction(
@@ -259,156 +186,32 @@ export async function markCodRemittedAction(
   return { ok: true };
 }
 
-function phoneTail(p: string): string {
-  const d = p.replace(/\D/g, "");
-  return d.length > 10 ? d.slice(-10) : d;
+const returnMoveSchema = z.object({
+  to: z.enum(["APPROVED", "PICKUP_SCHEDULED", "RECEIVED", "REJECTED"]),
+  note: z.string().trim().max(500).optional(),
+  sellable: z.array(z.object({ orderItemId: z.string().min(1).max(60), quantity: z.number().int().min(0).max(999) })).max(100).optional(),
+});
+
+/** AC-RET-01, 02. "Refunded" is not here: it follows from the refund (PO-STAT-09). */
+export async function updateReturnRequestAction(storeId: string, returnId: string, input: z.input<typeof returnMoveSchema>): Promise<{ ok: boolean; error?: string }> {
+  return asStaff(storeId, "ORDERS_CANCEL_REFUND", true, async (actor) => {
+    await moveReturn({ storeId, returnId, actor, ...returnMoveSchema.parse(input) });
+    return {};
+  });
 }
 
-export async function requestOrderReturnAction(
-  subdomainParam: string,
-  orderNumber: string,
-  phone: string,
-  reason: string
-): Promise<{ ok: boolean; error?: string; returnId?: string }> {
-  const target = await getActionStore(subdomainParam);
-  if (!target || target.isPreview) return { ok: false, error: STORE_UNAVAILABLE };
-  const { storeId } = target;
-
-  const cleanReason = reason.trim();
-  if (!cleanReason || cleanReason.length < 3) {
-    return { ok: false, error: "Please describe why you are requesting a return." };
-  }
-
-  const order = await prisma.order.findFirst({
-    where: { storeId, orderNumber: { equals: orderNumber.trim(), mode: "insensitive" } },
-    include: { items: true, returnRequests: true },
+export async function refundReturnAction(storeId: string, returnId: string, input: { amountInPaise: number; manualReference?: string }): Promise<{ ok: boolean; error?: string; message?: string }> {
+  return asStaff(storeId, "ORDERS_CANCEL_REFUND", true, async (actor) => {
+    const data = z.object({ amountInPaise: z.number().int().positive("Enter the amount."), manualReference: z.string().trim().min(3, "Enter the bank or UPI reference.").max(100).optional() }).parse(input);
+    const refund = await refundReturn({ storeId, returnId, ...data, actorUserId: actor.userId });
+    if (refund.status === "FAILED") throw new OrderError(refund.message);
+    return { message: refund.message };
   });
-  if (!order || phoneTail(order.customerPhone) !== phoneTail(phone)) {
-    return { ok: false, error: "Order number and phone number did not match." };
-  }
-  if (!["DELIVERED", "FULFILLED", "SHIPPED"].includes(order.status)) {
-    return { ok: false, error: "Returns can only be requested for shipped or delivered orders." };
-  }
-  if (order.returnRequests.some((r) => r.status !== "REJECTED")) {
-    return { ok: false, error: "A return request already exists for this order." };
-  }
-
-  const created = await prisma.$transaction(async (tx) => {
-    const req = await tx.returnRequest.create({
-      data: {
-        storeId,
-        orderId: order.id,
-        customerPhone: order.customerPhone,
-        reason: cleanReason,
-        status: "REQUESTED",
-        refundAmountInPaise: order.totalInPaise,
-        items: {
-          create: order.items.map((item) => ({ orderItemId: item.id, quantity: item.quantity })),
-        },
-      },
-    });
-    await tx.order.update({ where: { id: order.id }, data: { status: "RETURN_REQUESTED" } });
-    await tx.orderEvent.create({
-      data: {
-        orderId: order.id,
-        storeId,
-        type: "STATUS_CHANGED",
-        fromStatus: order.status,
-        toStatus: "RETURN_REQUESTED",
-        message: `Customer requested return: ${cleanReason}`,
-      },
-    });
-    return req;
-  });
-
-  return { ok: true, returnId: created.id };
 }
 
-export async function updateReturnRequestAction(
-  storeId: string,
-  returnId: string,
-  nextStatus: "APPROVED" | "PICKUP_SCHEDULED" | "RECEIVED" | "REFUNDED" | "REJECTED"
-): Promise<{ ok: boolean; error?: string }> {
-  let actorId: string;
-  try {
-    const ctx = await requireStorePermission(storeId, "ORDERS_CANCEL_REFUND");
-    actorId = ctx.user.id;
-  } catch (err) {
-    if (err instanceof ForbiddenError) return { ok: false, error: err.message };
-    throw err;
-  }
-
-  const ret = await prisma.returnRequest.findFirst({
-    where: { id: returnId, storeId },
-    include: { order: true },
+export async function resolveExchangeAction(storeId: string, returnId: string): Promise<{ ok: boolean; error?: string }> {
+  return asStaff(storeId, "ORDERS_CANCEL_REFUND", true, async (actor) => {
+    await resolveExchange(storeId, returnId, actor);
+    return {};
   });
-  if (!ret) return { ok: false, error: "Return request not found." };
-
-  let reverseAwb = ret.reverseAwb;
-  if (nextStatus === "PICKUP_SCHEDULED" && !reverseAwb) {
-    const addr = (ret.order.shippingAddress ?? {}) as { addressLine?: string; city?: string; pincode?: string };
-    const adapter = await getStoreShippingAdapter(storeId);
-    const pickup = await adapter.createReturn({
-      orderNumber: ret.order.orderNumber,
-      customerName: ret.order.customerName,
-      customerPhone: ret.order.customerPhone,
-      addressLine: addr.addressLine ?? "",
-      city: addr.city ?? "",
-      pincode: addr.pincode ?? "560001",
-    });
-    reverseAwb = pickup.reverseAwb;
-  }
-
-  if (nextStatus === "REFUNDED") {
-    // A return counts as refunded only when the money really went back (PO-STAT-09).
-    const wanted = ret.refundAmountInPaise || ret.order.totalInPaise;
-    const done = await prisma.refund.aggregate({ _sum: { amountInPaise: true }, where: { storeId, orderId: ret.orderId, status: "PROCESSED" } });
-    if ((done._sum.amountInPaise ?? 0) < wanted) {
-      if (!isOnline(ret.order.paymentMethod)) return { ok: false, error: "Send the money back first and record the bank or UPI reference under Refund on the order page." };
-      // After a refused refund the next click is a new refund; while one is open it stays the same one.
-      const refused = await prisma.refund.count({ where: { storeId, orderId: ret.orderId, status: "FAILED" } });
-      try {
-        const refund = await refundOrder({ storeId, orderId: ret.orderId, amountInPaise: wanted, reason: `Return refund (${ret.reason})`, method: "GATEWAY", key: `return_${ret.id}_${refused}`, actorUserId: actorId });
-        if (refund.status !== "PROCESSED") return { ok: false, error: refund.message };
-      } catch (err) {
-        if (err instanceof RefundError) return { ok: false, error: err.message };
-        throw err;
-      }
-    }
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.returnRequest.update({
-      where: { id: ret.id },
-      data: { status: nextStatus, reverseAwb },
-    });
-
-    if (nextStatus === "RECEIVED" || nextStatus === "REFUNDED") {
-      const { restockedUnits } = await returnOrderStockTx(tx, {
-        orderId: ret.orderId,
-        reason: "RETURN_RESTOCKED",
-        actorUserId: actorId,
-      });
-      if (restockedUnits > 0) {
-        await tx.orderEvent.create({
-          data: {
-            orderId: ret.orderId,
-            storeId,
-            type: "INVENTORY_RESTOCKED",
-            message: "Inventory restocked on return receipt.",
-            actorUserId: actorId,
-          },
-        });
-      }
-      await tx.order.update({
-        where: { id: ret.orderId },
-        data: { status: "RETURNED" },
-      });
-    }
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/returns`);
-  revalidatePath(`/dashboard/stores/${storeId}/orders`);
-  revalidatePath(`/dashboard/stores/${storeId}/orders/${ret.orderId}`);
-  return { ok: true };
 }

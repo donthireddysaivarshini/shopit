@@ -50,7 +50,7 @@ export async function checkoutAction(subdomainParam: string, _prev: CheckoutStat
   const target = await getActionStore(subdomainParam);
   if (!target) return { error: "This store is not currently accepting orders." };
   if (target.isPreview) return { error: "This is a preview. Open your live store to place an order." };
-  const { store, storeId } = target;
+  const { storeId } = target;
 
   const parsed = inputSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
@@ -66,6 +66,16 @@ export async function checkoutAction(subdomainParam: string, _prev: CheckoutStat
   const earlier = await prisma.order.findUnique({ where: byKey, select: { id: true } });
   if (earlier) return open(earlier.id) as never;
 
+  const result = await placeFromBag(subdomainParam, target, data, formData, byKey, open);
+  // The other click may have finished in between and emptied the bag or sold the last piece: that is no refusal (AC-CHK-02).
+  const first = result.error === null ? null : await prisma.order.findUnique({ where: byKey, select: { id: true } });
+  return first ? (open(first.id) as never) : result;
+}
+
+type ActionStore = NonNullable<Awaited<ReturnType<typeof getActionStore>>>;
+type OrderKey = { storeId_idempotencyKey: { storeId: string; idempotencyKey: string } };
+
+async function placeFromBag(subdomainParam: string, { store, storeId }: ActionStore, data: z.infer<typeof inputSchema>, formData: FormData, byKey: OrderKey, open: (orderId: string, query?: string) => Promise<void>): Promise<CheckoutState> {
   const stateCode = stateCodeOf(data.state)!;
   const shippingAddress: OrderAddress = {
     recipientName: data.customerName, phone: data.customerPhone, addressLine: data.addressLine, addressLine2: data.addressLine2, landmark: data.landmark,

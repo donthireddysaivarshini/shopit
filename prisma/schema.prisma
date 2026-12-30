@@ -1333,6 +1333,8 @@ model Order {
   status             OrderStatus         @default(PENDING_PAYMENT)
   paymentMethod      String              @default("PHONEPE")
   paymentStatus      String              @default("PENDING") // "PENDING" | "PAID" | "FAILED" | "REFUNDED"
+  /// Follows from the parcels, never set by hand: "UNFULFILLED" | "PARTIALLY_FULFILLED" | "FULFILLED" | "IN_TRANSIT" | "DELIVERED" | "RTO" | "RETURNED"
+  fulfillmentStatus  String              @default("UNFULFILLED")
   /// Raise by one to cancel every private order link sent earlier (AU-10).
   accessVersion      Int                 @default(1)
   source             String              @default("STOREFRONT") // "STOREFRONT" | "MANUAL" | "WHATSAPP"
@@ -1352,6 +1354,10 @@ model Order {
   billingAddress     Json?
   customerNote       String?
   placedAt           DateTime            @default(now())
+  paidAt             DateTime?
+  cancelledAt        DateTime?
+  cancelReason       String?
+  cancelledBy        String? // "STAFF" | "CUSTOMER" | "SYSTEM"
   /// Made with the checkout page, so that two clicks give one order.
   idempotencyKey     String?
   discountRedemption DiscountRedemption?
@@ -1378,29 +1384,31 @@ model Order {
 }
 
 model OrderEvent {
-  id          String   @id @default(cuid())
-  orderId     String
-  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  storeId     String
-  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  type        String // "CREATED" | "PAYMENT_CONFIRMED" | "STATUS_CHANGED" | "TRACKING_UPDATED" | "CANCELLED" | "REFUNDED" | "INVENTORY_RESTOCKED" | "NOTE_ADDED"
-  fromStatus  String?
-  toStatus    String?
-  message     String
-  actorUserId String?
-  metadata    Json?
-  createdAt   DateTime @default(now())
+  id                String   @id @default(cuid())
+  orderId           String
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  storeId           String
+  store             Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  type              String // "CREATED" | "PAYMENT_CONFIRMED" | "STATUS_CHANGED" | "TRACKING_UPDATED" | "CANCELLED" | "REFUNDED" | "INVENTORY_RESTOCKED" | "NOTE_ADDED"
+  fromStatus        String?
+  toStatus          String?
+  message           String
+  actorUserId       String?
+  actorType         String   @default("SYSTEM") // "SYSTEM" | "STAFF" | "CUSTOMER" | "WEBHOOK"
+  isCustomerVisible Boolean  @default(false)
+  metadata          Json?
+  createdAt         DateTime @default(now())
 
   @@index([orderId, createdAt(sort: Desc)])
   @@index([storeId, type, createdAt(sort: Desc)])
 }
 
 model OrderItem {
-  id                     String       @id @default(cuid())
+  id                     String         @id @default(cuid())
   orderId                String
-  order                  Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order                  Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
   productId              String?
-  product                Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+  product                Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
   variantId              String?
   variantLabelSnapshot   String?
   productNameSnapshot    String
@@ -1415,10 +1423,15 @@ model OrderItem {
   optionValuesSnapshot   Json?
   mrpInPaiseSnapshot     Int?
   /// Share of the discount of the order.
-  discountInPaise        Int          @default(0)
+  discountInPaise        Int            @default(0)
   /// Tax inside the goods of this line. Null for orders from before Phase 8.
   taxInPaise             Int?
+  /// Pieces in a parcel that is on its way or delivered.
+  fulfilledQuantity      Int            @default(0)
+  returnedQuantity       Int            @default(0)
+  refundedInPaise        Int            @default(0)
   returnItems            ReturnItem[]
+  shipmentItems          ShipmentItem[]
 }
 
 // ---------- GST Invoicing Engine (Phase 14 / M12) ----------
@@ -1459,7 +1472,7 @@ model Invoice {
   store           Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
   orderId         String        @unique
   order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  invoiceNumber   String        @unique
+  invoiceNumber   String
   financialYear   String
   type            String        @default("TAX_INVOICE") // "TAX_INVOICE" | "BILL_OF_SUPPLY"
   sellerGstin     String?
@@ -1477,6 +1490,7 @@ model Invoice {
   lines           InvoiceLine[]
   creditNotes     CreditNote[]
 
+  @@unique([storeId, invoiceNumber])
   @@index([storeId, issuedAt(sort: Desc)])
 }
 
@@ -1505,7 +1519,10 @@ model CreditNote {
   invoice          Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   orderId          String
   order            Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  creditNoteNumber String   @unique
+  creditNoteNumber String
+  /// One per refund; empty for a cash order that came back unpaid.
+  refundId         String?  @unique
+  refund           Refund?  @relation(fields: [refundId], references: [id], onDelete: SetNull)
   financialYear    String
   reason           String
   taxableInPaise   Int
@@ -1515,6 +1532,7 @@ model CreditNote {
   totalInPaise     Int
   issuedAt         DateTime @default(now())
 
+  @@unique([storeId, creditNoteNumber])
   @@index([storeId, issuedAt(sort: Desc)])
   @@index([orderId])
 }
@@ -1547,7 +1565,7 @@ model Shipment {
   provider         String // "DELHIVERY" | "SHIPROCKET" | "SELF_SHIP" | "MOCK"
   awbNumber        String
   courierName      String
-  status           String          @default("MANIFESTED") // "MANIFESTED" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "RTO" | "CANCELLED"
+  status           String          @default("PENDING") // PENDING BOOKED PICKUP_SCHEDULED PICKED_UP IN_TRANSIT OUT_FOR_DELIVERY DELIVERED UNDELIVERED RTO_INITIATED RTO_DELIVERED CANCELLED LOST
   labelUrl         String?
   pickupDate       DateTime?
   codAmountInPaise Int             @default(0)
@@ -1555,6 +1573,11 @@ model Shipment {
   codRemittedAt    DateTime?
   codUtr           String?
   rawResponse      Json?
+  direction        String          @default("FORWARD") // "FORWARD" | "REVERSE"
+  trackingUrl      String?
+  shippedAt        DateTime?
+  deliveredAt      DateTime?
+  items            ShipmentItem[]
   events           ShipmentEvent[]
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
@@ -1563,6 +1586,18 @@ model Shipment {
   @@index([storeId, codAmountInPaise, codRemitted])
   @@index([orderId])
   @@index([awbNumber])
+}
+
+/// Which pieces of an order are in a parcel.
+model ShipmentItem {
+  shipmentId  String
+  shipment    Shipment  @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  orderItemId String
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  quantity    Int
+
+  @@id([shipmentId, orderItemId])
+  @@index([orderItemId])
 }
 
 model ShipmentEvent {
@@ -1589,7 +1624,15 @@ model ReturnRequest {
   refundAmountInPaise Int          @default(0)
   reverseAwb          String?
   notes               String?
+  type                String       @default("RETURN") // "RETURN" | "EXCHANGE"
+  resolution          String       @default("REFUND") // "REFUND" | "EXCHANGE"
+  customerId          String?
+  /// Ids of MediaAsset.
+  photos              Json?
+  requestedAt         DateTime     @default(now())
+  resolvedAt          DateTime?
   items               ReturnItem[]
+  refunds             Refund[]
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 
@@ -1690,29 +1733,32 @@ model Payment {
 }
 
 model Refund {
-  id               String    @id @default(cuid())
+  id               String         @id @default(cuid())
   storeId          String
-  store            Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store            Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
   orderId          String
-  order            Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order            Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
   paymentId        String
-  payment          Payment   @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  payment          Payment        @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   amountInPaise    Int
   reason           String?
-  status           String    @default("PENDING") // "PENDING" | "PROCESSED" | "FAILED"
+  status           String         @default("PENDING") // "PENDING" | "PROCESSED" | "FAILED"
   provider         String
   /// "GATEWAY", or "MANUAL" for money the merchant sent back outside a gateway.
-  method           String    @default("GATEWAY")
+  method           String         @default("GATEWAY")
   /// Bank or UPI reference of a manual refund.
   manualReference  String?
   processedAt      DateTime?
   failureMessage   String?
   providerRefundId String?
-  idempotencyKey   String    @unique
+  idempotencyKey   String         @unique
   rawResponse      Json?
   createdByUserId  String?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  returnRequestId  String?
+  returnRequest    ReturnRequest? @relation(fields: [returnRequestId], references: [id], onDelete: SetNull)
+  creditNote       CreditNote?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
   @@index([storeId, orderId])
   @@index([paymentId])

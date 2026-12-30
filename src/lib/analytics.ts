@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { escapeCsvCell } from "@/lib/orders";
 
-const PAID_STATUSES = ["PAID", "CONFIRMED", "READY_TO_SHIP", "SHIPPED", "FULFILLED", "DELIVERED"] as const;
+const PAID_STATUSES = ["PAID", "CONFIRMED", "READY_TO_SHIP", "SHIPPED", "DELIVERED", "RETURN_REQUESTED"] as const;
 
 export async function getRevenueSeries(storeId: string, days = 30): Promise<{ date: string; revenueInPaise: number }[]> {
   const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);

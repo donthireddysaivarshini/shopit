@@ -4,6 +4,7 @@ import type { Bag } from "@/lib/checkout/bag";
 import type { Buyer, Quote } from "@/lib/checkout/quote";
 import { checkDiscountTx, recordDiscountUseTx } from "@/lib/discounts/redemptions";
 import { findOrCreateCustomerTx } from "@/lib/customers/identity";
+import { tryIssueInvoiceTx } from "@/lib/gst/invoices";
 import { reserveOrDeductStockTx } from "@/lib/inventory";
 import { nextOrderNumberTx } from "@/lib/orders/numbers";
 import { refreshPaymentStatusTx } from "@/lib/orders/payment-status";
@@ -32,6 +33,8 @@ export async function placeOrderTx(
     source: "STOREFRONT" | "MANUAL" | "WHATSAPP";
     status: "PENDING_PAYMENT" | "CONFIRMED";
     paid: boolean;
+    /** Bank or UPI reference of money staff received. */
+    paymentReference?: string;
     takeStockNow: boolean;
     idempotencyKey?: string;
     customerNote?: string | null;
@@ -54,7 +57,7 @@ export async function placeOrderTx(
 
   await tx.order.create({
       data: {
-        id, storeId, customerId: customer.id, orderNumber, status: input.status, paymentMethod: input.paymentMethod, paymentStatus: input.paid ? "PAID" : "PENDING", source: input.source,
+        id, storeId, customerId: customer.id, orderNumber, status: input.status, paymentMethod: input.paymentMethod, paidAt: input.paid ? new Date() : null, source: input.source,
         customerName: buyer.name, customerEmail: buyer.email, customerPhone: buyer.phone ?? "",
         shippingAddress: input.shippingAddress, billingAddress: input.billingAddress ?? undefined, customerNote: input.customerNote ?? null, notes: input.notes ?? null, idempotencyKey: input.idempotencyKey ?? null,
         subtotalInPaise: totals.itemsInPaise, discountCode: discount?.code ?? null, discountInPaise: totals.discountInPaise, shippingInPaise: totals.shippingInPaise, codFeeInPaise: totals.codFeeInPaise,
@@ -66,17 +69,18 @@ export async function placeOrderTx(
             hsnCodeSnapshot: line.hsnCode, gstRatePercentSnapshot: totals.lines[i].ratePercent, discountInPaise: totals.lines[i].discountInPaise, taxInPaise: totals.lines[i].taxInPaise,
           })),
         },
-        events: { create: { storeId, type: "CREATED", toStatus: input.status, message: input.message, actorUserId: input.actorUserId ?? null } },
+        events: { create: { storeId, type: "CREATED", toStatus: input.status, message: input.message, actorUserId: input.actorUserId ?? null, actorType: input.actorUserId ? "STAFF" : "CUSTOMER", isCustomerVisible: !input.actorUserId } },
         payments: {
           create: {
             storeId, purpose: "STOREFRONT_ORDER", provider: input.paymentMethod, status: input.paid ? "SUCCESS" : input.paymentMethod === "COD" || input.paymentMethod === "MANUAL" ? "PENDING" : "INITIATED",
-            amountInPaise: totals.totalInPaise, merchantTransactionId: newAttemptId(), verifiedAt: input.paid ? new Date() : null, capturedAt: input.paid ? new Date() : null,
+            amountInPaise: totals.totalInPaise, providerPaymentId: input.paymentReference ?? null, merchantTransactionId: newAttemptId(), verifiedAt: input.paid ? new Date() : null, capturedAt: input.paid ? new Date() : null,
           },
         },
       },
     });
   if (discount) await recordDiscountUseTx(tx, { storeId, discount, orderId: id, customerId: customer.id, email: buyer.email });
   await refreshPaymentStatusTx(tx, id);
+  if (input.paid) await tryIssueInvoiceTx(tx, storeId, id, input.actorUserId ? { type: "STAFF", userId: input.actorUserId } : undefined);
   const { id: paymentId } = await tx.payment.findFirstOrThrow({ where: { orderId: id }, select: { id: true } });
   return { id, orderNumber, customerId: customer.id, paymentId };
 }

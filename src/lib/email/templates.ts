@@ -20,6 +20,7 @@ export type PlatformEmail =
   | { type: "SHOPPER_CODE"; vars: { storeName: string; reason: "register" | "login" | "reset" | "delete" }; secrets: { code: string } }
   | { type: "SHOPPER_HAS_ACCOUNT"; vars: { storeName: string; loginUrl: string; resetUrl: string }; secrets?: undefined }
   | { type: "SHOPPER_LOCKED"; vars: { storeName: string; resetUrl: string }; secrets?: undefined }
+  | { type: "SHOPPER_ORDER_LINK"; vars: { storeName: string; orderNumber: string }; secrets: { orderUrl: string } }
   | { type: "SHOPPER_PASSWORD_CHANGED"; vars: { storeName: string; resetUrl: string }; secrets?: undefined };
 
 type Rendered = { subject: string; text: string; /** Shown as the sender instead of Shopit. */ fromName?: string };
@@ -128,6 +129,12 @@ export function renderPlatformEmail(type: string, data: Record<string, string>):
       return {
         subject: `${data.storeName}: send back a payment for order ${data.orderNumber}`,
         text: lines(`A payment arrived for order ${data.orderNumber} after the order was closed or paid already.`, "The order did not change. Please send this money back to the customer.", "", `Open the order: ${data.url}`),
+      };
+    case "SHOPPER_ORDER_LINK":
+      return {
+        fromName: data.storeName,
+        subject: `Your order ${data.orderNumber} at ${data.storeName}`,
+        text: lines(`Open your order ${data.orderNumber}: ${data.orderUrl}`, "", "This private link shows your address and lets you ask for a return. Do not share it.", IGNORE),
       };
     case "SHOPPER_LOCKED":
       return {

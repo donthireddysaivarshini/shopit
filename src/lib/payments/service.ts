@@ -2,7 +2,9 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { restoreRedemptionTx } from "@/lib/discounts/redemptions";
 import { convertReservationsAndDeductStockTx } from "@/lib/inventory";
+import { tryIssueInvoiceTx } from "@/lib/gst/invoices";
 import { refreshPaymentStatusTx } from "@/lib/orders/payment-status";
+import { addOrderEventTx, setOrderStatusTx, type Actor } from "@/lib/orders/service";
 import type { GatewayStatusResult } from "@/lib/payments/types";
 
 /**
@@ -31,8 +33,8 @@ export async function applyPaymentResult(paymentId: string, result: GatewayStatu
       const [order] = await tx.$queryRaw<{ id: string; storeId: string; status: string }[]>`SELECT id, "storeId", status::text FROM "Order" WHERE id = ${found.orderId} FOR UPDATE`;
       const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId } });
       if (!order || payment.status === "SUCCESS") return "UNCHANGED";
-      const event = (type: string, message: string, more: { fromStatus?: "PENDING_PAYMENT" | "PAID"; toStatus?: "PAID" | "CONFIRMED"; metadata?: Prisma.InputJsonValue } = {}) =>
-        tx.orderEvent.create({ data: { orderId: order.id, storeId: order.storeId, type, message, ...more } });
+      const actor: Actor = { type: source === "WEBHOOK" ? "WEBHOOK" : "SYSTEM" };
+      const event = (type: string, message: string, metadata: Prisma.InputJsonValue) => addOrderEventTx(tx, order, { type, message, actor, metadata });
 
       if (result.status === "PENDING") {
         if (payment.status !== "INITIATED") return "PENDING";
@@ -48,7 +50,7 @@ export async function applyPaymentResult(paymentId: string, result: GatewayStatu
           where: { id: paymentId },
           data: { status: "FAILED", failureCode: result.failureCode ?? null, failureMessage: result.failureMessage?.slice(0, 300) ?? null, providerPaymentId: result.providerPaymentId ?? payment.providerPaymentId },
         });
-        await event("PAYMENT_FAILED", `A payment try with ${payment.provider} did not go through.`, { metadata: { paymentId, source, code: result.failureCode ?? null } });
+        await event("PAYMENT_FAILED", `A payment try with ${payment.provider} did not go through.`, { paymentId, source, code: result.failureCode ?? null });
         await refreshPaymentStatusTx(tx, order.id);
         return "FAILED";
       }
@@ -56,7 +58,7 @@ export async function applyPaymentResult(paymentId: string, result: GatewayStatu
       if (result.amountInPaise !== payment.amountInPaise || result.currency !== "INR") {
         if ((await tx.orderEvent.count({ where: { orderId: order.id, type: "PAYMENT_MISMATCH" } })) === 0) {
           await event("PAYMENT_MISMATCH", "The provider reported another amount or currency than ordered. The order was not confirmed. Please look at the payment in your provider account.", {
-            metadata: { paymentId, source, expectedInPaise: payment.amountInPaise, reportedInPaise: result.amountInPaise ?? null, currency: result.currency ?? null },
+            paymentId, source, expectedInPaise: payment.amountInPaise, reportedInPaise: result.amountInPaise ?? null, currency: result.currency ?? null,
           });
         }
         return "MISMATCH";
@@ -69,26 +71,23 @@ export async function applyPaymentResult(paymentId: string, result: GatewayStatu
         data: { status: "SUCCESS", isSurplus, verifiedAt: now, capturedAt: now, method: result.method ?? null, failureCode: null, failureMessage: null, providerPaymentId: result.providerPaymentId ?? payment.providerPaymentId },
       });
       if (isSurplus) {
-        await event("LATE_PAYMENT_RECEIVED", "A payment arrived after this order was closed or paid. Please send the money back to the customer.", { metadata: { paymentId, source, amountInPaise: payment.amountInPaise } });
+        await event("LATE_PAYMENT_RECEIVED", "A payment arrived after this order was closed or paid. Please send the money back to the customer.", { paymentId, source, amountInPaise: payment.amountInPaise });
         await refreshPaymentStatusTx(tx, order.id);
         return "SURPLUS";
       }
-      await confirmPaidOrderTx(tx, order.id, payment.provider ?? "", event);
+      await confirmPaidOrderTx(tx, order, payment.provider ?? "", now, actor);
       return "CONFIRMED";
     },
     { maxWait: 15_000, timeout: 30_000 }
   );
 }
 
-async function confirmPaidOrderTx(tx: Tx, orderId: string, provider: string, event: (type: string, message: string, more: { fromStatus: "PENDING_PAYMENT" | "PAID"; toStatus: "PAID" | "CONFIRMED" }) => Promise<unknown>): Promise<void> {
-  await tx.order.update({ where: { id: orderId }, data: { status: "PAID", paymentMethod: provider } });
-  await event("PAYMENT_CONFIRMED", `Payment confirmed by ${provider}.`, { fromStatus: "PENDING_PAYMENT", toStatus: "PAID" });
-  const missing = await convertReservationsAndDeductStockTx(tx, orderId);
-  await restoreRedemptionTx(tx, orderId);
+async function confirmPaidOrderTx(tx: Tx, order: { id: string; storeId: string; status: string }, provider: string, paidAt: Date, actor: Actor): Promise<void> {
+  await setOrderStatusTx(tx, order, "PAID", { actor, type: "PAYMENT_CONFIRMED", message: "Payment received.", data: { paymentMethod: provider, paidAt } });
+  const missing = await convertReservationsAndDeductStockTx(tx, order.id);
+  await restoreRedemptionTx(tx, order.id);
   // With enough stock the order is accepted at once; otherwise it waits in "Paid" for the merchant (PO-STK-02).
-  if (missing.length === 0) {
-    await tx.order.update({ where: { id: orderId }, data: { status: "CONFIRMED" } });
-    await event("STATUS_CHANGED", "Order confirmed.", { fromStatus: "PAID", toStatus: "CONFIRMED" });
-  }
-  await refreshPaymentStatusTx(tx, orderId);
+  if (missing.length === 0) await setOrderStatusTx(tx, { ...order, status: "PAID" }, "CONFIRMED", { actor, message: "Order confirmed." });
+  await refreshPaymentStatusTx(tx, order.id);
+  await tryIssueInvoiceTx(tx, order.storeId, order.id);
 }

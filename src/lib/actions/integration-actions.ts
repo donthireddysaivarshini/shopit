@@ -7,7 +7,9 @@ import { logActivity } from "@/lib/audit";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
 import { rupeesToPaise } from "@/lib/money";
+import { tryIssueInvoiceTx } from "@/lib/gst/invoices";
 import { refreshPaymentStatusTx } from "@/lib/orders/payment-status";
+import { addOrderEventTx, lockOrderTx, ORDER_TX, OrderError, type Actor } from "@/lib/orders/service";
 import { computeCredentialMask, buildPaymentAdapter, encryptIntegrationCredentials, encryptWebhookSecret, getDecryptedPaymentIntegration } from "@/lib/payments/integrations";
 import { RefundError, refundOrder } from "@/lib/payments/refunds";
 import type { CodSettings, PaymentProviderKey } from "@/lib/payments/types";
@@ -161,6 +163,7 @@ const refundSchema = z
     reason: z.string().trim().min(3, "Write a reason of at least 3 letters.").max(300),
     method: z.enum(["GATEWAY", "MANUAL"]),
     manualReference: z.string().trim().max(100).optional(),
+    items: z.array(z.object({ orderItemId: z.string().min(1).max(60), quantity: z.number().int().min(1).max(999) })).max(100).optional(),
     key: z.uuid("Please reload the page and try again."),
   })
   .refine((r) => r.method === "GATEWAY" || (r.manualReference?.length ?? 0) >= 3, "Enter the bank or UPI reference of the money you sent back.");
@@ -189,26 +192,34 @@ export async function processOrderRefundAction(storeId: string, orderId: string,
   }
 }
 
-/** For parcels the store delivers itself. Couriers report it with the delivery. */
-export async function markCodCollectedAction(storeId: string, orderId: string): Promise<{ ok: boolean; message: string }> {
-  let actorUserId: string;
+/** Money the store took itself: cash at the door, or a bank or UPI payment for a manual order. */
+export async function recordPaymentAction(storeId: string, orderId: string, reference?: string): Promise<{ ok: boolean; message: string }> {
+  let actor: Actor;
   try {
-    actorUserId = (await requireStorePermission(storeId, "ORDERS_FULFILL")).user.id;
+    actor = { type: "STAFF", userId: (await requireStorePermission(storeId, "ORDERS_FULFILL")).user.id };
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     throw err;
   }
-  const done = await prisma.$transaction(async (tx) => {
-    const [order] = await tx.$queryRaw<{ status: string }[]>`SELECT status::text FROM "Order" WHERE id = ${orderId} AND "storeId" = ${storeId} AND "paymentMethod" = 'COD' FOR UPDATE`;
-    if (!order || ["CANCELLED", "FAILED", "PENDING_PAYMENT"].includes(order.status)) return false;
-    const now = new Date();
-    const { count } = await tx.payment.updateMany({ where: { orderId, storeId, provider: "COD", status: { not: "SUCCESS" } }, data: { status: "SUCCESS", capturedAt: now, verifiedAt: now } });
-    if (count === 0) return false;
-    await tx.orderEvent.create({ data: { orderId, storeId, type: "COD_COLLECTED", message: "Cash collected.", actorUserId } });
-    await refreshPaymentStatusTx(tx, orderId);
-    return true;
-  });
-  if (!done) return { ok: false, message: "This order has no open cash payment." };
+  const providerPaymentId = z.string().trim().max(100).catch("").parse(reference ?? "") || null;
+  try {
+    await prisma.$transaction(async (tx) => {
+      const order = await lockOrderTx(tx, storeId, orderId);
+      if (!["COD", "MANUAL"].includes(order.paymentMethod) || ["CANCELLED", "FAILED", "PENDING_PAYMENT"].includes(order.status)) throw new OrderError("This order has no open payment that you can record.");
+      const cash = order.paymentMethod === "COD";
+      if (!cash && (providerPaymentId?.length ?? 0) < 3) throw new OrderError("Enter the bank or UPI reference of the payment.");
+      const now = new Date();
+      const { count } = await tx.payment.updateMany({ where: { orderId, storeId, provider: order.paymentMethod, status: { not: "SUCCESS" } }, data: { status: "SUCCESS", capturedAt: now, verifiedAt: now, providerPaymentId } });
+      if (count === 0) throw new OrderError("This payment is recorded already.");
+      await tx.order.update({ where: { id: orderId }, data: { paidAt: now } });
+      await addOrderEventTx(tx, order, { type: cash ? "COD_COLLECTED" : "PAYMENT_CONFIRMED", message: cash ? "Cash collected." : `Payment recorded, reference ${providerPaymentId}.`, actor });
+      await refreshPaymentStatusTx(tx, orderId);
+      await tryIssueInvoiceTx(tx, storeId, orderId, actor);
+    }, ORDER_TX);
+  } catch (err) {
+    if (err instanceof OrderError) return { ok: false, message: err.message };
+    throw err;
+  }
   revalidatePath(`/dashboard/stores/${storeId}/orders`, "layout");
-  return { ok: true, message: "Cash marked as collected." };
+  return { ok: true, message: "Payment recorded." };
 }

@@ -3,6 +3,7 @@ import { loadShipping, type QuoteStore } from "@/lib/checkout/quote";
 import { prisma } from "@/lib/db";
 import { convertReservationsAndDeductStockTx, OutOfStockError } from "@/lib/inventory";
 import { refreshPaymentStatusTx } from "@/lib/orders/payment-status";
+import { lockOrderTx, setOrderStatusTx } from "@/lib/orders/service";
 import { newAttemptId } from "@/lib/payments/attempts";
 import { evaluateCodEligibility } from "@/lib/payments/cod";
 
@@ -32,14 +33,13 @@ export async function switchToCod(store: QuoteStore, orderId: string): Promise<{
   if (!order || !offer) return { error: "Cash on delivery isn't available for this order." };
   try {
     return await prisma.$transaction(async (tx) => {
-      const [now] = await tx.$queryRaw<{ status: string }[]>`SELECT status::text FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
+      const now = await lockOrderTx(tx, storeId, orderId);
       if (now.status !== "PENDING_PAYMENT") return { error: now.status === "FAILED" || now.status === "CANCELLED" ? EXPIRED : null };
       const held = await tx.stockReservation.findMany({ where: { orderId, storeId } });
       if (held.length === 0 || held.some((h) => h.status !== "ACTIVE" || h.expiresAt <= new Date())) return { error: EXPIRED };
       if ((await convertReservationsAndDeductStockTx(tx, orderId)).length > 0) throw new OutOfStockError();
-      await tx.order.update({ where: { id: orderId }, data: { status: "CONFIRMED", paymentMethod: "COD", codFeeInPaise: offer.feeInPaise, totalInPaise: offer.totalInPaise, taxInPaise: offer.taxInPaise } });
+      await setOrderStatusTx(tx, now, "CONFIRMED", { actor: { type: "CUSTOMER" }, message: "The shopper changed to cash on delivery.", data: { paymentMethod: "COD", codFeeInPaise: offer.feeInPaise, totalInPaise: offer.totalInPaise, taxInPaise: offer.taxInPaise } });
       await tx.payment.create({ data: { storeId, orderId, purpose: "STOREFRONT_ORDER", provider: "COD", status: "PENDING", amountInPaise: offer.totalInPaise, merchantTransactionId: newAttemptId() } });
-      await tx.orderEvent.create({ data: { orderId, storeId, type: "STATUS_CHANGED", fromStatus: "PENDING_PAYMENT", toStatus: "CONFIRMED", message: "The shopper changed to cash on delivery." } });
       await refreshPaymentStatusTx(tx, orderId);
       return { error: null };
     });

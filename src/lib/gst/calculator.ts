@@ -1,11 +1,8 @@
-import { escapeCsvCell } from "@/lib/orders";
-
+/** "2026-27". The year begins on 1 April in India, which is 5:30 hours before UTC. */
 export function getIndianFinancialYear(date = new Date()): string {
-  const year = date.getUTCFullYear();
-  const month = date.getUTCMonth() + 1; // 1-12
-  const startYear = month >= 4 ? year : year - 1;
-  const endShort = String((startYear + 1) % 100).padStart(2, "0");
-  return `${startYear}-${endShort}`;
+  const india = new Date(date.getTime() + 330 * 60_000);
+  const start = india.getUTCFullYear() - (india.getUTCMonth() < 3 ? 1 : 0);
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
 }
 
 /** Maps first 2 digits of Indian pincodes to approximate GST state code. */
@@ -93,49 +90,4 @@ export function computeGstLine(input: GstLineInput): GstLineBreakdown {
     totalTaxInPaise,
     totalInPaise,
   };
-}
-
-export type Gstr1InvoiceRow = {
-  invoiceNumber: string;
-  issuedAt: Date;
-  buyerStateCode: string | null;
-  type: string;
-  taxableInPaise: number;
-  cgstInPaise: number;
-  sgstInPaise: number;
-  igstInPaise: number;
-  totalInPaise: number;
-};
-
-export function serializeGstr1Csv(invoices: Gstr1InvoiceRow[]): string {
-  const headers = [
-    "Invoice Number",
-    "Invoice Date",
-    "Document Type",
-    "Place of Supply (State Code)",
-    "Taxable Value (INR)",
-    "CGST (INR)",
-    "SGST (INR)",
-    "IGST (INR)",
-    "Invoice Value (INR)",
-  ];
-  const lines = [headers.map(escapeCsvCell).join(",")];
-  for (const inv of invoices) {
-    lines.push(
-      [
-        inv.invoiceNumber,
-        inv.issuedAt.toISOString().slice(0, 10),
-        inv.type,
-        inv.buyerStateCode || "",
-        (inv.taxableInPaise / 100).toFixed(2),
-        (inv.cgstInPaise / 100).toFixed(2),
-        (inv.sgstInPaise / 100).toFixed(2),
-        (inv.igstInPaise / 100).toFixed(2),
-        (inv.totalInPaise / 100).toFixed(2),
-      ]
-        .map(escapeCsvCell)
-        .join(",")
-    );
-  }
-  return lines.join("\n");
 }

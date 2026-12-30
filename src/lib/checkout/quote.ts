@@ -56,7 +56,7 @@ export type Quote = {
   blocked: string | null;
 };
 
-export async function quoteBag(store: QuoteStore, bag: Bag, input: { code: string | null; buyer: Buyer; paymentMethod?: string | null; stateCode?: string | null; at?: Date; useAutomaticDiscounts?: boolean; shipping?: ShippingSettings }): Promise<Quote> {
+export async function quoteBag(store: QuoteStore, bag: Bag, input: { code: string | null; buyer: Buyer; paymentMethod?: string | null; stateCode?: string | null; at?: Date; useAutomaticDiscounts?: boolean; shipping?: ShippingSettings; staffDiscountInPaise?: number }): Promise<Quote> {
   const at = input.at ?? new Date();
   const code = input.code?.trim().toUpperCase() || null;
   const [seller, shipping, candidates] = await Promise.all([
@@ -92,7 +92,7 @@ export async function quoteBag(store: QuoteStore, bag: Bag, input: { code: strin
     o.provider === "COD" && !codAllowed ? { ...o, codEligible: false, codFeeInPaise: 0, codIneligibleReason: "Cash on delivery isn't available for this order.", description: "Cash on delivery isn't available for this order." } : o
   );
   const cod = input.paymentMethod === "COD" ? paymentOptions.find((o) => o.provider === "COD" && o.codEligible) : undefined;
-  const totals = total(best?.amount ?? 0, best?.eligible ?? null, best?.free ?? false, cod?.codFeeInPaise ?? 0);
+  const totals = total(best?.amount ?? input.staffDiscountInPaise ?? 0, best?.eligible ?? null, best?.free ?? false, cod?.codFeeInPaise ?? 0);
 
   const blocked = !seller.pricesIncludeTax && seller.chargesGst
     ? "This store can't take orders yet. Please contact the seller." // GST-10: the invoice would differ from the amount charged

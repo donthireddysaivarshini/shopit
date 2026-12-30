@@ -11,6 +11,21 @@ const checkoutSettings = z.object({
 export type CheckoutSettings = z.infer<typeof checkoutSettings>;
 
 export function readCheckoutSettings(settings: unknown): CheckoutSettings {
-  const raw = settings && typeof settings === "object" ? (settings as { checkout?: unknown }).checkout : undefined;
-  return checkoutSettings.parse(raw && typeof raw === "object" ? raw : {});
+  return checkoutSettings.parse(group(settings, "checkout"));
 }
+
+const group = (settings: unknown, key: string): unknown => {
+  const raw = settings && typeof settings === "object" ? (settings as Record<string, unknown>)[key] : undefined;
+  return raw && typeof raw === "object" ? raw : {};
+};
+
+const returnSettings = z.object({
+  enabled: z.boolean().catch(true),
+  windowDays: z.number().int().min(1).max(90).catch(7),
+  exchangeEnabled: z.boolean().catch(false),
+});
+export type ReturnSettings = z.infer<typeof returnSettings>;
+export const readReturnSettings = (settings: unknown): ReturnSettings => returnSettings.parse(group(settings, "returns"));
+
+const cancelSettings = z.object({ customerCanCancelUntil: z.enum(["NEVER", "BEFORE_SHIPMENT"]).catch("BEFORE_SHIPMENT") });
+export const readCancelSettings = (settings: unknown) => cancelSettings.parse(group(settings, "cancellation"));

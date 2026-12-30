@@ -80,11 +80,3 @@ export async function canAccessOrder(order: { id: string; storeId: string; custo
   const shopper = await getAuthenticatedShopper(order.storeId);
   return shopper?.id === order.customerId;
 }
-
-const INVOICE_STATUSES = new Set(["PAID", "FULFILLED", "DELIVERED"]);
-
-/** Same rule for the button and for the download, so the button never leads to an error. */
-export function isInvoiceAvailable(order: { status: string; paymentStatus: string }): boolean {
-  if (["CANCELLED", "FAILED"].includes(order.status)) return false;
-  return order.paymentStatus === "PAID" || INVOICE_STATUSES.has(order.status);
-}

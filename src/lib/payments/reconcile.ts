@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { releaseDiscountTx } from "@/lib/discounts/redemptions";
 import { releaseOrderReservationsTx } from "@/lib/inventory";
 import { refreshPaymentStatusTx } from "@/lib/orders/payment-status";
+import { lockOrderTx, setOrderStatusTx, SYSTEM } from "@/lib/orders/service";
 import { checkPayment, ONLINE_PROVIDERS } from "@/lib/payments/attempts";
 import { checkRefund } from "@/lib/payments/refunds";
 
@@ -42,12 +43,12 @@ export async function settlePendingOrders(now = new Date()): Promise<{ checked: 
 
 async function closeUnpaidOrder(orderId: string, storeId: string): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
-    const { count } = await tx.order.updateMany({ where: { id: orderId, storeId, status: "PENDING_PAYMENT" }, data: { status: "FAILED" } });
-    if (count === 0) return false;
+    const order = await lockOrderTx(tx, storeId, orderId);
+    if (order.status !== "PENDING_PAYMENT") return false;
+    await setOrderStatusTx(tx, order, "FAILED", { actor: SYSTEM, type: "PAYMENT_EXPIRED", message: "Not paid in time. The items are for sale again." });
     await tx.payment.updateMany({ where: { orderId, status: { in: ["INITIATED", "PENDING"] } }, data: { status: "FAILED", failureCode: "EXPIRED" } });
     await releaseOrderReservationsTx(tx, orderId);
     await releaseDiscountTx(tx, orderId);
-    await tx.orderEvent.create({ data: { orderId, storeId, type: "STATUS_CHANGED", fromStatus: "PENDING_PAYMENT", toStatus: "FAILED", message: "Not paid in time. The items are for sale again." } });
     await refreshPaymentStatusTx(tx, orderId);
     return true;
   });

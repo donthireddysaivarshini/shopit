@@ -1,6 +1,10 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { refreshPaymentStatusTx } from "@/lib/orders/payment-status";
+import { bookRefundTx } from "@/lib/gst/invoices";
+import { formatPaise } from "@/lib/money";
+import type { ReturnedPieces } from "@/lib/orders/refund-lines";
+import { addOrderEventTx, settleReturnsTx, type Actor } from "@/lib/orders/service";
 import { loadGateway } from "@/lib/payments/attempts";
 import { reportRefusedKeys } from "@/lib/payments/health";
 import { GatewayAuthError, GatewayRejectedError } from "@/lib/payments/http";
@@ -13,8 +17,13 @@ type RefundInput = {
   storeId: string; orderId: string; amountInPaise: number; reason: string; method: "GATEWAY" | "MANUAL"; manualReference?: string | null;
   /** Made when the dialog opens, so two clicks are one refund. */
   key: string; actorUserId: string | null;
+  /** Which pieces the money is for; the credit note names them. */
+  items?: ReturnedPieces; returnRequestId?: string;
+  /** Only this payment, when the order has several. */
+  paymentId?: string;
 };
 export type RefundView = { refundId: string; status: "PENDING" | "PROCESSED" | "FAILED"; message: string };
+
 
 const inUse = { in: ["PENDING", "PROCESSED"] };
 
@@ -36,7 +45,7 @@ export async function refundOrder(input: RefundInput): Promise<RefundView> {
     if (!order) throw new RefundError("Order not found.");
     const same = await tx.refund.findUnique({ where: { idempotencyKey } });
     if (same) return same.orderId === orderId ? same : fail("This refund belongs to another order.");
-    const payments = await refundablePayments(tx, storeId, orderId);
+    const payments = (await refundablePayments(tx, storeId, orderId)).filter((p) => !input.paymentId || p.id === input.paymentId);
     if (payments.length === 0) return fail("No captured payment found for this order.");
     const payment = payments.find((p) => p.leftInPaise >= amountInPaise);
     if (!payment) return fail(`Refund exceeds remaining refundable balance (₹${(Math.max(...payments.map((p) => p.leftInPaise)) / 100).toFixed(2)}).`);
@@ -45,14 +54,13 @@ export async function refundOrder(input: RefundInput): Promise<RefundView> {
     const now = new Date();
     const row = await tx.refund.create({
       data: {
-        storeId, orderId, paymentId: payment.id, amountInPaise, reason: input.reason, provider, method, idempotencyKey, createdByUserId: input.actorUserId,
+        storeId, orderId, paymentId: payment.id, amountInPaise, reason: input.reason, provider, method, idempotencyKey, createdByUserId: input.actorUserId, returnRequestId: input.returnRequestId ?? null,
         ...(method === "MANUAL" ? { status: "PROCESSED", processedAt: now, manualReference: input.manualReference } : { status: "PENDING" }),
       },
     });
-    await tx.orderEvent.create({
-      data: { orderId, storeId, type: method === "MANUAL" ? "REFUNDED" : "REFUND_REQUESTED", message: method === "MANUAL" ? `Refund of ₹${amountInPaise / 100} recorded, reference ${input.manualReference}.` : `Refund of ₹${amountInPaise / 100} requested.`, actorUserId: input.actorUserId, metadata: { refundId: row.id } },
-    });
-    await refreshPaymentStatusTx(tx, orderId);
+    const actor: Actor = input.actorUserId ? { type: "STAFF", userId: input.actorUserId } : { type: "CUSTOMER" };
+    await addOrderEventTx(tx, { id: orderId, storeId }, { type: "REFUND_INITIATED", message: `Refund of ${formatPaise(amountInPaise)} started.`, actor, visible: method === "GATEWAY", metadata: { refundId: row.id, items: input.items ?? [] } });
+    if (method === "MANUAL") await finishRefundTx(tx, row, `Refund of ${formatPaise(amountInPaise)} sent, reference ${input.manualReference}.`, actor);
     return row;
   }, { maxWait: 15_000, timeout: 30_000 });
   if (refund.status === "PENDING" && !refund.providerRefundId) await sendRefund(refund.id);
@@ -61,6 +69,21 @@ export async function refundOrder(input: RefundInput): Promise<RefundView> {
 const fail = (message: string): never => {
   throw new RefundError(message);
 };
+
+/** The money is back at the customer: book it on the lines, write the credit note, finish the return. */
+async function finishRefundTx(tx: Prisma.TransactionClient, refund: { id: string; storeId: string; orderId: string; paymentId: string; amountInPaise: number; reason: string | null; returnRequestId: string | null }, message: string, actor: Actor): Promise<void> {
+  const { id: refundId, storeId, orderId, amountInPaise } = refund;
+  await addOrderEventTx(tx, { id: orderId, storeId }, { type: "REFUNDED", message, actor, visible: true, metadata: { refundId } });
+  await refreshPaymentStatusTx(tx, orderId);
+  const payment = await tx.payment.findUniqueOrThrow({ where: { id: refund.paymentId }, select: { isSurplus: true } });
+  if (payment.isSurplus) return; // paid twice or too late: it was never part of the order
+  const started = await tx.orderEvent.findFirst({ where: { orderId, type: "REFUND_INITIATED", metadata: { path: ["refundId"], equals: refundId } }, select: { metadata: true } });
+  const items = (started?.metadata as { items?: ReturnedPieces } | null)?.items;
+  await bookRefundTx(tx, { storeId, orderId, refundId, amountInPaise, items, reason: refund.reason ?? "Refund", actor });
+  if (!refund.returnRequestId) return;
+  const { count } = await tx.returnRequest.updateMany({ where: { id: refund.returnRequestId, storeId, status: "RECEIVED" }, data: { status: "REFUNDED", resolvedAt: new Date() } });
+  if (count > 0) await settleReturnsTx(tx, storeId, orderId, actor);
+}
 
 /** Sends it to the provider. After a timeout the same key goes out again, so money is sent back once. */
 async function sendRefund(refundId: string): Promise<boolean> {
@@ -95,9 +118,8 @@ export async function applyRefundResult(refundId: string, result: GatewayRefundR
       data: { status: result.status, providerRefundId: result.providerRefundId || refund.providerRefundId, processedAt: result.status === "PROCESSED" ? new Date() : null, failureMessage: result.status === "FAILED" ? (failureMessage ?? "The provider could not send the money back.") : null },
     });
     if (result.status === "PENDING") return;
-    await tx.orderEvent.create({
-      data: { ...found, type: result.status === "PROCESSED" ? "REFUNDED" : "REFUND_FAILED", message: result.status === "PROCESSED" ? `Refund of ₹${refund.amountInPaise / 100} confirmed by ${refund.provider}.` : `Refund of ₹${refund.amountInPaise / 100} failed.`, metadata: { refundId } },
-    });
+    if (result.status === "PROCESSED") await finishRefundTx(tx, refund, `Refund of ${formatPaise(refund.amountInPaise)} sent back.`, { type: "SYSTEM" });
+    else await addOrderEventTx(tx, { id: found.orderId, storeId: found.storeId }, { type: "REFUND_FAILED", message: `Refund of ${formatPaise(refund.amountInPaise)} failed.`, metadata: { refundId } });
     await refreshPaymentStatusTx(tx, found.orderId);
   });
 }

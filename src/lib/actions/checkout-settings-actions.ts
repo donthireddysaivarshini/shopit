@@ -37,6 +37,34 @@ export async function updateCheckoutSettingsAction(storeId: string, _prev: Setti
   }
 }
 
+const afterSaleSchema = z.object({
+  returnsEnabled: z.string().optional().transform((v) => v === "on"),
+  windowDays: z.coerce.number("Enter the number of days.").int().min(1, "At least 1 day.").max(90, "At most 90 days."),
+  exchangeEnabled: z.string().optional().transform((v) => v === "on"),
+  shopperCanCancel: z.string().optional().transform((v) => v === "on"),
+});
+
+export async function updateAfterSaleSettingsAction(storeId: string, _prev: SettingsState, formData: FormData): Promise<SettingsState> {
+  void _prev;
+  try {
+    const { user } = await requireStorePermission(storeId, "THEME_WRITE");
+    const parsed = afterSaleSchema.safeParse(Object.fromEntries(formData));
+    if (!parsed.success) return { error: parsed.error.issues[0].message };
+    const { returnsEnabled: enabled, windowDays, exchangeEnabled, shopperCanCancel } = parsed.data;
+    const groups = { returns: { enabled, windowDays, exchangeEnabled }, cancellation: { customerCanCancelUntil: shopperCanCancel ? "BEFORE_SHIPMENT" : "NEVER" } };
+    await prisma.$transaction(async (tx) => {
+      const [row] = await tx.$queryRaw<{ settings: unknown }[]>`SELECT settings FROM "Store" WHERE id = ${storeId} FOR UPDATE`;
+      await tx.store.update({ where: { id: storeId }, data: { settings: { ...(row.settings as object), ...groups } } });
+    });
+    await logActivity({ storeId, actorUserId: user.id, action: "RETURN_SETTINGS_UPDATED", entityType: "Store", entityId: storeId, metadata: groups });
+    revalidatePath(`/dashboard/stores/${storeId}/settings`);
+    return { error: null, success: "Saved." };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message };
+    throw err;
+  }
+}
+
 const ruleSchema = z
   .object({
     name: z.string().trim().min(1, "Give the rule a name.").max(60),
