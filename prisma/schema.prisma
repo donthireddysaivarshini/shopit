@@ -348,30 +348,30 @@ model PasswordResetToken {
 }
 
 model StoreProfile {
-  id                    String    @id @default(cuid())
-  storeId               String    @unique
-  store                 Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  businessLegalName     String?
-  businessCategory      String?
-  gstin                 String?
-  stateCode             String?
-  stateName             String?
-  supportEmail          String?
-  supportPhone          String?
-  whatsappNumber        String?
-  supportHours          String?
+  id                      String    @id @default(cuid())
+  storeId                 String    @unique
+  store                   Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  businessLegalName       String?
+  businessCategory        String?
+  gstin                   String?
+  stateCode               String?
+  stateName               String?
+  supportEmail            String?
+  supportPhone            String?
+  whatsappNumber          String?
+  supportHours            String?
   /// Who answers complaints; shown on the contact page (ADR-038).
   grievanceOfficerName    String?
   grievanceOfficerContact String?
-  ga4MeasurementId      String?
-  metaPixelId           String?
-  registeredAddress     Json?
-  onboardingStep        Int       @default(1)
-  onboardingCompletedAt DateTime?
-  checklistState        Json      @default("{}")
-  sampleProductsLoaded  Boolean   @default(false)
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  ga4MeasurementId        String?
+  metaPixelId             String?
+  registeredAddress       Json?
+  onboardingStep          Int       @default(1)
+  onboardingCompletedAt   DateTime?
+  checklistState          Json      @default("{}")
+  sampleProductsLoaded    Boolean   @default(false)
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 }
 
 model PolicyPage {
@@ -1832,16 +1832,18 @@ model Refund {
 // ---------- Shopit Super-Admin Panel (Phase 18 / M16) ----------
 
 model AdminUser {
-  id            String          @id @default(cuid())
-  email         String          @unique
-  name          String
-  passwordHash  String
-  role          String          @default("SUPER_ADMIN") // "SUPER_ADMIN" | "SUPPORT"
-  totpSecretEnc String?
-  isActive      Boolean         @default(true)
-  auditLogs     AdminAuditLog[]
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  id                 String          @id @default(cuid())
+  email              String          @unique
+  name               String
+  passwordHash       String
+  role               String          @default("SUPER_ADMIN") // "SUPER_ADMIN" | "SUPPORT"
+  totpSecretEnc      String?
+  /// Hashes of the one-time codes for a lost phone; a used one is taken out.
+  recoveryCodeHashes String[]        @default([])
+  isActive           Boolean         @default(true)
+  auditLogs          AdminAuditLog[]
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
 }
 
 model AdminAuditLog {

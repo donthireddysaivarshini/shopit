@@ -1,13 +1,17 @@
 import Link from "next/link";
+import { SupportBanner } from "@/components/dashboard/support-banner";
 import { requireUser } from "@/lib/dal";
+import { getSupportView } from "@/lib/support-view";
 import { logoutAction } from "@/lib/actions/auth-actions";
 import { ToastProvider } from "@/components/ui/toast";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const user = await requireUser();
+  const support = await getSupportView();
+  const user = support ? { email: "Shopit support" } : await requireUser();
 
   return (
     <ToastProvider>
+      {support && <SupportBanner until={support.expiresAt} />}
       <div className="min-h-screen bg-neutral-50">
         <header className="sticky top-0 z-20 border-b border-neutral-200 bg-white/95 backdrop-blur">
           <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
@@ -16,7 +20,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             </Link>
             <div className="flex items-center gap-5 text-sm text-neutral-600">
               <span className="hidden font-mono text-xs text-neutral-500 sm:inline">{user.email}</span>
-              <Link
+              {!support && <><Link
                 href="/dashboard/account"
                 prefetch={false}
                 className="text-xs font-medium uppercase tracking-wider text-neutral-600 transition-opacity hover:text-black"
@@ -30,7 +34,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
                 >
                   Sign out
                 </button>
-              </form>
+              </form></>}
             </div>
           </div>
         </header>

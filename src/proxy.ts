@@ -7,6 +7,8 @@ import { isValidPreviewKey, PREVIEW_COOKIE, PREVIEW_LINK_SECONDS } from "@/lib/p
 import { decideRoute } from "@/lib/routing";
 import { renewedShopperCookies, shopperCookieOptions } from "@/lib/shopper-auth";
 import { buildSecurityHeadersForHost } from "@/lib/security-headers";
+import { ADMIN_COOKIE, adminCookieOptions, renewedAdminCookie } from "@/lib/admin-auth";
+import { hasSupportCookie, SUPPORT_VIEW_COOKIE } from "@/lib/support-view";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { checkStorefrontGate, mainAddressRedirect } from "@/lib/storefront-gate";
 import { getAppOrigin, getMarketingOrigin, originFromHost } from "@/lib/storefront-url";
@@ -73,8 +75,13 @@ async function handle(req: NextRequest, signedIn: boolean): Promise<Response> {
       return response;
     }
 
-    default:
-      return respond(NextResponse.next());
+    default: {
+      const response = respond(NextResponse.next());
+      // Pages only: a sign-out sent in the same moment must not be undone.
+      const renewed = req.method === "GET" && /^\/admin(\/|$)/.test(pathname) ? renewedAdminCookie(req.cookies.get(ADMIN_COOKIE)?.value) : null;
+      if (renewed) response.cookies.set(ADMIN_COOKIE, renewed.value, adminCookieOptions(renewed.maxAge));
+      return response;
+    }
   }
 }
 
@@ -106,7 +113,7 @@ async function privatePreview(req: NextRequest, storeParam: string): Promise<Res
  */
 export default function proxy(req: NextRequest, event: NextFetchEvent) {
   if (isStoreHost(classifyHost(req.headers.get("host")))) return handle(req, false);
-  const run = auth((authReq) => handle(req, Boolean(authReq.auth))) as unknown as (
+  const run = auth((authReq) => handle(req, Boolean(authReq.auth) || (hasSupportCookie(req.cookies.get(SUPPORT_VIEW_COOKIE)?.value) && req.nextUrl.pathname.startsWith("/dashboard/")))) as unknown as (
     req: NextRequest,
     event: NextFetchEvent
   ) => Promise<Response>;

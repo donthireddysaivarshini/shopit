@@ -76,3 +76,18 @@ Restore the newest backup into an empty database, open a shop from it, and write
 ## Alerts
 
 `watch` looks at everything once a minute and writes to `ALERT_EMAIL`. It cannot tell when the whole server is down. For that, set `WATCH_PING_URL` to a service outside that alarms when the calls stop.
+
+## Plans of merchants (Shopit's own Razorpay account)
+
+1. In the Razorpay dashboard: Account settings, API keys. Put the key id and secret into `.env` as `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. Ask Razorpay to switch on Subscriptions.
+2. Webhooks, add `https://<root>/api/webhooks/razorpay/billing` with a long random secret, the same as `RAZORPAY_WEBHOOK_SECRET`. Choose all `subscription.*` events.
+3. `SHOPIT_LEGAL_NAME`, `SHOPIT_ADDRESS` and `SHOPIT_GSTIN` are printed on the invoices. Without a GST number no GST is charged.
+4. Release, then make one real payment and send it back in Razorpay.
+
+A message marked "Send this payment back" on the admin page System means: a merchant paid on an old link. Refund it in Razorpay.
+
+## Admin area
+
+- First administrator: `dc run --rm migrate npm run admin:create -- --email you@company`. The first sign-in connects an authenticator app.
+- Lost phone: use a recovery code. No codes left: another super admin chooses "Connect a new app" on the page Team.
+- The demo shops: `dc run --rm migrate npm run demos:install`. Safe to run again.

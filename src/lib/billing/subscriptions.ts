@@ -202,8 +202,10 @@ async function allowedTx(tx: Tx, sub: Sub, attempt: Payment): Promise<Outcome> {
 }
 
 async function chargedTx(tx: Tx, sub: Sub, attempt: Payment, charge: ProviderCharge): Promise<Outcome> {
-  if (await tx.billingInvoice.count({ where: { providerPaymentId: charge.paymentId } })) return { status: "PROCESSED", note: "This payment was booked before." };
   const terms = termsOf(attempt);
+  // Paid for something that had been replaced: the money is booked and somebody has to send it back. Said again each time it is asked.
+  const wrong = terms.closed && (attempt.status !== "SUCCESS" || sub.providerSubscriptionId !== attempt.providerOrderId) ? ({ status: "FAILED", note: "Paid for a plan or a link that had been replaced. Send this payment back in Razorpay." } as const) : null;
+  if (await tx.billingInvoice.count({ where: { providerPaymentId: charge.paymentId } })) return wrong ?? { status: "PROCESSED", note: "This payment was booked before." };
   if (charge.amountInPaise !== terms.totalInPaise || charge.currency !== "INR") return { status: "FAILED", note: `Paid ${charge.amountInPaise} ${charge.currency}, expected ${terms.totalInPaise} INR. The plan did not change.` };
 
   const now = new Date();
@@ -211,12 +213,10 @@ async function chargedTx(tx: Tx, sub: Sub, attempt: Payment, charge: ProviderCha
   const end = charge.periodEnd && charge.periodEnd > start ? charge.periodEnd : addCycle(start, terms.cycle);
   const plan = await tx.plan.findUniqueOrThrow({ where: { id: terms.planId } });
   await invoiceTx(tx, sub, plan, terms, charge.paymentId, start, end);
-  // Paid on a link that had been replaced: the money is booked and somebody has to send it back.
-  if (terms.closed && attempt.status !== "SUCCESS") {
+  if (wrong) {
     await patchTerms(tx, attempt, { cancel: "NOW" });
-    return { status: "FAILED", note: "Paid on a link that had been replaced. Send this payment back in Razorpay." };
+    return wrong;
   }
-  if (terms.closed && sub.providerSubscriptionId !== attempt.providerOrderId) return { status: "FAILED", note: "Paid for a plan that had been replaced. Send this payment back in Razorpay." };
 
   const first = attempt.status !== "SUCCESS";
   if (first) {
@@ -365,7 +365,7 @@ export async function sweepSubscriptions(now = new Date(), /** Only these stores
 }
 
 /** For the billing page and the admin: what happens next. */
-export async function loadPlanState(storeId: string) {
+export async function loadPlanState(storeId: string, now = new Date()) {
   const sub = await prisma.subscription.findUnique({ where: { storeId }, include: { plan: true } });
   if (!sub) return null;
   const attempts = await prisma.payment.findMany({ where: { subscriptionId: sub.id, purpose: PURPOSE }, orderBy: { createdAt: "asc" } });
@@ -379,6 +379,47 @@ export async function loadPlanState(storeId: string) {
     /** The next payment of the plan in use. Null: none will be taken. */
     renewalInPaise: running && sub.status === "ACTIVE" && !sub.cancelAtPeriodEnd && !next ? termsOf(running).totalInPaise : null,
     /** The merchant may be coming back from the payment page right now. */
-    waitingSince: opened?.providerOrderId ? opened.createdAt : null,
+    waiting: Boolean(opened?.providerOrderId && now.getTime() - opened.createdAt.getTime() < 15 * 60_000),
   };
+}
+
+// ---------- By the Shopit team ----------
+
+async function byHand(storeId: string, work: (tx: Tx, sub: Subscription, attempts: Payment[]) => Promise<Date>): Promise<Date> {
+  return prisma.$transaction(async (tx) => {
+    await lockBilling(tx, storeId);
+    const sub = await tx.subscription.findUnique({ where: { storeId } });
+    if (!sub) throw new BillingError("This store has no plan yet.");
+    const attempts = (await attemptsOf(tx, sub.id)).filter(isLive);
+    return work(tx, sub, attempts);
+  });
+}
+
+/** Only while on trial, or after a trial that ended without a payment. A paying store never becomes a trial. */
+export const extendTrial = (storeId: string, days: number, now = new Date()): Promise<Date> =>
+  byHand(storeId, async (tx, sub, attempts) => {
+    const paid = attempts.length > 0 || (await tx.billingInvoice.count({ where: { subscriptionId: sub.id } })) > 0;
+    if (paid || (sub.status !== "TRIALING" && !(sub.status === "EXPIRED" && sub.trialEndsAt))) throw new BillingError("Only a trial can be made longer. This store has a plan.");
+    const trialEndsAt = new Date(Math.max(now.getTime(), sub.trialEndsAt?.getTime() ?? 0) + days * DAY);
+    await tx.subscription.update({ where: { id: sub.id }, data: { status: "TRIALING", trialEndsAt, currentPeriodEnd: trialEndsAt } });
+    return trialEndsAt;
+  });
+
+/** A plan without payment, for a number of months. Refused while the merchant pays, so nobody pays for a gift. */
+export const givePlan = (storeId: string, planId: string, months: number, now = new Date()): Promise<Date> =>
+  byHand(storeId, async (tx, sub, attempts) => {
+    if (attempts.length > 0) throw new BillingError("This merchant pays by themselves. They have to cancel first.");
+    const plan = await tx.plan.findUnique({ where: { id: planId } });
+    if (!plan) throw new BillingError("Choose one of the plans.");
+    let end = now;
+    for (let i = 0; i < months; i++) end = addCycle(end, "MONTHLY");
+    await tx.subscription.update({ where: { id: sub.id }, data: { planId, status: "ACTIVE", provider: "MANUAL", providerSubscriptionId: null, billingCycle: "MONTHLY", trialEndsAt: null, graceEndsAt: null, cancelAtPeriodEnd: false, currentPeriodEnd: end } });
+    return end;
+  });
+
+/** What comes in each month from paying stores, without GST. Yearly plans count with a twelfth. */
+export async function monthlyRevenue(): Promise<{ inPaise: number; paying: number }> {
+  const running = await prisma.payment.findMany({ where: { purpose: PURPOSE, status: "SUCCESS", provider: { not: "MOCK" }, subscription: { status: { in: ["ACTIVE", "PAST_DUE"] } } }, include: { subscription: { select: { providerSubscriptionId: true } } } });
+  const current = running.filter((a) => a.providerOrderId === a.subscription!.providerSubscriptionId);
+  return { paying: current.length, inPaise: current.reduce((sum, a) => sum + Math.round(termsOf(a).subtotalInPaise / (termsOf(a).cycle === "YEARLY" ? 12 : 1)), 0) };
 }

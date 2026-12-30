@@ -10,6 +10,11 @@ import { Button } from "@/components/ui/button";
 
 const RETENTION_DAYS = 180;
 const PAGE_SIZE = 50;
+/** Written by the Shopit team when they look at a store or suspend it. */
+const reasonOf = (metadata: unknown): string | null => {
+  const reason = (metadata as { reason?: unknown } | null)?.reason;
+  return typeof reason === "string" ? reason : null;
+};
 
 export default async function ActivityLogPage({
   params,
@@ -105,9 +110,9 @@ export default async function ActivityLogPage({
                   {log.createdAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}
                 </td>
                 <td className="px-4 py-3 text-neutral-900">
-                  {log.actor ? log.actor.name || log.actor.email : "System"}
+                  {log.actor ? log.actor.name || log.actor.email : /^SUPPORT_VIEW|_BY_SHOPIT$/.test(log.action) ? "Shopit support" : "System"}
                 </td>
-                <td className="px-4 py-3 font-mono text-xs font-semibold text-neutral-800">{log.action.charAt(0) + log.action.slice(1).toLowerCase().replace(/_/g, " ")}</td>
+                <td className="px-4 py-3 font-mono text-xs font-semibold text-neutral-800">{log.action.charAt(0) + log.action.slice(1).toLowerCase().replace(/_/g, " ")}{reasonOf(log.metadata) && <span className="block font-sans font-normal">Reason: {reasonOf(log.metadata)}</span>}</td>
                 <td className="px-4 py-3 text-xs text-neutral-600">
                   {log.entityType}
                   {log.entityId ? ` (${log.entityId.slice(0, 10)}…)` : ""}

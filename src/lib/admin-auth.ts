@@ -1,141 +1,131 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import type { Prisma } from "@/generated/prisma/client";
+import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 
-const ADMIN_COOKIE_NAME = "shopit_admin_session";
-const ADMIN_SESSION_TTL_SECONDS = 60 * 60 * 8; // 8 hours
-const DEV_FALLBACK_SECRET = "shopit-dev-admin-secret-do-not-use-in-prod";
+/**
+ * Sign-in of the Shopit team (ADR-030, AU §5): own cookie, own secret, own host. 8 hours at most, 30
+ * minutes without use, and nothing opens before an authenticator app is connected.
+ */
+export const ADMIN_COOKIE = "shopit_admin_session";
+const ENROL_COOKIE = "shopit_admin_enrol";
+const MAX_SECONDS = 8 * 3600;
+const IDLE_SECONDS = 30 * 60;
+const ENROL_SECONDS = 15 * 60;
 
-export type AdminSessionPayload = {
-  sub: string;
-  role: string;
-  aud: "shopit_admin";
-  exp: number;
-};
+export const ADMIN_ROLES = ["SUPER_ADMIN", "SUPPORT", "FINANCE"] as const;
+export type AdminRole = (typeof ADMIN_ROLES)[number];
+/** STORES: suspend, support view, notes. MONEY: trials, plans given by hand, codes. PLATFORM: everything that affects all stores or the team. */
+export type AdminRight = "READ" | "STORES" | "MONEY" | "PLATFORM";
+const RIGHTS: Record<AdminRole, readonly AdminRight[]> = { SUPER_ADMIN: ["READ", "STORES", "MONEY", "PLATFORM"], SUPPORT: ["READ", "STORES"], FINANCE: ["READ", "MONEY"] };
+export const adminMay = (role: string, right: AdminRight): boolean => (RIGHTS[role as AdminRole] ?? []).includes(right);
 
-function getAdminSigningKey(): Buffer {
+export type AdminSessionPayload = { sub: string; aud: "shopit_admin" | "shopit_admin_enrol" | "shopit_support_view"; /** First moment of the session. */ iat: number; exp: number };
+
+function signingKey(): Buffer {
   const base = process.env.ADMIN_AUTH_SECRET || process.env.NEXTAUTH_SECRET;
-  if (!base) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("ADMIN_AUTH_SECRET or NEXTAUTH_SECRET must be set in production.");
-    }
-    return createHmac("sha256", DEV_FALLBACK_SECRET).update("shopit-admin-session-v1").digest();
-  }
-  return createHmac("sha256", base).update("shopit-admin-session-v1").digest();
+  if (!base && process.env.NODE_ENV === "production") throw new Error("ADMIN_AUTH_SECRET must be set in production.");
+  return createHmac("sha256", base || "shopit-dev-admin-secret-do-not-use-in-prod").update("shopit-admin-session-v2").digest();
 }
+const seconds = () => Math.floor(Date.now() / 1000);
+const sign = (body: string) => createHmac("sha256", signingKey()).update(body).digest();
 
-export function createAdminToken(adminUserId: string, role: string, ttlSeconds = ADMIN_SESSION_TTL_SECONDS): string {
-  const payload: AdminSessionPayload = {
-    sub: adminUserId,
-    role,
-    aud: "shopit_admin",
-    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
-  };
-  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const sig = createHmac("sha256", getAdminSigningKey()).update(encoded).digest("base64url");
-  return `${encoded}.${sig}`;
+export function createAdminToken(sub: string, aud: AdminSessionPayload["aud"] = "shopit_admin", ttlSeconds = IDLE_SECONDS, iat = seconds()): string {
+  const body = Buffer.from(JSON.stringify({ sub, aud, iat, exp: Math.min(seconds() + ttlSeconds, iat + MAX_SECONDS) } satisfies AdminSessionPayload)).toString("base64url");
+  return `${body}.${sign(body).toString("base64url")}`;
 }
-
-export function verifyAdminToken(token: string | undefined | null): AdminSessionPayload | null {
-  if (!token || typeof token !== "string") return null;
-  const parts = token.split(".");
-  if (parts.length !== 2) return null;
-  const [encoded, sig] = parts;
-  if (!encoded || !sig) return null;
-
-  const expectedSig = createHmac("sha256", getAdminSigningKey()).update(encoded).digest("base64url");
-  const a = Buffer.from(sig, "utf8");
-  const b = Buffer.from(expectedSig, "utf8");
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-
+export function verifyAdminToken(token: string | undefined | null, aud: AdminSessionPayload["aud"] = "shopit_admin"): AdminSessionPayload | null {
+  const [body, mac, extra] = (token ?? "").split(".");
+  if (!body || !mac || extra !== undefined) return null;
+  const [expected, given] = [sign(body), Buffer.from(mac, "base64url")];
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
   try {
-    const p = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as Partial<AdminSessionPayload>;
-    if (p.aud !== "shopit_admin" || typeof p.sub !== "string" || typeof p.role !== "string") return null;
-    if (typeof p.exp !== "number" || p.exp <= Math.floor(Date.now() / 1000)) return null;
-    return { sub: p.sub, role: p.role, aud: "shopit_admin", exp: p.exp };
+    const p = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as AdminSessionPayload;
+    return p.aud === aud && typeof p.sub === "string" && p.sub !== "" && p.exp > seconds() && p.iat + MAX_SECONDS > seconds() ? p : null;
   } catch {
     return null;
   }
 }
 
-function base32Decode(raw: string): Buffer {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const clean = raw.toUpperCase().replace(/=+$/, "").replace(/\s+/g, "");
-  let bits = 0;
-  let value = 0;
-  const bytes: number[] = [];
-  for (const ch of clean) {
-    const idx = alphabet.indexOf(ch);
-    if (idx === -1) continue;
-    value = (value << 5) | idx;
-    bits += 5;
-    if (bits >= 8) {
-      bytes.push((value >>> (bits - 8)) & 0xff);
-      bits -= 8;
-    }
-  }
-  return Buffer.from(bytes);
-}
-
-/** RFC 6238 TOTP code generator/verifier (6 digits, 30s window, ±1 step drift). */
-export function generateTotpCode(base32Secret: string, timestampMs = Date.now()): string {
-  const key = base32Decode(base32Secret);
-  const counter = Math.floor(timestampMs / 1000 / 30);
-  const buf = Buffer.alloc(8);
-  buf.writeBigUInt64BE(BigInt(counter));
-  const hmac = createHmac("sha1", key).update(buf).digest();
-  const offset = hmac[hmac.length - 1] & 0x0f;
-  const binCode =
-    ((hmac[offset] & 0x7f) << 24) |
-    ((hmac[offset + 1] & 0xff) << 16) |
-    ((hmac[offset + 2] & 0xff) << 8) |
-    (hmac[offset + 3] & 0xff);
-  return String(binCode % 1_000_000).padStart(6, "0");
-}
-
-export function verifyTotpCode(base32Secret: string, candidateCode: string, nowMs = Date.now()): boolean {
-  const clean = candidateCode.trim();
-  if (!/^\d{6}$/.test(clean)) return false;
-  for (const drift of [-30_000, 0, 30_000]) {
-    const expected = generateTotpCode(base32Secret, nowMs + drift);
-    if (timingSafeEqual(Buffer.from(clean, "utf8"), Buffer.from(expected, "utf8"))) {
-      return true;
-    }
-  }
-  return false;
-}
-
-export async function setAdminSessionCookie(adminUserId: string, role: string): Promise<void> {
-  const token = createAdminToken(adminUserId, role);
-  const store = await cookies();
-  store.set(ADMIN_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: ADMIN_SESSION_TTL_SECONDS,
-  });
-}
-
-export async function clearAdminSessionCookie(): Promise<void> {
-  const store = await cookies();
-  store.delete(ADMIN_COOKIE_NAME);
-}
-
-export async function requireAdmin() {
-  const store = await cookies();
-  const raw = store.get(ADMIN_COOKIE_NAME)?.value;
+export const adminCookieOptions = (maxAge: number) => ({ httpOnly: true, sameSite: "strict" as const, secure: process.env.NODE_ENV === "production", path: "/", maxAge });
+/** Every page view moves the end of the session, up to 8 hours after signing in. Null: nothing to renew. */
+export function renewedAdminCookie(raw: string | undefined): { value: string; maxAge: number } | null {
   const session = verifyAdminToken(raw);
-  if (!session) {
-    redirect("/admin/login");
-  }
-  const admin = await prisma.adminUser.findFirst({
-    where: { id: session.sub, isActive: true },
-    select: { id: true, email: true, name: true, role: true },
-  });
-  if (!admin) {
-    redirect("/admin/login");
-  }
+  return session ? { value: createAdminToken(session.sub, "shopit_admin", IDLE_SECONDS, session.iat), maxAge: IDLE_SECONDS } : null;
+}
+
+// ---------- Codes ----------
+
+const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const base32Encode = (bytes: Buffer) => [...bytes].map((b) => b.toString(2).padStart(8, "0")).join("").match(/.{1,5}/g)!.map((bits) => ALPHABET[parseInt(bits.padEnd(5, "0"), 2)]).join("");
+function base32Decode(raw: string): Buffer {
+  const bits = [...raw.toUpperCase()].map((c) => ALPHABET.indexOf(c)).filter((i) => i >= 0).map((i) => i.toString(2).padStart(5, "0")).join("");
+  return Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+}
+export const newTotpSecret = (): string => base32Encode(randomBytes(20));
+
+/** RFC 6238: 6 digits, 30 seconds. */
+export function generateTotpCode(base32Secret: string, timestampMs = Date.now()): string {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(timestampMs / 30_000)));
+  const mac = createHmac("sha1", base32Decode(base32Secret)).update(counter).digest();
+  const offset = mac[mac.length - 1] & 0x0f;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+/** One step of 30 seconds earlier or later is accepted, for clocks that differ a little. */
+export function verifyTotpCode(base32Secret: string, candidate: string, nowMs = Date.now()): boolean {
+  const code = candidate.replace(/\s/g, "");
+  return /^\d{6}$/.test(code) && [-30_000, 0, 30_000].some((drift) => timingSafeEqual(Buffer.from(code), Buffer.from(generateTotpCode(base32Secret, nowMs + drift))));
+}
+
+export const hashRecoveryCode = (code: string): string => createHash("sha256").update(code.toUpperCase().replace(/[^A-Z2-7]/g, "")).digest("hex");
+/** Ten codes of 80 bits, shown once. */
+export const newRecoveryCodes = (): string[] => Array.from({ length: 10 }, () => base32Encode(randomBytes(10)).match(/.{4}/g)!.join("-"));
+
+export const totpContext = (adminId: string) => `admin:${adminId}`;
+export const readTotpSecret = (admin: { id: string; totpSecretEnc: string | null }): string => decryptSecret(admin.totpSecretEnc!, totpContext(admin.id));
+
+// ---------- Sessions ----------
+
+export async function setAdminSessionCookie(adminUserId: string): Promise<void> {
+  (await cookies()).set(ADMIN_COOKIE, createAdminToken(adminUserId), adminCookieOptions(IDLE_SECONDS));
+}
+export async function clearAdminSessionCookie(): Promise<void> {
+  const jar = await cookies();
+  jar.delete(ADMIN_COOKIE);
+  jar.delete(ENROL_COOKIE);
+}
+
+/** Password was right, no authenticator app yet: only the page for connecting one opens. The key waits in the cookie, encrypted. */
+export async function startEnrolment(adminUserId: string): Promise<void> {
+  const secret = encryptSecret(newTotpSecret(), totpContext(adminUserId));
+  (await cookies()).set(ENROL_COOKIE, `${createAdminToken(adminUserId, "shopit_admin_enrol", ENROL_SECONDS)}|${secret}`, adminCookieOptions(ENROL_SECONDS));
+}
+export async function readEnrolment(): Promise<{ admin: { id: string; email: string }; secret: string } | null> {
+  const [token, sealed] = ((await cookies()).get(ENROL_COOKIE)?.value ?? "").split("|");
+  const session = verifyAdminToken(token, "shopit_admin_enrol");
+  if (!session || !sealed) return null;
+  const admin = await prisma.adminUser.findFirst({ where: { id: session.sub, isActive: true, totpSecretEnc: null }, select: { id: true, email: true } });
+  return admin && { admin, secret: decryptSecret(sealed, totpContext(admin.id)) };
+}
+export async function endEnrolment(): Promise<void> {
+  (await cookies()).delete(ENROL_COOKIE);
+}
+
+export class AdminForbiddenError extends Error {}
+
+/** Asks the database each time: switching an administrator off works at once. */
+export async function requireAdmin(right: AdminRight = "READ") {
+  const session = verifyAdminToken((await cookies()).get(ADMIN_COOKIE)?.value);
+  const admin = session && (await prisma.adminUser.findFirst({ where: { id: session.sub, isActive: true, totpSecretEnc: { not: null } }, select: { id: true, email: true, name: true, role: true } }));
+  if (!admin) redirect("/admin/login");
+  if (!adminMay(admin.role, right)) throw new AdminForbiddenError("Your role does not allow this.");
   return admin;
+}
+
+/** Everything an administrator does is written down (AC-ADM-01), in the same transaction as the change. */
+export async function auditAdmin(db: Prisma.TransactionClient | typeof prisma, adminUserId: string, action: string, targetType: string, targetId: string | null, metadata?: Prisma.InputJsonValue): Promise<void> {
+  await db.adminAuditLog.create({ data: { adminUserId, action, targetType, targetId, metadata } });
 }

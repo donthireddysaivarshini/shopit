@@ -3,7 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getRedisProducer } from "@/lib/redis";
-import { hasStorePermission, type StorePermission, type StoreRoleType } from "@/lib/rbac";
+import { hasStorePermission, possibleWhileSuspended, type StorePermission, type StoreRoleType } from "@/lib/rbac";
+import { getSupportView } from "@/lib/support-view";
 
 export class ForbiddenError extends Error {
   readonly statusCode = 403;
@@ -85,7 +86,9 @@ export async function getUserStoreMemberships() {
   return { user, memberships };
 }
 
+/** For changes and downloads. The support view never gets here, whatever else is open in this browser. */
 export async function requireStorePermission(storeId: string, permission: StorePermission) {
+  if ((await getSupportView())?.storeId === storeId) throw new ForbiddenError("You are looking at this store as Shopit support. Nothing can be changed or downloaded.");
   const user = await requireUser();
 
   const [store, member] = await Promise.all([
@@ -106,6 +109,10 @@ export async function requireStorePermission(storeId: string, permission: StoreP
   if (!hasStorePermission(role, permission)) {
     throw new ForbiddenError();
   }
+  // Suspended by the platform. A store closed by its owner has a date of deletion and can be reopened.
+  if (store.status === "SUSPENDED" && !store.deletionRequestedAt && !possibleWhileSuspended(permission)) {
+    throw new ForbiddenError("This store is suspended, so nothing can be changed. Please contact support.");
+  }
 
   return { user, store, member, role };
 }
@@ -116,6 +123,11 @@ export async function requireStorePermission(storeId: string, permission: StoreP
  * the UI can render an explicit 403 Access Denied screen.
  */
 export async function checkPagePermission(storeId: string, permission: StorePermission) {
+  if ((await getSupportView())?.storeId === storeId) {
+    const store = await prisma.store.findUnique({ where: { id: storeId }, include: { template: true, subscription: { include: { plan: true } } } });
+    if (!store) notFound();
+    return { allowed: hasStorePermission("SUPPORT", permission), user: { id: "", email: "", name: "Shopit support" }, store, member: null, role: "SUPPORT" as StoreRoleType };
+  }
   const user = await requireUser();
 
   const [store, member] = await Promise.all([

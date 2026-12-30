@@ -1,11 +1,11 @@
 "use server";
 
-import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { AuthError } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { hashResetToken, sendPasswordReset } from "@/lib/password-reset";
 import { prisma } from "@/lib/db";
 import { signIn, signOut } from "@/lib/auth";
 import { bumpUserSessionVersionCache, requireUser } from "@/lib/dal";
@@ -57,10 +57,6 @@ const passwordSchema = z
   .max(200, "Use at most 200 characters for the password.");
 
 const hourBucket = () => Math.floor(Date.now() / 3_600_000);
-
-function hashResetToken(raw: string): string {
-  return createHash("sha256").update(raw).digest("hex");
-}
 
 export async function googleLoginAction(formData: FormData): Promise<void> {
   await signIn("google", { redirectTo: loginTarget(formData) });
@@ -368,27 +364,7 @@ export async function requestPasswordResetAction(
   let devResetUrl: string | null = null;
   const user = await prisma.user.findUnique({ where: { email }, select: { id: true } });
   if (user) {
-    const rawToken = randomBytes(24).toString("hex");
-    const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
-    const resetUrl = `${getAppOrigin()}/reset-password?token=${rawToken}`;
-
-    const logId = await prisma.$transaction(async (tx) => {
-      // Asking again cancels the links sent before.
-      await tx.passwordResetToken.updateMany({ where: { userId: user.id, consumedAt: null }, data: { consumedAt: new Date() } });
-      const token = await tx.passwordResetToken.create({
-        data: { userId: user.id, tokenHash: hashResetToken(rawToken), expiresAt },
-      });
-      return queueEmail(tx, {
-        type: "PASSWORD_RESET",
-        vars: {},
-        secrets: { resetUrl },
-        to: email,
-        dedupeKey: `reset:${token.id}`,
-        notAfter: expiresAt,
-      });
-    });
-    await deliverSoon(logId);
-
+    const resetUrl = await sendPasswordReset({ id: user.id, email });
     if (process.env.DEV_EXPOSE_TOKENS === "true") devResetUrl = resetUrl;
   }
 

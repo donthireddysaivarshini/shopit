@@ -1,4 +1,5 @@
-export type StoreRoleType = "OWNER" | "MANAGER" | "ORDER_STAFF" | "CATALOG_STAFF";
+/** SUPPORT is not a role of the store: it is the Shopit team in the read-only view (lib/support-view.ts). */
+export type StoreRoleType = "OWNER" | "MANAGER" | "ORDER_STAFF" | "CATALOG_STAFF" | "SUPPORT";
 
 export type StorePermission =
   | "DASHBOARD_VIEW"
@@ -74,7 +75,12 @@ const ROLE_PERMISSIONS: Record<StoreRoleType, ReadonlySet<StorePermission>> = {
     "CATALOG_READ",
     "CATALOG_WRITE",
   ]),
+  SUPPORT: new Set<StorePermission>(["DASHBOARD_VIEW", "ANALYTICS_VIEW", "CATALOG_READ", "ORDERS_READ", "CUSTOMERS_READ", "DOMAINS_READ", "ACTIVITY_VIEW"]),
 };
+
+/** What stays possible in a store the platform has suspended: looking, paying and closing it. */
+const WHILE_SUSPENDED = new Set<StorePermission>(["DASHBOARD_VIEW", "ANALYTICS_VIEW", "CATALOG_READ", "ORDERS_READ", "CUSTOMERS_READ", "INTEGRATIONS_READ", "DOMAINS_READ", "ACTIVITY_VIEW", "BILLING_MANAGE", "STORE_DELETE"]);
+export const possibleWhileSuspended = (permission: StorePermission): boolean => WHILE_SUSPENDED.has(permission);
 
 export function hasStorePermission(role: StoreRoleType, permission: StorePermission): boolean {
   return ROLE_PERMISSIONS[role]?.has(permission) ?? false;
@@ -90,5 +96,7 @@ export function getRoleLabel(role: StoreRoleType): string {
       return "Order staff";
     case "CATALOG_STAFF":
       return "Catalog staff";
+    case "SUPPORT":
+      return "Shopit support";
   }
 }

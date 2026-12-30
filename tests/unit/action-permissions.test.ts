@@ -27,8 +27,8 @@ vi.mock("@/lib/dal", () => {
     },
   };
 });
-vi.mock("@/lib/admin-auth", () => ({
-  clearAdminSessionCookie: vi.fn(), setAdminSessionCookie: vi.fn(), verifyTotpCode: () => false,
+vi.mock("@/lib/admin-auth", async (real) => ({
+  ...(await real<object>()), clearAdminSessionCookie: vi.fn(), setAdminSessionCookie: vi.fn(), readEnrolment: async () => null,
   requireAdmin: () => {
     seen.user = true;
     throw new Error("SIGN_IN");
@@ -62,10 +62,10 @@ const MERCHANT: Record<string, string> = {
     "createMenu deleteMenu addMenuItem updateMenuItem deleteMenuItem reorderMenuItems upsertPage deletePage createPreviewLink revokePreviewLinks updateProductCardStyle saveCustomiserDraft addThemeSection toggleThemeSection deleteThemeSection markMessageRead saveThemeDraft publishTheme discardThemeDraft saveThemeVersion restoreThemeVersion deleteThemeVersion changeStoreTemplate",
 };
 /** For any signed-in user, or for the Shopit team. */
-const SIGNED_IN = "toggleStoreSuspension extendStoreTrial createPlatformAnnouncement addMerchantSupportNote sendVerificationOtp confirmVerificationOtp changePassword requestEmailChange confirmEmailChange signOutEverywhere acceptInvite createStore".split(" ");
+const SIGNED_IN = "toggleStoreSuspension extendStoreTrial giveStorePlan sendOwnerReset addMerchantSupportNote startSupportView createPlatformAnnouncement setPlatformAnnouncementActive savePlan savePlanCoupon setTemplateEnabled retryWebhookEvent retryJob createAdminUser setAdminUserActive resetAdminTotp sendVerificationOtp confirmVerificationOtp changePassword requestEmailChange confirmEmailChange signOutEverywhere acceptInvite createStore".split(" ");
 /** Open to visitors: signing in, and shopping. The store comes from the address, and each has its own checks and tests. */
 const PUBLIC =
-  "adminLogin adminLogout googleLogin login sendMobileLoginOtp loginWithOtp signup verifySignup resendSignupCode linkGoogle requestPasswordReset resetPassword logout addToCart setCartItemQuantity removeFromCart acknowledgeBag clearCart applyCoupon removeCoupon checkout quoteCheckout confirmRazorpayPayment retryOrderPayment simulatePhonePe simulateRazorpayBilling submitReview getRecentlyViewed subscribeNewsletter updateShopperProfile saveShopperAddress setDefaultShopperAddress deleteShopperAddress registerShopper requestShopperEmailCode requestShopperPasswordReset getShopperFlow resendShopperCode confirmShopperCode loginShopper resetShopperPassword changeShopperPassword logoutShopper logoutShopperEverywhere requestAccountDeletion deleteShopperAccount cancelMyOrder requestOrderReturn buyAgain lookupOrder submitContactMessage toggleWishlist takePurchaseEvent".split(" ");
+  "adminLogin confirmAdminTotp adminLogout endSupportView googleLogin login sendMobileLoginOtp loginWithOtp signup verifySignup resendSignupCode linkGoogle requestPasswordReset resetPassword logout addToCart setCartItemQuantity removeFromCart acknowledgeBag clearCart applyCoupon removeCoupon checkout quoteCheckout confirmRazorpayPayment retryOrderPayment simulatePhonePe simulateRazorpayBilling submitReview getRecentlyViewed subscribeNewsletter updateShopperProfile saveShopperAddress setDefaultShopperAddress deleteShopperAddress registerShopper requestShopperEmailCode requestShopperPasswordReset getShopperFlow resendShopperCode confirmShopperCode loginShopper resetShopperPassword changeShopperPassword logoutShopper logoutShopperEverywhere requestAccountDeletion deleteShopperAccount cancelMyOrder requestOrderReturn buyAgain lookupOrder submitContactMessage toggleWishlist takePurchaseEvent".split(" ");
 
 const files = readdirSync("src/lib/actions").filter((f) => f.endsWith(".ts"));
 const actions = new Map<string, (...args: unknown[]) => unknown>();

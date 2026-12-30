@@ -262,7 +262,7 @@ describe("Merchant accounts", () => {
     await cancelStoreDeletionAction(fx.storeA.id);
     expect(await store()).toMatchObject({ status: "DRAFT", deletionRequestedAt: null });
 
-    await toggleStoreSuspensionAction(fx.storeA.id, true);
+    expect((await toggleStoreSuspensionAction(fx.storeA.id, true, { error: null }, form({ reason: "Test" }))).error).toBeNull();
     expect((await publish()).error).toMatch(/suspended/);
     await cancelStoreDeletionAction(fx.storeA.id);
     expect((await store()).status).toBe("SUSPENDED");

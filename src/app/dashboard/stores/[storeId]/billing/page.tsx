@@ -22,7 +22,6 @@ export default async function BillingPage({ params }: { params: Promise<{ storeI
   ]);
   const sub = state?.sub ?? null;
   const limits = parseEntitlements(sub?.plan.entitlements);
-  const waiting = Boolean(state?.waitingSince && Date.now() - state.waitingSince.getTime() < 15 * 60_000);
 
   return (
     <div className="max-w-4xl space-y-6">
@@ -39,7 +38,7 @@ export default async function BillingPage({ params }: { params: Promise<{ storeI
           trialEnds: day(sub.trialEndsAt), graceEnds: day(sub.graceEndsAt), paidUntil: day(sub.currentPeriodEnd), cancelled: sub.cancelAtPeriodEnd, hasPaid: invoices.length > 0, renewalInPaise: state!.renewalInPaise,
         }}
         next={state?.next ? { ...state.next, startsAt: day(state.next.startsAt) } : null}
-        waiting={waiting}
+        waiting={state?.waiting ?? false}
         usage={{ products, maxProducts: limits.maxProducts, staff, maxStaff: limits.maxStaff, customDomain: limits.customDomain, analyticsDays: limits.analyticsHistoryDays }}
         invoices={invoices.map((i) => ({ id: i.id, number: i.invoiceNumber, date: day(i.issuedAt)!, plan: `${i.planKey}, ${i.billingCycle === "YEARLY" ? "yearly" : "monthly"}`, gstInPaise: i.gstInPaise, totalInPaise: i.totalInPaise }))}
       />
