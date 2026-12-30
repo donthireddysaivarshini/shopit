@@ -7,6 +7,7 @@ import { ProductSpecs } from "@/components/storefront/product-specs";
 import { toResolvedImage } from "@/lib/catalog/product-cards";
 import { loadProductPage, loadRelated, type ProductPageData } from "@/lib/catalog/product-page";
 import { parseCustomFieldValues } from "@/lib/custom-fields";
+import { canCheckDelivery } from "@/lib/shipping/delivery";
 import { prisma } from "@/lib/db";
 import { safeJsonLd } from "@/lib/seo";
 import type { getStoreByParam } from "@/lib/store-resolution";
@@ -230,11 +231,12 @@ export async function FashionProductPage({ store, param, slug, searchParams }: {
   }
   const { product, photos, purchase, rating } = data;
   const relatedSection = sections.find((x) => x.type === "related_products") as unknown as SectionOf<typeof defs.relatedProducts> | undefined;
-  const [origin, tax, details, related] = await Promise.all([
+  const [origin, tax, details, related, checksDelivery] = await Promise.all([
     getCanonicalOrigin(store),
     prisma.taxSettings.findUnique({ where: { storeId: store.id }, select: { pricesIncludeTax: true } }),
     detailItems(store, param, data, main.blocks),
     relatedSection ? loadRelated(store.id, param, product, relatedSection.settings.limit) : [],
+    canCheckDelivery(store.id),
   ]);
   const path = storefrontPath(param, `/products/${product.slug}`);
   const toCategory = (c: { name: string; slug: string }) => ({ name: c.name, href: storefrontPath(param, `/category/${c.slug}`) });
@@ -268,11 +270,12 @@ export async function FashionProductPage({ store, param, slug, searchParams }: {
                 purchase={purchase}
                 wantedVariantId={first("variant") ?? null}
                 taxIncluded={tax?.pricesIncludeTax ?? true}
+                pincodeUrl={checksDelivery ? storefrontPath(param, "/api/pincode") : null}
                 paths={{ cart: storefrontPath(param, "/cart"), checkout: storefrontPath(param, "/checkout") }}
                 buttonClassName={buttonClass(theme.globals.buttons.style)}
                 settings={{
                   galleryLayout: s.galleryLayout, imageFit: s.imageFit, enableZoom: s.enableZoom, stickyGallery: s.stickyGallery, showSku: s.showSku, showQuantity: s.showQuantity,
-                  showBuyNow: s.showBuyNow, showWishlist: s.showWishlist, showShare: s.showShare, stickyAddToCartMobile: s.stickyAddToCartMobile,
+                  showBuyNow: s.showBuyNow, showWishlist: s.showWishlist, showShare: s.showShare, showPincodeCheck: s.showPincodeCheck, stickyAddToCartMobile: s.stickyAddToCartMobile,
                 }}
                 sizeGuide={product.sizeChart && <SizeGuide><SizeChartContent storeId={store.id} chart={product.sizeChart} /></SizeGuide>}
                 head={

@@ -110,6 +110,7 @@ describe("Phase 5: fashion shop pages", () => {
   it("suggests products and groups on the shop's own address", async () => {
     visitStore(sub);
     expect(decideRoute({ host: `${sub}.localhost:3000`, pathname: "/api/search/suggest", signedIn: false })).toMatchObject({ kind: "rewrite", path: `/api/storefront/${sub}/search/suggest` });
+    expect(decideRoute({ host: `${sub}.localhost:3000`, pathname: "/api/pincode", signedIn: false })).toMatchObject({ kind: "rewrite", path: `/api/storefront/${sub}/pincode` });
     const ask = async (q: string) => (await suggestRoute(new Request(`http://x/api?q=${encodeURIComponent(q)}`), { params: Promise.resolve({ subdomain: sub }) })).json();
     expect(await ask("kurta")).toEqual({ products: [expect.objectContaining({ name: "Indigo Kurta", href: "/products/indigo-kurta", priceInPaise: 120000 })], groups: [{ name: "Kurtas", href: "/category/kurtas" }] });
     expect(await ask("k")).toEqual({ products: [], groups: [] });

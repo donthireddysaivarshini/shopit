@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
 import { checkoutAction, quoteCheckoutAction, type CheckoutState } from "@/lib/actions/checkout-actions";
+import { rememberedPincode, rememberPincode } from "@/components/storefront/delivery-check";
 import { pincodeHint } from "@/lib/checkout/address";
 import type { CheckoutQuote } from "@/lib/checkout/quote";
 import { DELIVERY_STATES } from "@/lib/gstin";
@@ -69,14 +70,17 @@ export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, cu
   const [method, setMethod] = useState(usable[0]?.provider ?? "");
   const [quote, setQuote] = useState(initialQuote);
   const [result, run, placing] = useActionState(checkoutAction.bind(null, param), start);
+  const [delivery, setDelivery] = useState<{ state: string; message: string } | null>(null);
   const [quoting, startQuote] = useTransition();
   const latest = useRef(0);
 
-  function requote(next: { method?: string; state?: string } = {}) {
+  function requote(next: { method?: string; state?: string; pincode?: string } = {}) {
     const request = ++latest.current;
     startQuote(async () => {
-      const answer = await quoteCheckoutAction(param, { paymentMethod: next.method ?? method, state: next.state ?? state });
-      if (answer.error === null && request === latest.current) setQuote(answer.quote);
+      const answer = await quoteCheckoutAction(param, { paymentMethod: next.method ?? method, state: next.state ?? state, pincode: next.pincode ?? pincode });
+      if (answer.error !== null || request !== latest.current) return;
+      setQuote(answer.quote);
+      setDelivery(answer.delivery);
     });
   }
   // The fee of the chosen method and the state of a saved address belong to the first total too.
@@ -84,7 +88,10 @@ export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, cu
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    requote();
+    // The pincode checked on a product page is filled in for a new address (SF-PDP-14).
+    const known = pincode || rememberedPincode();
+    if (known !== pincode) setTimeout(() => setPincode(known));
+    requote({ pincode: known });
   });
   useEffect(() => {
     if (!result.refresh) return;
@@ -140,7 +147,7 @@ export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, cu
                     setAddress(a);
                     setState(a?.state ?? "");
                     setPincode(a?.pincode ?? "");
-                    requote({ state: a?.state ?? "" });
+                    requote({ state: a?.state ?? "", pincode: a?.pincode ?? "" });
                   }} />
                   {a ? <span><strong>{a.label}</strong>: {a.recipientName}, {a.addressLine}, {a.city} {a.pincode}</span> : "Another place"}
                 </label>
@@ -152,14 +159,21 @@ export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, cu
             <Field label="Address" name="addressLine" autoComplete="address-line1" required maxLength={300} placeholder="House number and street" defaultValue={address?.addressLine} className="sm:col-span-2" />
             <Field label="Flat, floor, area (optional)" name="addressLine2" autoComplete="address-line2" maxLength={200} defaultValue={address?.addressLine2 ?? ""} />
             <Field label="Landmark (optional)" name="landmark" maxLength={120} defaultValue={address?.landmark ?? ""} />
-            <Field label="Pincode" name="pincode" inputMode="numeric" autoComplete="postal-code" pattern="[1-9][0-9]{5}" title="6 digits" maxLength={6} required value={pincode} onChange={(e) => setPincode(e.target.value.replace(/\D/g, ""))} />
+            <Field label="Pincode" name="pincode" inputMode="numeric" autoComplete="postal-code" pattern="[1-9][0-9]{5}" title="6 digits" maxLength={6} required value={pincode} onChange={(e) => {
+              const value = e.target.value.replace(/\D/g, "");
+              setPincode(value);
+              if (value.length === 6) {
+                rememberPincode(value);
+                requote({ pincode: value });
+              } else setDelivery(null);
+            }} />
             <Field label="City" name="city" autoComplete="address-level2" required maxLength={100} defaultValue={address?.city} />
             <StateSelect name="state" value={state} onChange={(value) => {
               setState(value);
               requote({ state: value });
             }} />
           </div>
-          <p role="status" className="text-sm">{hint}</p>
+          <p role="status" className="text-sm">{delivery && delivery.state !== "YES" ? <strong className="block font-medium">{delivery.message}</strong> : null}{hint}</p>
           {customer && !address && <label className="flex items-center gap-3 text-sm"><input type="checkbox" name="saveAddress" /> Save this for next time</label>}
           <label className="flex items-center gap-3 text-sm"><input type="checkbox" name="billingDiffers" checked={billingDiffers} onChange={(e) => setBillingDiffers(e.target.checked)} /> The bill goes to somebody else or somewhere else</label>
           {billingDiffers && (
@@ -198,7 +212,7 @@ export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, cu
         <OrderTotals amounts={totals} discountName={quote.discount?.name} taxInPaise={quote.tax?.totalInPaise} split={quote.tax?.split} />
         {quote.blocked && <p role="alert" className="text-sm">{quote.blocked}</p>}
         {result.error && <p role="alert" className="border-l-2 border-current pl-3 text-sm">{result.error}</p>}
-        <button type="submit" disabled={placing || quoting || cannotPay || quote.blocked !== null} className={`${accountButton} w-full`}>
+        <button type="submit" disabled={placing || quoting || cannotPay || delivery?.state === "NO" || quote.blocked !== null} className={`${accountButton} w-full`}>
           {placing ? "Placing your order..." : isFree ? "Place order" : isCod ? "Place COD order" : `Pay ${formatPaise(totals.totalInPaise)}`}
         </button>
         {policies.length > 0 && (

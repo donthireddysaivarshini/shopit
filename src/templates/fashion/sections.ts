@@ -458,6 +458,7 @@ export const productMain = defineSection({
     s.checkbox("showBuyNow", "\"Buy now\" button", true),
     s.checkbox("showWishlist", "Wishlist button", true),
     s.checkbox("showShare", "Share button", false),
+    s.checkbox("showPincodeCheck", "Delivery check by pincode", true, { info: "Shown when a courier is connected that knows where it delivers." }),
     s.checkbox("stickyAddToCartMobile", "Buy button stays visible on phones", true),
     s.range("lowStockThreshold", "Say \"Only 3 left\" from", 0, 20, 5, { info: "0 turns it off." }),
   ],

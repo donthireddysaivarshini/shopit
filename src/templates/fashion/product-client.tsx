@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { ChevronLeft, ChevronRight, Minus, Play, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { DeliveryCheck } from "@/components/storefront/delivery-check";
 import { addToCartAction } from "@/lib/actions/cart-actions";
 import { imageSrcSet, thumbnailUrl } from "@/lib/image-sizes";
 import type { ProductPhoto, Purchase } from "@/lib/catalog/product-page";
@@ -13,7 +14,7 @@ import { RememberProduct, showMessage, useShop, WishlistHeart } from "./shop-cli
 
 type Settings = {
   galleryLayout: "left" | "bottom" | "stacked"; imageFit: "contain" | "cover"; enableZoom: boolean; stickyGallery: boolean; showSku: boolean;
-  showQuantity: boolean; showBuyNow: boolean; showWishlist: boolean; showShare: boolean; stickyAddToCartMobile: boolean;
+  showQuantity: boolean; showBuyNow: boolean; showWishlist: boolean; showShare: boolean; showPincodeCheck: boolean; stickyAddToCartMobile: boolean;
 };
 
 function Gallery({ photos, settings, soldOut }: { photos: ProductPhoto[]; settings: Settings; soldOut: boolean }) {
@@ -116,9 +117,9 @@ export function SizeGuide({ children }: { children: ReactNode }) {
 }
 
 export function ProductMain({
-  productId, name, photos, videoUrl, purchase, settings, wantedVariantId, taxIncluded, head, details, sizeGuide, paths, buttonClassName,
+  productId, name, photos, videoUrl, purchase, settings, wantedVariantId, taxIncluded, pincodeUrl, head, details, sizeGuide, paths, buttonClassName,
 }: {
-  productId: string; name: string; photos: ProductPhoto[]; videoUrl: string | null; purchase: Purchase; settings: Settings; wantedVariantId: string | null; taxIncluded: boolean;
+  productId: string; name: string; photos: ProductPhoto[]; videoUrl: string | null; purchase: Purchase; settings: Settings; wantedVariantId: string | null; taxIncluded: boolean; /** Null: no connected courier can answer. */ pincodeUrl: string | null;
   head: ReactNode; details: ReactNode; sizeGuide: ReactNode; paths: { cart: string; checkout: string }; buttonClassName: string;
 }) {
   const { options, variants, single } = purchase;
@@ -296,6 +297,7 @@ export function ProductMain({
             )}
           </div>
         </div>
+        {pincodeUrl && settings.showPincodeCheck && <DeliveryCheck url={pincodeUrl} />}
         {settings.showSku && chosen?.sku && <p className="text-xs text-(--c-muted)">SKU: {chosen.sku}</p>}
         {details}
       </div>

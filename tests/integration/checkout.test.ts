@@ -38,6 +38,9 @@ import { checkoutAction, quoteCheckoutAction } from "@/lib/actions/checkout-acti
 import { updateCheckoutSettingsAction } from "@/lib/actions/checkout-settings-actions";
 import { saveDiscountAction } from "@/lib/actions/discount-actions";
 import { cancelOrderAction, createManualOrderAction } from "@/lib/actions/order-actions";
+import { GET as pincodeRoute } from "@/app/api/storefront/[subdomain]/pincode/route";
+import { ShiprocketShippingProvider } from "@/lib/shipping/shiprocket";
+import { MockShippingProvider } from "@/lib/shipping/mock";
 import { getGuestCart } from "@/lib/cart";
 import { loadBag } from "@/lib/checkout/bag";
 import { InvoiceNotPossibleError, issueInvoice } from "@/lib/gst/invoices";
@@ -154,6 +157,32 @@ describe("Bag, checkout and totals", () => {
     expect(idIn(fast)).toMatch(/^ord_/);
     expect(await slow).toBe(fast);
     expect(await prisma.order.count({ where: { storeId, idempotencyKey: key } })).toBe(1);
+  });
+
+  it("delivers only where the courier goes, takes cash only where it can, and goes on when it does not answer (AC-SHIP-06)", async () => {
+    const p = await product({ priceInPaise: 50000, inventory: 9 });
+    await add(p.id);
+    const ask = (code: string) => pincodeRoute(new Request(`http://x.test/api/pincode?code=${code}`), { params: Promise.resolve({ subdomain: fx.storeA.subdomain }) }).then((r) => r.json() as Promise<{ state: string; codAvailable: boolean }>);
+    expect(await ask("999999")).toMatchObject({ state: "YES" }); // no courier connected: the store delivers itself
+    const row = await prisma.merchantIntegration.create({ data: { storeId, provider: "SHIPROCKET", category: "SHIPPING", isEnabled: true, credentialsEnc: "", credentialMask: "" } });
+    const answer = vi.spyOn(ShiprocketShippingProvider.prototype, "checkServiceability").mockImplementation((code) => new MockShippingProvider().checkServiceability(code));
+    try {
+      expect([(await ask("999999")).state, (await ask("56000")).state, (await ask("411001")).state]).toEqual(["NO", "NO", "YES"]);
+      expect(await quoteCheckoutAction("x", { pincode: "999999" })).toMatchObject({ delivery: { state: "NO" } });
+      expect(await place({ pincode: "999999" })).toMatch(/don't deliver to 999999/);
+      answer.mockResolvedValue({ state: "YES", codAvailable: false, estimatedDays: 2, message: "" });
+      expect(await place({ pincode: "411002" })).toMatch(/doesn't take cash/);
+      const quoted = await quoteCheckoutAction("x", { pincode: "411002" });
+      expect(quoted.error === null && quoted.quote.paymentOptions.find((o) => o.provider === "COD")).toMatchObject({ disabled: true });
+      answer.mockRejectedValue(new Error("silent"));
+      expect((await ask("411003")).state).toBe("UNKNOWN");
+      expect(idIn(await place({ pincode: "411003" }))).toMatch(/^ord_/);
+      answer.mockResolvedValue({ state: "NO", codAvailable: false, estimatedDays: null, message: "" });
+      expect((await ask("411003")).state).toBe("NO"); // "don't know" was not kept
+    } finally {
+      answer.mockRestore();
+      await prisma.merchantIntegration.delete({ where: { id: row.id } });
+    }
   });
 
   it("order numbers of a store have no gaps, and two stores do not share them", async () => {

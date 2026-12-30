@@ -1,6 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { deliveryTo } from "@/lib/shipping/delivery";
+import { isValidIndianPincode } from "@/lib/shipping/guards";
 import { z } from "zod";
 import { clearCart, getCart, getCoupon, saveCoupon } from "@/lib/cart";
 import { addressFields, mobileField, stateCodeOf } from "@/lib/checkout/address";
@@ -23,6 +25,8 @@ import { storefrontPath } from "@/lib/storefront-url";
 
 /** `refresh`: the bag or the total changed, so the page has to be loaded again before the next try. */
 export type CheckoutState = { error: string | null; refresh?: boolean };
+
+const NO_CASH_HERE = "The courier doesn't take cash at this pincode. Please pay online.";
 
 const flag = z.string().optional().transform((v) => v === "on");
 const inputSchema = z.object({
@@ -113,6 +117,11 @@ async function placeFromBag(subdomainParam: string, { store, storeId }: ActionSt
     return { error: `The total is now ${formatPaise(totals.totalInPaise)}. Please check it and place your order again.`, refresh: true };
   }
 
+  // "Could not check" never stops an order (SF §5.4).
+  const delivery = await deliveryTo(storeId, data.pincode);
+  if (delivery.state === "NO") return { error: `We don't deliver to ${data.pincode} yet. Please choose another address.` };
+  if (!isFree && data.paymentMethod === "COD" && delivery.state === "YES" && !delivery.codAvailable) return { error: NO_CASH_HERE };
+
   const paymentMethod = isFree ? data.paymentMethod || "MANUAL" : data.paymentMethod;
   const isCod = !isFree && paymentMethod === "COD";
   let placed: { id: string; repeated: boolean; paymentId?: string };
@@ -159,7 +168,7 @@ async function placeFromBag(subdomainParam: string, { store, storeId }: ActionSt
 }
 
 /** The totals for what the shopper has chosen so far. The page never adds up anything itself. */
-export async function quoteCheckoutAction(subdomainParam: string, input: { paymentMethod?: string; state?: string }): Promise<{ error: string } | { error: null; quote: CheckoutQuote }> {
+export async function quoteCheckoutAction(subdomainParam: string, input: { paymentMethod?: string; state?: string; pincode?: string }): Promise<{ error: string } | { error: null; quote: CheckoutQuote; delivery: { state: "YES" | "NO" | "UNKNOWN"; message: string } | null }> {
   const target = await getActionStore(subdomainParam);
   if (!target) return { error: STORE_UNAVAILABLE };
   const { store, storeId } = target;
@@ -169,5 +178,10 @@ export async function quoteCheckoutAction(subdomainParam: string, input: { payme
     // What a guest types is not used here: the answer would tell whether an email has ordered before.
     buyer: { customerId: shopper?.id ?? null, email: shopper?.emailNormalized ?? null, phone: shopper?.phone ?? null },
   });
-  return { error: null, quote: toCheckoutQuote(quote) };
+  const shown = toCheckoutQuote(quote);
+  const pincode = String(input.pincode ?? "").trim();
+  if (!isValidIndianPincode(pincode) || !(await allowAttempt(`pincode:${storeId}`, { limit: 60, windowSeconds: 600 }))) return { error: null, quote: shown, delivery: null };
+  const { state, codAvailable, message } = await deliveryTo(storeId, pincode);
+  if (state === "YES" && !codAvailable) shown.paymentOptions = shown.paymentOptions.map((o) => (o.provider === "COD" ? { ...o, disabled: true, description: NO_CASH_HERE } : o));
+  return { error: null, quote: shown, delivery: { state, message } };
 }

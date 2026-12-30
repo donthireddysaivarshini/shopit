@@ -119,6 +119,7 @@ export const config = {
     "/order/:path*",
     "/api/orders/:path*",
     "/api/search/:path*",
+    "/api/pincode/:path*",
     "/storefront/:path*",
     "/api/storefront/:path*",
     "/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)",
