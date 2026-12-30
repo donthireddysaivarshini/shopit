@@ -7,6 +7,7 @@ import { findProductCards } from "@/lib/catalog/product-cards";
 import { storefrontPath } from "@/lib/storefront-url";
 import { loadThemePage } from "@/lib/themes/page";
 import type { SectionOf } from "@/templates/core/define";
+import { TrackOnOpen } from "@/components/storefront/track-event";
 import { ListingView } from "@/templates/fashion/listing";
 import type { searchMain } from "@/templates/fashion/sections";
 import { Container, Heading, ProductGrid } from "@/templates/fashion/ui";
@@ -58,6 +59,8 @@ export default async function SearchPage({ params, searchParams }: Props) {
 
   return (
     <div data-full-width>
+      {/* An email or phone number typed here by mistake goes nowhere (IN-30). */}
+      {!/@|\d{7,}/.test(q) && <TrackOnOpen event={{ type: "search_submitted", term: q }} />}
       <ListingView
         key={q + listingQuery(filters)}
         listing={listing} filters={filters} globals={globals} path={path} defaultSort="relevance" extra={{ q }}

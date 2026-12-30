@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addToCartAction } from "@/lib/actions/cart-actions";
+import { track } from "@/lib/tracking/events";
 import { Button } from "@/components/ui/button";
 
 export function AddToCartForm({
@@ -48,6 +49,7 @@ export function AddToCartForm({
           if (variantId) formData.set("variantId", variantId);
           startTransition(async () => {
             const result = await addToCartAction(subdomainParam, productId, formData);
+            if (result.added) track({ type: "cart_item_added", item: result.added });
             setError(result.error);
             setAdded(result.error === null);
             router.refresh();

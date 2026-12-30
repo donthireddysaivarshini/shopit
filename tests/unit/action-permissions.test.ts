@@ -49,13 +49,13 @@ const MERCHANT: Record<string, string> = {
   DASHBOARD_VIEW: "searchDashboard",
   DISCOUNTS_WRITE: "saveDiscount toggleDiscountActive deleteDiscount",
   DOMAINS_WRITE: "setCustomDomain verifyDomainById setPrimaryDomain removeDomainById",
-  INTEGRATIONS_WRITE: "savePaymentIntegration testPaymentIntegration setDefaultIntegration disconnectIntegration saveShippingIntegration testShippingIntegration",
+  INTEGRATIONS_WRITE: "savePaymentIntegration testPaymentIntegration setDefaultIntegration disconnectIntegration saveShippingIntegration testShippingIntegration saveAnalyticsIntegration",
   ORDERS_CANCEL_REFUND: "processOrderRefund cancelOrder refundReturn updateReturnRequest collectReturn resolveExchange",
   ORDERS_READ: "refreshShipmentTracking",
   ORDERS_FULFILL:
     "recordPayment resendNotification confirmOrder bulkConfirmOrders issueInvoice addOrderNote editOrderContact createManualOrder createOrderShipment updateShipmentStatus markCodRemitted",
   SETTINGS_WRITE:
-    "updateCheckoutSettings updateAfterSaleSettings addShippingRule deleteShippingRule updateNotificationSetting updateSender saveNotificationTemplate resetNotificationTemplate previewNotification sendTestNotification generateOnboardingPolicies confirmPolicies updatePolicyPage updateReviewSettings updateStoreProfile updateStoreCustomFields updateStoreShippingSettings updateStorePreferences updateTaxSettings",
+    "updateCheckoutSettings updateAfterSaleSettings addShippingRule deleteShippingRule updateNotificationSetting updateSender saveNotificationTemplate resetNotificationTemplate previewNotification sendTestNotification generateOnboardingPolicies confirmPolicies updatePolicyPage updateReviewSettings updateStoreProfile updateStoreCustomFields updateStoreShippingSettings updateStorePreferences updateTaxSettings updatePrivacySettings",
   STAFF_MANAGE: "inviteStaff revokeInvite updateStaffRole revokeStaff",
   STORE_DELETE: "anonymiseCustomer requestStoreDeletion cancelStoreDeletion",
   THEME_WRITE:
@@ -65,7 +65,7 @@ const MERCHANT: Record<string, string> = {
 const SIGNED_IN = "toggleStoreSuspension extendStoreTrial createPlatformAnnouncement addMerchantSupportNote sendVerificationOtp confirmVerificationOtp changePassword requestEmailChange confirmEmailChange signOutEverywhere acceptInvite createStore".split(" ");
 /** Open to visitors: signing in, and shopping. The store comes from the address, and each has its own checks and tests. */
 const PUBLIC =
-  "adminLogin adminLogout googleLogin login sendMobileLoginOtp loginWithOtp signup verifySignup resendSignupCode linkGoogle requestPasswordReset resetPassword logout addToCart setCartItemQuantity removeFromCart acknowledgeBag clearCart applyCoupon removeCoupon checkout quoteCheckout confirmRazorpayPayment retryOrderPayment simulatePhonePe simulateRazorpayBilling submitReview getRecentlyViewed subscribeNewsletter updateShopperProfile saveShopperAddress setDefaultShopperAddress deleteShopperAddress registerShopper requestShopperEmailCode requestShopperPasswordReset getShopperFlow resendShopperCode confirmShopperCode loginShopper resetShopperPassword changeShopperPassword logoutShopper logoutShopperEverywhere requestAccountDeletion deleteShopperAccount cancelMyOrder requestOrderReturn buyAgain lookupOrder submitContactMessage toggleWishlist".split(" ");
+  "adminLogin adminLogout googleLogin login sendMobileLoginOtp loginWithOtp signup verifySignup resendSignupCode linkGoogle requestPasswordReset resetPassword logout addToCart setCartItemQuantity removeFromCart acknowledgeBag clearCart applyCoupon removeCoupon checkout quoteCheckout confirmRazorpayPayment retryOrderPayment simulatePhonePe simulateRazorpayBilling submitReview getRecentlyViewed subscribeNewsletter updateShopperProfile saveShopperAddress setDefaultShopperAddress deleteShopperAddress registerShopper requestShopperEmailCode requestShopperPasswordReset getShopperFlow resendShopperCode confirmShopperCode loginShopper resetShopperPassword changeShopperPassword logoutShopper logoutShopperEverywhere requestAccountDeletion deleteShopperAccount cancelMyOrder requestOrderReturn buyAgain lookupOrder submitContactMessage toggleWishlist takePurchaseEvent".split(" ");
 
 const files = readdirSync("src/lib/actions").filter((f) => f.endsWith(".ts"));
 const actions = new Map<string, (...args: unknown[]) => unknown>();

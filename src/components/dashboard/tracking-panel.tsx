@@ -1,0 +1,59 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
+import { Input, Label } from "@/components/ui/input";
+import { saveAnalyticsIntegrationAction, updatePrivacySettingsAction, type TrackingState } from "@/lib/actions/tracking-actions";
+import { TRACKERS, type TrackerKey } from "@/lib/tracking/providers";
+
+type Saved = Partial<Record<TrackerKey, { id: string; isEnabled: boolean }>>;
+
+function Service({ storeId, provider, saved, canEdit }: { storeId: string; provider: TrackerKey; saved?: { id: string; isEnabled: boolean }; canEdit: boolean }) {
+  const { name, field, example, help } = TRACKERS[provider];
+  const router = useRouter();
+  const [id, setId] = useState(saved?.id ?? "");
+  const [on, setOn] = useState(saved?.isEnabled ?? true);
+  const [state, setState] = useState<TrackingState | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <form aria-label={name} className="space-y-3 rounded-xl border border-neutral-200 bg-white p-5 text-sm" onSubmit={(e) => {
+      e.preventDefault();
+      start(async () => {
+        setState(await saveAnalyticsIntegrationAction(storeId, { provider, id, isEnabled: on }));
+        router.refresh();
+      });
+    }}>
+      <div className="flex items-center justify-between gap-3"><h3 className="text-base font-bold">{name}</h3><span className="text-xs text-neutral-600">{saved ? (saved.isEnabled ? "Connected" : "Switched off") : "Not connected"}</span></div>
+      <div><Label htmlFor={`id-${provider}`}>{field}</Label><Input id={`id-${provider}`} value={id} disabled={!canEdit} onChange={(e) => setId(e.target.value)} placeholder={example} maxLength={500} /></div>
+      <p className="text-xs text-neutral-600">{help}</p>
+      {canEdit && <div className="flex flex-wrap items-center gap-5"><label className="flex items-center gap-2"><input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /> Use in my shop</label><Button type="submit" disabled={pending}>{pending ? "Saving..." : "Save"}</Button></div>}
+      {state && <p role={state.error ? "alert" : "status"}>{state.error ?? state.success}</p>}
+    </form>
+  );
+}
+
+export function TrackingPanel({ storeId, saved, askFirst, canEdit }: { storeId: string; saved: Saved; askFirst: boolean; canEdit: boolean }) {
+  const router = useRouter();
+  const [ask, setAsk] = useState(askFirst);
+  const [state, setState] = useState<TrackingState | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <section id="marketing" className="space-y-4">
+      <div><h2 className="text-lg font-bold">Visitors and advertising</h2><p className="text-sm text-neutral-600">Paste an id, never code. These services are never loaded at checkout or in customer accounts. Leave a field empty and save to disconnect it.</p></div>
+      <form className="space-y-3 rounded-xl border border-neutral-200 bg-white p-5 text-sm" onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          setState(await updatePrivacySettingsAction(storeId, ask));
+          router.refresh();
+        });
+      }}>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} /> Ask shoppers before these services are used (recommended)</label>
+        <p className="text-xs text-neutral-600">India&apos;s data protection law asks for consent. Please ask a lawyer before you switch this off.</p>
+        <Button type="submit" disabled={pending}>Save choice</Button>
+        {state && <p role={state.error ? "alert" : "status"}>{state.error ?? state.success}</p>}
+      </form>
+      {(Object.keys(TRACKERS) as TrackerKey[]).map((k) => <Service key={`${k}-${saved[k]?.id ?? ""}`} storeId={storeId} provider={k} saved={saved[k]} canEdit={canEdit} />)}
+    </section>
+  );
+}

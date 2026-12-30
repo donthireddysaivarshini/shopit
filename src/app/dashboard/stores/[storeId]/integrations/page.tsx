@@ -3,6 +3,8 @@ import { hasStorePermission } from "@/lib/rbac";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
 import { getWebhookOrigin } from "@/lib/request-origin";
+import { readPrivacySettings } from "@/lib/store-settings";
+import { TrackingPanel } from "@/components/dashboard/tracking-panel";
 import { IntegrationsHub, type IntegrationCardData } from "@/components/dashboard/integrations-hub";
 import {
   ShippingIntegrationsPanel,
@@ -93,6 +95,10 @@ webhookUrl: row?.webhookToken ? `${webhookOrigin}/api/webhooks/payments/${d.prov
             lastWebhookAt: row?.lastWebhookAt?.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) ?? null,
           };
         })}
+      />
+      <TrackingPanel
+        storeId={storeId} canEdit={canEdit} askFirst={readPrivacySettings(ctx.store.settings).cookieConsent === "REQUIRED"}
+        saved={Object.fromEntries(rows.filter((r) => r.category === "ANALYTICS").map((r) => [r.provider, { id: String((r.publicConfig as { id?: string } | null)?.id ?? ""), isEnabled: r.isEnabled }]))}
       />
     </div>
   );

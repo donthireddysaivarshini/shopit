@@ -1,22 +1,21 @@
-import { randomUUID } from "node:crypto";
-import { cookies } from "next/headers";
+import { createHmac } from "node:crypto";
+import { headers } from "next/headers";
+import { getClientAddress } from "@/lib/client-limit";
 import { prisma } from "@/lib/db";
+import { deriveShopperKey } from "@/lib/shopper-auth";
 
 /**
- * Visits of a store, counted by the store itself (ANA-03). The cookie is a random number that ends with
- * the browser session; it holds nothing about the person and is never sent to anybody else.
+ * Visits of a store, counted by the store itself (ANA-03), without any cookie. What tells two visitors
+ * apart is a keyed fingerprint of address and browser that is different in every store and on every day.
+ * It cannot be turned back into a person, and nobody can be followed to the next day.
  */
-const COOKIE = "shop_visit";
 export type VisitEvent = "PAGE_VIEW" | "PRODUCT_VIEW" | "ADD_TO_CART" | "CHECKOUT_START";
 
 export async function recordVisit(storeId: string, eventType: VisitEvent, productId?: string): Promise<void> {
   try {
-    const jar = await cookies();
-    let sessionId = jar.get(COOKIE)?.value ?? "";
-    if (!/^[0-9a-f-]{36}$/.test(sessionId)) {
-      sessionId = randomUUID();
-      jar.set(COOKIE, sessionId, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/" });
-    }
+    const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
+    const who = [day, storeId, (await getClientAddress()) ?? "", (await headers()).get("user-agent") ?? ""].join("|");
+    const sessionId = createHmac("sha256", deriveShopperKey("shopit-visit-v1")).update(who).digest("hex").slice(0, 32);
     await prisma.analyticsEvent.create({ data: { storeId, eventType, sessionId, productId } });
   } catch (err) {
     // Counting never stands in the way of shopping.

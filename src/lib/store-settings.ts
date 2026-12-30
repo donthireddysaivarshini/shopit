@@ -39,3 +39,8 @@ export const readNotificationSettings = (settings: unknown): NotificationSetting
 const reviewSettings = z.object({ enabled: z.boolean().catch(true), requireApproval: z.boolean().catch(true), allowPhotos: z.boolean().catch(true) });
 export type ReviewSettings = z.infer<typeof reviewSettings>;
 export const readReviewSettings = (settings: unknown): ReviewSettings => reviewSettings.parse(group(settings, "reviews"));
+
+/** "REQUIRED": no outside service before the shopper agrees. The safe choice is the default. */
+const privacySettings = z.object({ cookieConsent: z.enum(["REQUIRED", "OFF"]).catch("REQUIRED") });
+export type PrivacySettings = z.infer<typeof privacySettings>;
+export const readPrivacySettings = (settings: unknown): PrivacySettings => privacySettings.parse(group(settings, "privacy"));

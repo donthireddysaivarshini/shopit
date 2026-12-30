@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
-import { cookieJar, visitStore } from "../lib/request-context";
+import { cookieJar, useBrowser, visitStore } from "../lib/request-context";
 import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-stores";
 
 /** Phase 13: AC-ANA-01, AC-ANA-02, AC-SET-02, AC-DISC-03 and the customer pages, with the real queries and actions. */
@@ -127,7 +127,7 @@ describe("Reports and customers", () => {
     fd.set("quantity", "1");
     expect((await addToCartAction(fx.storeA.subdomain, product.id, fd)).error).toBeNull();
     await open("/checkout");
-    cookieJar.clear(); // somebody else, who only looks
+    useBrowser("somebody else, who only looks");
     await open("/");
     await open("/products/does-not-exist");
     await open("/", { "user-agent": "Googlebot/2.1" });
@@ -136,6 +136,7 @@ describe("Reports and customers", () => {
     expect(await funnelReport(a, today)).toEqual({ visits: 2, product: 1, bag: 1, checkout: 1, purchase: 0 });
     const events = await prisma.analyticsEvent.findMany({ where: { storeId: a } });
     expect(events).toHaveLength(6);
+    expect(cookieJar.has("shop_visit")).toBe(false);
     expect(events.filter((e) => e.productId).every((e) => e.productId === product.id)).toBe(true);
     expect(await funnelReport(fx.storeB.id, today)).toBeNull();
   });

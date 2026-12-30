@@ -15,7 +15,9 @@ export function buildSecurityHeadersForHost(
   hostClass: HostClass,
   nodeEnv = process.env.NODE_ENV,
   /** The merchant preview is shown in a frame inside the dashboard, on the same host. */
-  allowSameOriginFraming = false
+  allowSameOriginFraming = false,
+  /** Checkout and accounts of a store: the browser itself refuses outside scripts (AC-INT-02). */
+  ownScriptsOnly = false
 ): SecurityHeaderEntry[] {
   const isStrictPlatformHost =
     !allowSameOriginFraming &&
@@ -31,7 +33,7 @@ export function buildSecurityHeadersForHost(
     "media-src 'self' https:",
     "font-src 'self' data: https:",
     "style-src 'self' 'unsafe-inline' https:",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:",
+    `script-src 'self' 'unsafe-inline'${ownScriptsOnly ? (nodeEnv === "production" ? "" : " 'unsafe-eval'") : " 'unsafe-eval' https:"}`,
     "connect-src 'self' https:",
     // Videos in a section of the store design; the address is built from a video id only.
     "frame-src 'self' https://www.youtube-nocookie.com https://api.razorpay.com https://checkout.razorpay.com",

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { formatPaise } from "@/lib/money";
 import { ProductImage } from "@/components/storefront/product-image";
 import { addToCartAction } from "@/lib/actions/cart-actions";
+import { track } from "@/lib/tracking/events";
 import type { ProductCardProps } from "@/lib/storefront-types";
 import { storefrontPath } from "@/lib/storefront-url";
 
@@ -43,6 +44,7 @@ export function QuickAddProductCard({ product, subdomainParam }: ProductCardProp
                 router.push(storefrontPath(subdomainParam, `/products/${product.slug}`));
                 return;
               }
+              if (result.added) track({ type: "cart_item_added", item: result.added });
               setAdded(true);
               router.refresh();
             });

@@ -8,6 +8,7 @@ import { clearCart, getCart, getCoupon, saveCoupon } from "@/lib/cart";
 import { addressFields, mobileField, stateCodeOf } from "@/lib/checkout/address";
 import { checkItems } from "@/lib/checkout/bag";
 import { quoteBag, toCheckoutQuote, type CheckoutQuote } from "@/lib/checkout/quote";
+import { readAttribution } from "@/lib/tracking/purchase";
 import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
 import { normalizeCustomerEmail } from "@/lib/customers/identity";
 import { prisma } from "@/lib/db";
@@ -124,6 +125,7 @@ async function placeFromBag(subdomainParam: string, { store, storeId }: ActionSt
 
   const paymentMethod = isFree ? data.paymentMethod || "MANUAL" : data.paymentMethod;
   const isCod = !isFree && paymentMethod === "COD";
+  const attribution = await readAttribution();
   let placed: { id: string; repeated: boolean; paymentId?: string };
   try {
     placed = await prisma.$transaction(async (tx) => {
@@ -137,6 +139,7 @@ async function placeFromBag(subdomainParam: string, { store, storeId }: ActionSt
         customerNote: readCheckoutSettings(store.settings).orderNotes ? data.customerNote || null : null,
         message: isCod ? "Order placed via Cash on Delivery." : isFree ? "Zero-total order confirmed." : `Order initiated via ${paymentMethod}.`,
       });
+      await tx.order.update({ where: { id: order.id }, data: { attribution } });
       // Consent is only ever given here, never taken back by leaving the box empty (SF-CHK-11).
       if (data.acceptsMarketing) await tx.customer.updateMany({ where: { id: order.customerId, acceptsMarketing: false }, data: { acceptsMarketing: true, marketingConsentAt: new Date() } });
       if (data.saveAddress && shopper) {

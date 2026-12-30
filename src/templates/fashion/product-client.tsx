@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { DeliveryCheck } from "@/components/storefront/delivery-check";
 import { addToCartAction } from "@/lib/actions/cart-actions";
+import { track } from "@/lib/tracking/events";
 import { imageSrcSet, thumbnailUrl } from "@/lib/image-sizes";
 import type { ProductPhoto, Purchase } from "@/lib/catalog/product-page";
 import { choose, initialSelection, missingOption, photosFor, selectedVariant, valueState, type Selection } from "@/lib/catalog/variant-picker";
@@ -171,7 +172,10 @@ export function ProductMain({
       if (result.error) {
         setProblem({ option: null, text: result.error });
         router.refresh();
-      } else if (then === "checkout") router.push(paths.checkout);
+        return;
+      }
+      if ("added" in result && result.added) track({ type: "cart_item_added", item: result.added });
+      if (then === "checkout") router.push(paths.checkout);
       else {
         showMessage({ text: ("notice" in result && result.notice) || "Added to bag", link: { href: paths.cart, label: "View bag" } });
         router.refresh();

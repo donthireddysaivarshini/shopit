@@ -7,11 +7,12 @@ import { quoteBag, type QuoteStore } from "@/lib/checkout/quote";
 import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
 import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
+import type { TrackItem } from "@/lib/tracking/events";
 import { parseIntegerInRange } from "@/lib/validation";
 import { recordVisit } from "@/lib/visits";
 
 /** `notice` is good news with a change in it, such as "Only 2 left". */
-export type CartActionResult = { error: string | null; notice?: string };
+export type CartActionResult = { error: string | null; notice?: string; added?: TrackItem };
 
 const readId = (value: FormDataEntryValue | null) => (typeof value === "string" && value ? value : undefined);
 const same = (item: CartItem, key: string) => cartLineKey(item.productId, item.variantId) === key;
@@ -42,7 +43,8 @@ export async function addToCartAction(subdomainParam: string, productId: string,
   });
   if (!target.isPreview) await recordVisit(storeId, "ADD_TO_CART", productId);
   revalidatePath(path, "layout");
-  return { error: null, ...(line.quantity < inBag + quantity ? { notice: `You can buy up to ${line.max} of this item. We've added what we could.` } : {}) };
+  const added: TrackItem = { id: variantId ?? productId, name: line.name, variant: line.label, priceInPaise: line.unitPriceInPaise, quantity: line.quantity - inBag };
+  return { error: null, added, ...(line.quantity < inBag + quantity ? { notice: `You can buy up to ${line.max} of this item. We've added what we could.` } : {}) };
 }
 
 export async function setCartItemQuantityAction(subdomainParam: string, productId: string, variantId: string | undefined, formData: FormData): Promise<CartActionResult> {

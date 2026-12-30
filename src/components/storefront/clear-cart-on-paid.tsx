@@ -17,6 +17,7 @@ export function ClearCartOnPaid({
   useEffect(() => {
     if (!isPaid || ranRef.current) return;
     ranRef.current = true;
+    window.dispatchEvent(new Event("shop:order-confirmed"));
     void clearCartAction(subdomainParam).then(() => {
       router.refresh();
     });

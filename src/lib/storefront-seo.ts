@@ -6,6 +6,7 @@ import { getStoreByParam } from "@/lib/store-resolution";
 import { getStorefrontUrl } from "@/lib/storefront-url";
 import { parseStoreTheme } from "@/lib/theme";
 import { isSectioned, loadThemePage } from "@/lib/themes/page";
+import { loadTrackers } from "@/lib/tracking/load";
 import { isSafeMediaUrl } from "@/lib/validation";
 
 /**
@@ -47,12 +48,14 @@ export async function storeMetadata(param: string): Promise<Metadata> {
   const store = await getStoreByParam(param);
   if (!store) return { robots: { index: false } };
   const { description, share, icon } = isSectioned(store) ? await sectionedBrand(store, param) : legacyBrand(store.theme);
+  const { SEARCH_CONSOLE: verification } = await loadTrackers(store.id);
   return {
     metadataBase: new URL(await getCanonicalOrigin(store)),
     title: { default: store.seoTitle || store.name, template: `%s | ${store.name}` },
     ...(store.seoDescription || description ? { description: store.seoDescription || description } : {}),
     openGraph: { siteName: store.name, type: "website", ...(share ? { images: [share] } : {}) },
     ...(icon ? { icons: { icon } } : {}),
+    ...(verification && !isPreviewParam(param) ? { verification: { google: verification } } : {}),
     ...(isPreviewParam(param) ? { robots: { index: false, follow: false } } : {}),
   };
 }

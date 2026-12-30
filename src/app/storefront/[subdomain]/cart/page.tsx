@@ -4,6 +4,7 @@ import { accountButton } from "@/components/storefront/account-styles";
 import { BagLineControls, BagNotices, RemoveUnavailable, UndoRemove } from "@/components/storefront/bag-client";
 import { CouponForm } from "@/components/storefront/coupon-form";
 import { OrderTotals } from "@/components/storefront/order-totals";
+import { TrackOnOpen } from "@/components/storefront/track-event";
 import { ProductImage } from "@/components/storefront/product-image";
 import { getCoupon } from "@/lib/cart";
 import { loadBag } from "@/lib/checkout/bag";
@@ -37,6 +38,7 @@ export default async function CartPage({ params }: { params: Promise<{ subdomain
       <h1 className="mb-6 text-2xl font-semibold">Your cart</h1>
       <BagNotices param={subdomain} notices={bag.notices} />
       <UndoRemove param={subdomain} />
+      {bag.lines.length > 0 && <TrackOnOpen event={{ type: "cart_viewed", valueInPaise: net, items: bag.lines.map((l) => ({ id: l.variantId ?? l.productId, name: l.name, variant: l.label, priceInPaise: l.unitPriceInPaise, quantity: l.quantity })) }} />}
       {bag.unavailable.length > 0 && (
         <section aria-labelledby="unavailable" className="mb-8 border border-current/20 p-4">
           <h2 id="unavailable" className="text-sm font-semibold">Not available, not in the total</h2>

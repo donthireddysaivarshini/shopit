@@ -23,7 +23,7 @@ async function handle(req: NextRequest, signedIn: boolean): Promise<Response> {
 
   const respond = <T extends Response>(response: T): T => {
     const framable = pathname === "/preview" || pathname.startsWith("/preview/");
-    for (const header of buildSecurityHeadersForHost(classifyHost(host), process.env.NODE_ENV, framable)) {
+    for (const header of buildSecurityHeadersForHost(classifyHost(host), process.env.NODE_ENV, framable, isStoreHost(classifyHost(host)) && /^\/(checkout|account|track)(\/|$)/.test(pathname))) {
       response.headers.set(header.key, header.value);
     }
     return response;

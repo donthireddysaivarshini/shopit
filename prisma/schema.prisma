@@ -1400,6 +1400,8 @@ model Order {
   taxIncluded        Boolean             @default(true)
   billingAddress     Json?
   customerNote       String?
+  /// Consent and advertising ids at checkout, and when the purchase was reported. No personal details.
+  attribution        Json?
   placedAt           DateTime            @default(now())
   paidAt             DateTime?
   cancelledAt        DateTime?

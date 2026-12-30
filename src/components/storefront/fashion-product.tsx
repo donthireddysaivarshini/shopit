@@ -3,6 +3,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BreadcrumbLd } from "@/components/storefront/fashion-listing";
+import { TrackOnOpen } from "@/components/storefront/track-event";
 import { ProductSpecs } from "@/components/storefront/product-specs";
 import { WriteReviewLink } from "@/components/storefront/write-review-link";
 import { toResolvedImage } from "@/lib/catalog/product-cards";
@@ -278,6 +279,7 @@ export async function FashionProductPage({ store, param, slug, searchParams }: {
     <div data-full-width>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(productLd(store, data, `${origin}/products/${product.slug}`)) }} />
       <BreadcrumbLd origin={origin} items={crumbs} />
+      <TrackOnOpen event={{ type: "product_viewed", item: { id: product.id, name: product.name, brand: product.brand, category: product.category?.name, priceInPaise: product.priceInPaise, quantity: 1 } }} />
       <Sections
         sections={sections}
         {...theme}

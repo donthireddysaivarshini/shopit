@@ -10,6 +10,10 @@ export function visitHost(host: string): void {
   requestHeaders.set("host", host);
 }
 
+export function useBrowser(userAgent: string): void {
+  requestHeaders.set("user-agent", userAgent);
+}
+
 export const nextHeadersMock = {
   cookies: async () => ({
     get: (name: string) => (cookieJar.has(name) ? { name, value: cookieJar.get(name)! } : undefined),
