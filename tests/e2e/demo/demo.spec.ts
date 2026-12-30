@@ -658,3 +658,37 @@ test("24 Review with photo, approval and answer", async ({ browser }) => {
   await expect(shopper.getByText("You reviewed this item")).toBeVisible({ timeout: 25_000 });
   expect(store().reviews).toMatchObject([{ rating: 4, status: "APPROVED", isVerifiedBuyer: true, media: [{ position: 0 }] }]);
 });
+
+test("24 Reports, customers and the to-do list agree with the orders", async ({ browser }) => {
+  const page = await as(browser, "owner");
+  const clean = async (where: string) => {
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${where} ${v.id}: ${v.nodes[0].target}`)).toEqual([]);
+  };
+  // 3,148.20 paid online and 3,999.00 in cash, minus 1,799.10 paid back; the order nobody paid is not in it.
+  await page.goto(dash("/analytics"));
+  await expect(page.getByText("₹5,348.10").first()).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByRole("region").or(page.locator("section")).filter({ hasText: "Shop visits" }).getByText("Put something in the bag")).toBeVisible();
+  await clean("analytics");
+  const file = await page.request.get(`/api/stores/${S.storeId}/reports/sales`);
+  expect((await file.text()).trim().split("\n").at(-1)).toMatch(/,2,.*,5348\.10$/);
+
+  await page.goto(dash());
+  await expect(page.getByRole("heading", { name: "To do", exact: true })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByText("₹5,348.10").first()).toBeVisible();
+  await clean("overview");
+
+  await page.goto(dash("/customers"));
+  await page.getByRole("link", { name: "Meera" }).click({ timeout: 25_000 });
+  await expect(page.getByRole("link", { name: orderOf(S.order2).orderNumber })).toBeVisible({ timeout: 25_000 });
+  await page.getByLabel("Note").fill("Prefers evenings");
+  await page.getByLabel("Tags, separated by commas").fill("VIP");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.")).toBeVisible({ timeout: 25_000 });
+  await clean("customer");
+  for (const path of ["/customers?tag=VIP", "/activity?type=Customer", "/reviews?status=APPROVED", "/inbox", "/discounts", "/settings"]) {
+    await page.goto(dash(path));
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 25_000 });
+    await clean(path);
+  }
+});

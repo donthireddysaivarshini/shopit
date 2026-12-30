@@ -9,6 +9,7 @@ export type StorePermission =
   | "ORDERS_FULFILL"
   | "ORDERS_CANCEL_REFUND"
   | "CUSTOMERS_READ"
+  | "CUSTOMERS_WRITE"
   | "DISCOUNTS_WRITE"
   | "THEME_WRITE"
   | "SETTINGS_WRITE"
@@ -31,6 +32,7 @@ const ROLE_PERMISSIONS: Record<StoreRoleType, ReadonlySet<StorePermission>> = {
     "ORDERS_FULFILL",
     "ORDERS_CANCEL_REFUND",
     "CUSTOMERS_READ",
+    "CUSTOMERS_WRITE",
     "DISCOUNTS_WRITE",
     "THEME_WRITE",
     "SETTINGS_WRITE",
@@ -52,6 +54,7 @@ const ROLE_PERMISSIONS: Record<StoreRoleType, ReadonlySet<StorePermission>> = {
     "ORDERS_FULFILL",
     "ORDERS_CANCEL_REFUND",
     "CUSTOMERS_READ",
+    "CUSTOMERS_WRITE",
     "DISCOUNTS_WRITE",
     "THEME_WRITE",
     "SETTINGS_WRITE",

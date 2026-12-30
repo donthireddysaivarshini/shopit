@@ -108,3 +108,18 @@ export async function toggleDiscountActiveAction(storeId: string, discountId: st
   await logActivity({ storeId, actorUserId: user.id, action: "DISCOUNT_TOGGLED", entityType: "Discount", entityId: discountId, metadata: { isActive: !discount.isActive } });
   revalidatePath(`/dashboard/stores/${storeId}/discounts`);
 }
+
+/** Only a discount nobody used; a used one is switched off, so that old orders can still name it. */
+export async function deleteDiscountAction(storeId: string, discountId: string): Promise<FormState> {
+  try {
+    const { user } = await requireStorePermission(storeId, "DISCOUNTS_WRITE");
+    const { count } = await prisma.discount.deleteMany({ where: { id: discountId, storeId, usageCount: 0, redemptions: { none: {} } } });
+    if (count === 0) return { error: "This discount was used or no longer exists. Switch it off instead." };
+    await logActivity({ storeId, actorUserId: user.id, action: "DISCOUNT_DELETED", entityType: "Discount", entityId: discountId });
+    revalidatePath(`/dashboard/stores/${storeId}/discounts`);
+    return { error: null };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message };
+    throw err;
+  }
+}

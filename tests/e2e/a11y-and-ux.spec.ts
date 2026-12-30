@@ -24,12 +24,14 @@ test.describe("Phase 19 UX, Keyboard Command Palette & Accessibility Smoke", () 
     await page.getByRole("link", { name: /Demo Coffee Co\./i }).click();
     await expect(page.getByRole("heading", { name: "Demo Coffee Co." })).toBeVisible({ timeout: 20000 });
 
-    // Open Quick jump command palette
-    await page.getByRole("button", { name: /^Quick jump/ }).click();
-    const dialog = page.getByRole("dialog", { name: "Quick navigation" });
+    // The search: pages at once, records after a moment.
+    await page.getByRole("button", { name: /^Search/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Search" });
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Jump to dashboard section").fill("Customers");
-    await dialog.getByRole("button", { name: "Customers CRM" }).click();
+    await dialog.getByRole("textbox").fill("yirgacheffe");
+    await expect(dialog.getByRole("button", { name: /Ethiopia Yirgacheffe.*Product/ })).toBeVisible({ timeout: 15000 });
+    await dialog.getByRole("textbox").fill("Customers");
+    await dialog.getByRole("button", { name: "Customers", exact: true }).click();
     await expect(page).toHaveURL(/\/customers/, { timeout: 15000 });
     await expect(page.getByRole("heading", { name: "Customers" })).toBeVisible();
 

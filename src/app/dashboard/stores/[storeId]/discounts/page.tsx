@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { DiscountForm, type DiscountFormValues } from "@/components/dashboard/discount-form";
-import { StatusBadge } from "@/components/dashboard/status-badge";
+import { DeleteDiscountButton } from "@/components/dashboard/delete-discount-button";
 import { ToggleDiscountButton } from "@/components/dashboard/toggle-discount-button";
 import { checkPagePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
@@ -15,18 +15,26 @@ const EMPTY: DiscountFormValues = {
 const dayInIndia = (date: Date | null) => (date ? new Date(date.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10) : "");
 const rupees = (paise: number | null) => (paise ? String(paise / 100) : "");
 
+function stateOf(d: { isActive: boolean; startsAt: Date | null; expiresAt: Date | null; usageLimitTotal: number | null; usageCount: number }, now = new Date()): string {
+  if (d.expiresAt && d.expiresAt <= now) return "Ended";
+  if (d.usageLimitTotal !== null && d.usageCount >= d.usageLimitTotal) return "Used up";
+  if (!d.isActive) return "Paused";
+  return d.startsAt && d.startsAt > now ? "Scheduled" : "Active";
+}
+
 export default async function DiscountsPage({ params, searchParams }: { params: Promise<{ storeId: string }>; searchParams: Promise<{ edit?: string }> }) {
   const [{ storeId }, { edit }] = await Promise.all([params, searchParams]);
   const ctx = await checkPagePermission(storeId, "DISCOUNTS_WRITE");
   if (!ctx.allowed) return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="manage discount codes" />;
 
   const [discounts, products, collections, given] = await Promise.all([
-    prisma.discount.findMany({ where: { storeId }, orderBy: { createdAt: "desc" }, include: { targets: true } }),
-    prisma.product.findMany({ where: { storeId, deletedAt: null }, orderBy: { name: "asc" }, take: 500, select: { id: true, name: true } }),
+    prisma.discount.findMany({ where: { storeId }, orderBy: { createdAt: "desc" }, include: { targets: true, _count: { select: { redemptions: true } } } }),
+    prisma.product.findMany({ where: { storeId, deletedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.collection.findMany({ where: { storeId }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.discountRedemption.groupBy({ by: ["discountId"], where: { storeId }, _sum: { amountInPaise: true } }),
   ]);
   const editing = discounts.find((d) => d.id === edit);
+  const uses = editing ? await prisma.discountRedemption.findMany({ where: { storeId, discountId: editing.id }, orderBy: { createdAt: "desc" }, take: 25, include: { order: { select: { id: true, orderNumber: true, customerName: true } } } }) : [];
   const values: DiscountFormValues = editing
     ? {
         code: editing.code, title: editing.title ?? "", type: editing.type === "BUY_X_GET_Y" ? "PERCENT" : editing.type, value: editing.type === "FIXED" ? rupees(editing.value) : editing.type === "PERCENT" ? String(editing.value) : "",
@@ -52,9 +60,10 @@ export default async function DiscountsPage({ params, searchParams }: { params: 
                 <span className="block text-neutral-600">Used {d.usageCount}{d.usageLimitTotal ? ` of ${d.usageLimitTotal}` : ""} times, {formatPaise(given.find((g) => g.discountId === d.id)?._sum.amountInPaise ?? 0)} given</span>
               </span>
               <span className="flex items-center gap-3">
-                <StatusBadge status={d.isActive ? "ACTIVE" : "SUSPENDED"} />
+                <span className="rounded-full border border-neutral-300 px-2.5 py-0.5 text-xs">{stateOf(d)}</span>
                 <Link href={`/dashboard/stores/${storeId}/discounts?edit=${d.id}#form`} className="underline" aria-label={`Edit ${d.code}`}>Edit</Link>
                 <ToggleDiscountButton storeId={storeId} discountId={d.id} isActive={d.isActive} />
+                {d.usageCount === 0 && d._count.redemptions === 0 && <DeleteDiscountButton storeId={storeId} discountId={d.id} code={d.code} />}
               </span>
             </li>
           ))}
@@ -64,6 +73,13 @@ export default async function DiscountsPage({ params, searchParams }: { params: 
         <h2 className="text-lg font-semibold">{editing ? `Edit ${editing.code}` : "New discount"}</h2>
         <DiscountForm key={editing ? `${editing.id}-${editing.updatedAt.getTime()}` : `new-${discounts.length}`} storeId={storeId} discountId={editing?.id ?? null} values={values} products={products} collections={collections} />
       </section>
+      {editing && uses.length > 0 && (
+        <section className="space-y-3 text-sm">
+          <h2 className="text-lg font-semibold">Orders that used {editing.code}</h2>
+          <ul className="space-y-1">{uses.map((u) => <li key={u.id}><Link href={`/dashboard/stores/${storeId}/orders/${u.order.id}`} className="underline">{u.order.orderNumber}</Link>, {u.order.customerName}: {formatPaise(u.amountInPaise)} off</li>)}</ul>
+          {editing._count.redemptions > uses.length && <p className="text-neutral-600">The newest {uses.length} of {editing._count.redemptions} are shown.</p>}
+        </section>
+      )}
     </div>
   );
 }

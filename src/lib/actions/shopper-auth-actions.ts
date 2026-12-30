@@ -8,6 +8,7 @@ import { mergeGuestCartIntoCustomer } from "@/lib/cart";
 import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
 import { claimOrdersTx, fullName, normalizeCustomerEmail } from "@/lib/customers/identity";
 import { safeReturnTo } from "@/lib/customers/return-to";
+import { anonymiseCustomerTx } from "@/lib/customers/crm";
 import { prisma } from "@/lib/db";
 import { clearFlowCookie, readFlowCookie, setFlowCookie } from "@/lib/flow-cookies";
 import { deliverSoon, queueEmail } from "@/lib/notifications/outbox";
@@ -306,20 +307,7 @@ export async function deleteShopperAccountAction(param: string, _prev: ShopperAu
   if (!store || !shopper?.emailNormalized) return { error: "Please sign in again." };
   const wrong = await checkCode(store, shopper.emailNormalized, "SHOPPER_ACCOUNT_DELETE", formData.get("code"));
   if (wrong) return { error: wrong };
-  await prisma.$transaction([
-    prisma.customerAddress.deleteMany({ where: { customerId: shopper.id } }),
-    prisma.wishlistItem.deleteMany({ where: { customerId: shopper.id } }),
-    prisma.cart.deleteMany({ where: { customerId: shopper.id } }),
-    prisma.customerIdentity.deleteMany({ where: { customerId: shopper.id } }),
-    prisma.newsletterSubscriber.deleteMany({ where: { storeId: store.id, email: shopper.emailNormalized } }),
-    prisma.customer.update({
-      where: { id: shopper.id },
-      data: {
-        name: "Deleted customer", firstName: null, lastName: null, email: null, emailNormalized: null, emailVerifiedAt: null, phone: null, phoneVerifiedAt: null, passwordHash: null,
-        hasAccount: false, acceptsMarketing: false, notes: null, tags: [], sessionVersion: { increment: 1 }, deletedAt: new Date(),
-      },
-    }),
-  ]);
+  await prisma.$transaction((tx) => anonymiseCustomerTx(tx, shopper));
   await clearShopperSessionCookie(store.id);
   redirect(storefrontPath(param));
 }

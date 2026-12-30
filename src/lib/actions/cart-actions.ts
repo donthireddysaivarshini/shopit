@@ -8,6 +8,7 @@ import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
 import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { parseIntegerInRange } from "@/lib/validation";
+import { recordVisit } from "@/lib/visits";
 
 /** `notice` is good news with a change in it, such as "Only 2 left". */
 export type CartActionResult = { error: string | null; notice?: string };
@@ -39,6 +40,7 @@ export async function addToCartAction(subdomainParam: string, productId: string,
     const next: CartItem = { productId, variantId, quantity: Math.min(line.max, now + quantity), seenPriceInPaise: line.unitPriceInPaise };
     return now > 0 ? current.map((i) => (same(i, key) ? next : i)) : [...current, next];
   });
+  if (!target.isPreview) await recordVisit(storeId, "ADD_TO_CART", productId);
   revalidatePath(path, "layout");
   return { error: null, ...(line.quantity < inBag + quantity ? { notice: `You can buy up to ${line.max} of this item. We've added what we could.` } : {}) };
 }

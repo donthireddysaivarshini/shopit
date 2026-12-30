@@ -567,6 +567,7 @@ model AnalyticsEvent {
   createdAt     DateTime @default(now())
 
   @@index([storeId, eventType, createdAt(sort: Desc)])
+  @@index([storeId, createdAt(sort: Desc)])
 }
 
 // ---------- Custom fields (typed, merchant-defined, on Products & Stores) ----------
@@ -1427,6 +1428,7 @@ model Order {
   @@index([storeId, customerPhone])
   @@index([storeId, customerId])
   @@index([storeId, trackingNumber])
+  @@index([storeId, placedAt(sort: Desc)])
 }
 
 model OrderEvent {
@@ -1815,6 +1817,7 @@ model Refund {
   updatedAt        DateTime       @updatedAt
 
   @@index([storeId, orderId])
+  @@index([storeId, processedAt])
   @@index([paymentId])
 }
 

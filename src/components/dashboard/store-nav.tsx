@@ -32,7 +32,9 @@ import {
   UserCheck,
   Warehouse,
 } from "lucide-react";
+import { Bell as ToDo } from "@/components/dashboard/bell";
 import { Drawer } from "@/components/ui/drawer";
+import type { Attention } from "@/lib/attention";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { StoreSwitcher, type StoreSwitcherOption } from "@/components/dashboard/store-switcher";
 import { getRoleLabel, hasStorePermission, type StorePermission, type StoreRoleType } from "@/lib/rbac";
@@ -51,12 +53,14 @@ export function StoreNav({
   storeStatus,
   role,
   storeOptions,
+  attention,
 }: {
   storeId: string;
   storeName: string;
   storeStatus: string;
   role: StoreRoleType;
   storeOptions: StoreSwitcherOption[];
+  attention: Attention[];
 }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -110,6 +114,7 @@ export function StoreNav({
               <span className="text-[11px] font-normal text-neutral-500">{getRoleLabel(role)}</span>
             </div>
           </div>
+          <ToDo items={attention} />
           <nav className="space-y-0.5" aria-label="Store navigation">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -177,6 +182,7 @@ export function StoreNav({
           <StatusBadge status={storeStatus} />
           <span className="text-xs font-medium text-neutral-500">{getRoleLabel(role)}</span>
         </div>
+        <ToDo items={attention} />
         <nav className="space-y-1" aria-label="Full store navigation">
           {navItems.map((item) => {
             const Icon = item.icon;

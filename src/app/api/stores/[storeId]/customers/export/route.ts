@@ -1,24 +1,22 @@
-import { NextResponse } from "next/server";
+import { countCustomers, listCustomers, readCustomerFilter, type CustomerFilter } from "@/lib/customers/crm";
 import { requireStorePermission } from "@/lib/dal";
-import { getStoreCustomersCrm, serializeCustomersCsv } from "@/lib/analytics";
+import { csvResponse, csvStream, rupees } from "@/lib/orders";
+import { today } from "@/lib/reports/period";
 
-export async function GET(
-  request: Request,
-  context: { params: Promise<{ storeId: string }> }
-) {
+const PAGE = 500;
+const COLUMNS = ["Name", "Email", "Phone", "Account", "Marketing consent", "Tags", "Orders", "Spent (INR)", "Last order (India)", "Customer since (India)"];
+
+async function* pages(storeId: string, filter: CustomerFilter): AsyncGenerator<unknown[][]> {
+  const total = await countCustomers(storeId, filter);
+  for (let skip = 0; skip < total; skip += PAGE) {
+    yield (await listCustomers(storeId, filter, { skip, take: PAGE })).map((c) => [c.name, c.email, c.phone, c.hasAccount ? "yes" : "guest", c.acceptsMarketing ? "yes" : "no", c.tags.join("; "), c.orders, rupees(c.spentInPaise), c.lastOrderAt ? today(c.lastOrderAt) : "", today(c.createdAt)]);
+  }
+}
+
+/** Every customer that fits the filter; nothing is cut off. */
+export async function GET(request: Request, context: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await context.params;
-  await requireStorePermission(storeId, "CUSTOMERS_READ");
-  const url = new URL(request.url);
-  const q = url.searchParams.get("q")?.trim();
-
-  const rows = await getStoreCustomersCrm(storeId, q);
-  const csv = serializeCustomersCsv(rows);
-  return new NextResponse(csv, {
-    status: 200,
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="customers-${storeId}.csv"`,
-      "Cache-Control": "no-store",
-    },
-  });
+  const { store } = await requireStorePermission(storeId, "CUSTOMERS_READ");
+  const filter = readCustomerFilter(Object.fromEntries(new URL(request.url).searchParams));
+  return csvResponse(csvStream(COLUMNS, pages(storeId, { ...filter, sort: "new" })), `${store.subdomain}-customers.csv`);
 }

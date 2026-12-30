@@ -8,6 +8,7 @@ import type { Metadata } from "next";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { parseStoreTheme, themeCssVars } from "@/lib/theme";
 import { FashionShell } from "@/components/storefront/fashion-shell";
+import { VisitCounter } from "@/components/storefront/visit-counter";
 import { isSectioned } from "@/lib/themes/page";
 import { loadMenus } from "@/lib/navigation";
 import { isPreviewParam, isSharedPreviewParam } from "@/lib/preview";
@@ -51,6 +52,7 @@ export default async function StorefrontLayout({
     return (
       <FashionShell store={store} param={subdomain} notice={notice}>
         {children}
+        {!isPreview && <VisitCounter />}
       </FashionShell>
     );
   }
@@ -95,6 +97,7 @@ export default async function StorefrontLayout({
       )}
 
       {notice}
+      {!isPreview && <VisitCounter />}
 
       {headerLinks.length > 0 && (
         <nav

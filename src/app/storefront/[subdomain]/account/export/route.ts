@@ -10,7 +10,7 @@ export async function GET(_request: Request, context: { params: Promise<{ subdom
   if (!store || !shopper) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
 
   const own = { storeId: store.id, customerId: shopper.id };
-  const [addresses, orders, wishlist, newsletter] = await Promise.all([
+  const [addresses, orders, wishlist, newsletter, reviews] = await Promise.all([
     prisma.customerAddress.findMany({ where: own, omit: { id: true, storeId: true, customerId: true } }),
     prisma.order.findMany({
       where: own, orderBy: { createdAt: "asc" },
@@ -21,9 +21,10 @@ export async function GET(_request: Request, context: { params: Promise<{ subdom
     }),
     prisma.wishlistItem.findMany({ where: own, select: { createdAt: true, product: { select: { name: true } } } }),
     prisma.newsletterSubscriber.findFirst({ where: { storeId: store.id, email: shopper.emailNormalized ?? "" }, select: { createdAt: true, unsubscribedAt: true } }),
+    prisma.review.findMany({ where: own, select: { createdAt: true, rating: true, title: true, comment: true, authorName: true, authorLocation: true, product: { select: { name: true } } } }),
   ]);
   const { email, firstName, lastName, phone, acceptsMarketing, marketingConsentAt, createdAt, lastLoginAt } = shopper;
-  const body = { store: store.name, exportedAt: new Date(), account: { email, firstName, lastName, phone, acceptsMarketing, marketingConsentAt, createdAt, lastLoginAt }, addresses, orders, wishlist, newsletter };
+  const body = { store: store.name, exportedAt: new Date(), account: { email, firstName, lastName, phone, acceptsMarketing, marketingConsentAt, createdAt, lastLoginAt }, addresses, orders, wishlist, newsletter, reviews };
   return new NextResponse(JSON.stringify(body, null, 2), {
     headers: { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": 'attachment; filename="my-data.json"', "Cache-Control": "no-store" },
   });
