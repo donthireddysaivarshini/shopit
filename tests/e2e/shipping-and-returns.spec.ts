@@ -24,9 +24,13 @@ test.describe("Phase 13 Shipping, 1-Click Ship & Returns Queue", () => {
     await page.getByRole("button", { name: /Create manual order/i }).click();
     await expect(page).toHaveURL(/\/orders\/ord_/, { timeout: 25000 });
 
-    await page.getByRole("button", { name: /Ship order \(1-click\)/i }).click();
-    await expect(page.getByText(/Shipment created! AWB:/i)).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole("link", { name: /Print label/i })).toBeVisible();
+    // Cash on delivery: the whole order goes out in one parcel, and delivery means the cash is there.
+    await page.getByLabel("Book with my connected courier").check();
+    await page.getByRole("button", { name: "Pack parcel" }).click();
+    await expect(page.getByRole("link", { name: "Print label" })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Handed over" }).click();
+    await page.getByRole("button", { name: "Delivered", exact: true }).click({ timeout: 20_000 });
+    await expect(page.getByText("Cash collected on delivery.")).toBeVisible({ timeout: 20_000 });
 
     await page.getByRole("navigation", { name: "Store navigation" }).getByRole("link", { name: "Returns & COD" }).click();
     await expect(page.getByRole("heading", { name: /Returns & COD/i })).toBeVisible({ timeout: 15000 });

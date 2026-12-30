@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session } : null) }));
 
 import { adjustStockAction } from "@/lib/actions/inventory-actions";
-import { updateOrderStatusV2Action } from "@/lib/actions/order-actions";
+import { cancelOrderAction } from "@/lib/actions/order-actions";
 import { createProductAction, updateProductAction } from "@/lib/actions/product-actions";
 import { runProductImport } from "@/lib/catalog/product-import";
 import {
@@ -88,7 +88,7 @@ describe("Stock ledger", () => {
     const p = await makeProduct(5);
     const order = await makeOrder(p.id, 2);
     expect(await stockOf(p.id)).toBe(5);
-    expect((await updateOrderStatusV2Action(storeId, order.id, "CANCELLED")).ok).toBe(true);
+    expect((await cancelOrderAction(storeId, order.id, { reason: "Test", restock: true, refund: "NONE" })).ok).toBe(true);
     expect(await stockOf(p.id)).toBe(5);
     expect(await prisma.orderEvent.count({ where: { orderId: order.id, type: "INVENTORY_RESTOCKED" } })).toBe(0);
   });

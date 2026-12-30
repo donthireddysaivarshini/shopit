@@ -1,0 +1,68 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { allocateRefund, itemsValue, piecesValue, type RefundableLine } from "@/lib/orders/refund-lines";
+import { canTransitionOrderStatus, canTransitionReturn, canTransitionShipmentStatus, deriveFulfillment, shopperStatus, statusFromShipments } from "@/lib/orders/states";
+
+const STATUSES = ["PENDING_PAYMENT", "PAID", "CONFIRMED", "READY_TO_SHIP", "SHIPPED", "FULFILLED", "DELIVERED", "RETURN_REQUESTED", "RETURNED", "REFUNDED", "CANCELLED", "FAILED"];
+
+describe("Order states (AC-ORD-02)", () => {
+  it("nothing leads to the retired values, and closed orders stay closed", () => {
+    for (const from of STATUSES) for (const to of ["FULFILLED", "REFUNDED", "PENDING_PAYMENT"]) expect(canTransitionOrderStatus(from, to)).toBe(false);
+    for (const from of ["RETURNED", "CANCELLED", "FAILED"]) for (const to of STATUSES) expect(canTransitionOrderStatus(from, to)).toBe(false);
+    expect([canTransitionOrderStatus("PAID", "SHIPPED"), canTransitionOrderStatus("SHIPPED", "RETURN_REQUESTED"), canTransitionOrderStatus("nonsense", "PAID")]).toEqual([false, false, false]);
+    expect([canTransitionReturn("REQUESTED", "RECEIVED"), canTransitionReturn("APPROVED", "REFUNDED"), canTransitionReturn("RECEIVED", "REFUNDED")]).toEqual([false, false, true]);
+    expect([canTransitionShipmentStatus("DELIVERED", "IN_TRANSIT"), canTransitionShipmentStatus("PICKED_UP", "CANCELLED"), canTransitionShipmentStatus("BOOKED", "DELIVERED")]).toEqual([false, false, true]);
+  });
+
+  it("no code writes Order.status outside the order service", () => {
+    const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !f.includes("generated"));
+    const writers = files.filter((f) => [...readFileSync(`src/${f}`, "utf8").matchAll(/\.order\.(?:update|updateMany|upsert)\(([\s\S]*?)\}\s*\);/g)].some(([, call]) => /data:\s*\{[^]*?\b(status|fulfillmentStatus):/.test(call) || /data:\s*\{\s*\.\.\./.test(call)));
+    expect(writers.map((f) => f.replaceAll("\\", "/"))).toEqual(["lib/orders/service.ts"]);
+  });
+
+  const items = [{ id: "a", quantity: 2, returnedQuantity: 0 }, { id: "b", quantity: 1, returnedQuantity: 0 }];
+  const parcel = (status: string, a: number, b: number) => ({ status, items: [{ orderItemId: "a", quantity: a }, { orderItemId: "b", quantity: b }] });
+  it.each([
+    [[], "UNFULFILLED", "CONFIRMED"], [[parcel("CANCELLED", 2, 1)], "UNFULFILLED", "CONFIRMED"], [[parcel("BOOKED", 1, 0)], "PARTIALLY_FULFILLED", "READY_TO_SHIP"], [[parcel("BOOKED", 2, 1)], "FULFILLED", "READY_TO_SHIP"],
+    [[parcel("PICKED_UP", 1, 0)], "PARTIALLY_FULFILLED", "SHIPPED"], [[parcel("PICKED_UP", 1, 0), parcel("BOOKED", 1, 1)], "IN_TRANSIT", "SHIPPED"], [[parcel("DELIVERED", 1, 1), parcel("IN_TRANSIT", 1, 0)], "IN_TRANSIT", "SHIPPED"],
+    [[parcel("DELIVERED", 1, 1), parcel("DELIVERED", 1, 0)], "DELIVERED", "DELIVERED"], [[parcel("RTO_INITIATED", 2, 1)], "RTO", "SHIPPED"], [[parcel("RTO_DELIVERED", 2, 1), parcel("DELIVERED", 2, 1)], "DELIVERED", "DELIVERED"], [[parcel("LOST", 2, 1), parcel("BOOKED", 2, 1)], "FULFILLED", "SHIPPED"],
+  ])("parcels %j mean %s", (shipments, goods, status) => {
+    expect(deriveFulfillment({ items, shipments })).toBe(goods);
+    expect(statusFromShipments("CONFIRMED", { items, shipments })).toBe(status);
+    expect(statusFromShipments("CANCELLED", { items, shipments })).toBeNull();
+  });
+
+  it("the shopper reads what the three fields say together", () => {
+    const say = (status: string, paymentStatus: string, fulfillmentStatus = "UNFULFILLED") => shopperStatus({ status, paymentStatus, fulfillmentStatus, paymentMethod: "COD" });
+    expect([say("CONFIRMED", "COD_PENDING"), say("SHIPPED", "PAID", "PARTIALLY_FULFILLED"), say("SHIPPED", "PAID", "RTO"), say("CANCELLED", "REFUNDED")]).toEqual(["Order confirmed, pay on delivery", "Partly shipped", "Returning to the seller", "Cancelled, refunded"]);
+  });
+});
+
+describe("Sharing a refund over the lines", () => {
+  const line = (orderItemId: string | null, quantity: number, netInPaise: number, refundedInPaise = 0): RefundableLine => ({ orderItemId, quantity, netInPaise, refundedInPaise });
+  it("three pieces for 1000 are 333, 333 and 334", () => {
+    expect([piecesValue(line("a", 3, 1000), 1), piecesValue(line("a", 3, 1000, 333), 1), piecesValue(line("a", 3, 1000, 666), 1)]).toEqual([333, 333, 334]);
+  });
+
+  it("is always exact and never more than is left, for a thousand random orders", () => {
+    let seed = 7;
+    const random = (max: number) => (seed = (seed * 48271) % 2147483647) % (max + 1);
+    for (let n = 0; n < 1000; n += 1) {
+      const lines = Array.from({ length: 1 + random(4) }, (_, i) => line(`i${i}`, 1 + random(5), 1 + random(99999)));
+      if (random(1)) lines.push(line(null, 1, 1 + random(9999)));
+      const total = lines.reduce((s, l) => s + l.netInPaise, 0);
+      for (let rest = total; rest > 0; ) {
+        const chosen = random(1) ? lines.filter((l) => l.orderItemId && random(1)).map((l) => ({ orderItemId: l.orderItemId!, quantity: 1 + random(l.quantity - 1) })) : [];
+        const amount = Math.min(rest, Math.max(1, random(2) ? itemsValue(lines, chosen) || rest : random(rest)));
+        const parts = allocateRefund(lines, amount, chosen);
+        expect(parts.reduce((a, b) => a + b, 0)).toBe(amount);
+        parts.forEach((part, i) => {
+          expect(part).toBeGreaterThanOrEqual(0);
+          lines[i].refundedInPaise += part;
+          expect(lines[i].refundedInPaise).toBeLessThanOrEqual(lines[i].netInPaise);
+        });
+        rest -= amount;
+      }
+    }
+  });
+});

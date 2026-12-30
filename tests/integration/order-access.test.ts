@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
+import { issueInvoice } from "@/lib/gst/invoices";
 import { cookieJar } from "../lib/request-context";
 import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-stores";
 
@@ -39,6 +40,7 @@ describe("Order access", () => {
         items: { create: { productNameSnapshot: "Kurta", priceInPaiseSnapshot: 10500, quantity: 1 } },
       },
     });
+    await issueInvoice(fx.storeA.id, order.id);
   });
   beforeEach(() => cookieJar.clear());
   afterAll(async () => {
@@ -98,9 +100,10 @@ describe("Order access", () => {
     expect(await can("o5", fx.storeB.id)).toBe(false);
   });
 
-  it("offers no invoice for an unpaid order", async () => {
-    await prisma.order.update({ where: { id: order.id }, data: { status: "PENDING_PAYMENT", paymentStatus: "PENDING" } });
-    await grantOrderAccess(fx.storeA.id, order.id);
-    expect((await invoice(req(), ctx(fx.storeA.subdomain))).status).toBe(404);
+  it("asking for the invoice of an unpaid order gives nothing and makes nothing (B-02)", async () => {
+    const open = await prisma.order.create({ data: { storeId: fx.storeA.id, orderNumber: `OB-${Date.now()}`, status: "PENDING_PAYMENT", customerName: "A", customerEmail: "a@example.com", customerPhone: "9811111111", shippingAddress: {}, subtotalInPaise: 100, totalInPaise: 100 } });
+    await grantOrderAccess(fx.storeA.id, open.id);
+    expect((await invoice(req(), ctx(fx.storeA.subdomain, open.id))).status).toBe(404);
+    expect(await prisma.invoice.count({ where: { orderId: open.id } })).toBe(0);
   });
 });

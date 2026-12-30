@@ -26,7 +26,6 @@ vi.mock("@/lib/request-origin", () => ({
   getOrigin: vi.fn(async () => "http://localhost:3000"),
 }));
 
-import { ForbiddenError } from "@/lib/dal";
 import {
   acceptInviteAction,
   inviteStaffAction,
@@ -35,7 +34,7 @@ import {
 } from "@/lib/actions/staff-actions";
 import { createProductAction } from "@/lib/actions/product-actions";
 import { saveDiscountAction } from "@/lib/actions/discount-actions";
-import { updateOrderStatusAction } from "@/lib/actions/order-actions";
+import { cancelOrderAction, confirmOrderAction } from "@/lib/actions/order-actions";
 
 describe("RBAC, staff invitations, and session revocation (IT-08, SEC-01)", () => {
   const suffix = `rbac_${Date.now()}`;
@@ -164,7 +163,7 @@ describe("RBAC, staff invitations, and session revocation (IT-08, SEC-01)", () =
     mockedSessionUser.sessionVersion = 1;
 
     // Forbidden: cancel order
-    await expect(updateOrderStatusAction(storeId, orderId, "CANCELLED")).rejects.toThrow(ForbiddenError);
+    expect(await cancelOrderAction(storeId, orderId, { reason: "Not mine", restock: true, refund: "NONE" })).toMatchObject({ ok: false, error: expect.stringMatching(/permission/i) });
 
     // Forbidden: create discount
     const discFd = new FormData();
@@ -184,9 +183,8 @@ describe("RBAC, staff invitations, and session revocation (IT-08, SEC-01)", () =
     expect(prodRes.error).toMatch(/permission/i);
 
     // Allowed: fulfill order
-    await expect(updateOrderStatusAction(storeId, orderId, "FULFILLED")).resolves.toBeUndefined();
-    const updatedOrder = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
-    expect(updatedOrder.status).toBe("FULFILLED");
+    expect(await confirmOrderAction(storeId, orderId)).toEqual({ ok: true });
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe("CONFIRMED");
   });
 
   it("promotes staff to CATALOG_STAFF and enforces catalog write without order fulfill", async () => {
@@ -217,7 +215,7 @@ describe("RBAC, staff invitations, and session revocation (IT-08, SEC-01)", () =
     );
 
     // Forbidden: fulfill order
-    await expect(updateOrderStatusAction(storeId, orderId, "FULFILLED")).rejects.toThrow(ForbiddenError);
+    expect(await confirmOrderAction(storeId, orderId)).toMatchObject({ ok: false, error: expect.stringMatching(/permission/i) });
   });
 
   it("ends a removed person's access at their next click, without signing them out of other stores", async () => {
@@ -234,7 +232,7 @@ describe("RBAC, staff invitations, and session revocation (IT-08, SEC-01)", () =
     expect((await prisma.user.findUniqueOrThrow({ where: { id: staffId } })).sessionVersion).toBe(1);
     mockedSessionUser.id = staffId;
     mockedSessionUser.email = `staff_${suffix}@test.local`;
-    await expect(updateOrderStatusAction(storeId, orderId, "FULFILLED")).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(confirmOrderAction(storeId, orderId)).rejects.toThrow("NEXT_NOT_FOUND");
 
     const logs = await prisma.activityLog.findMany({
       where: { storeId },

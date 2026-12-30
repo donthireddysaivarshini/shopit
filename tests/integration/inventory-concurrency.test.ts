@@ -42,7 +42,7 @@ vi.mock("@/lib/request-origin", () => ({
 }));
 
 import { checkoutAction } from "@/lib/actions/checkout-actions";
-import { updateOrderStatusAction } from "@/lib/actions/order-actions";
+import { cancelOrderAction } from "@/lib/actions/order-actions";
 
 describe("Phase 7 Concurrency, StockReservation Lifecycle & Restock (IT-02)", () => {
   const suffix = `inv-${Date.now()}`;
@@ -232,8 +232,8 @@ describe("Phase 7 Concurrency, StockReservation Lifecycle & Restock (IT-02)", ()
     mockedSessionUser.id = userId;
     mockedSessionUser.email = `${suffix}@test.local`;
     await Promise.all([
-      updateOrderStatusAction(storeId, liveOrder.id, "CANCELLED"),
-      updateOrderStatusAction(storeId, liveOrder.id, "CANCELLED"),
+      cancelOrderAction(storeId, liveOrder.id, { reason: "Test", restock: true, refund: "NONE" }),
+      cancelOrderAction(storeId, liveOrder.id, { reason: "Test", restock: true, refund: "NONE" }),
     ]);
 
     // Must restock back to 1 cleanly (NOT 2!)

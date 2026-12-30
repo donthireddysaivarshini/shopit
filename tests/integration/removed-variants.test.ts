@@ -149,7 +149,7 @@ describe("C0 N-1: removed variants are not for sale", () => {
     const res = await createManualOrderAction(
       storeId,
       { error: null } as never,
-      form({ ...SHOPPER, productId, variantId: removedId, quantity: "1", source: "MANUAL", paymentStatus: "PAID" })
+      form({ ...SHOPPER, lines: JSON.stringify([{ productId, variantId: removedId, quantity: 1 }]), source: "MANUAL", payment: "LATER" })
     );
     expect(res.error).toMatch(/no longer available/i);
   });

@@ -16,16 +16,31 @@ vi.mock("next/navigation", () => ({
     throw new Error("NEXT_NOT_FOUND");
   },
 }));
+/** Holds one request inside the check of the bag. */
+const pause = vi.hoisted(() => ({ until: null as Promise<void> | null, waiting: false }));
+vi.mock("@/lib/checkout/bag", async (original) => {
+  const real = await original<typeof import("@/lib/checkout/bag")>();
+  return {
+    ...real,
+    checkItems: async (...args: Parameters<typeof real.checkItems>) => {
+      if (pause.until) {
+        pause.waiting = true;
+        await pause.until;
+      }
+      return real.checkItems(...args);
+    },
+  };
+});
 vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session } : null) }));
 
 import { acknowledgeBagAction, addToCartAction, applyCouponAction, setCartItemQuantityAction } from "@/lib/actions/cart-actions";
 import { checkoutAction, quoteCheckoutAction } from "@/lib/actions/checkout-actions";
 import { updateCheckoutSettingsAction } from "@/lib/actions/checkout-settings-actions";
 import { saveDiscountAction } from "@/lib/actions/discount-actions";
-import { createManualOrderAction, updateOrderStatusV2Action } from "@/lib/actions/order-actions";
+import { cancelOrderAction, createManualOrderAction } from "@/lib/actions/order-actions";
 import { getGuestCart } from "@/lib/cart";
 import { loadBag } from "@/lib/checkout/bag";
-import { generateInvoiceForOrder, InvoiceNotPossibleError } from "@/lib/gst/invoices";
+import { InvoiceNotPossibleError, issueInvoice } from "@/lib/gst/invoices";
 import { releaseAbandonedCheckouts } from "@/lib/orders/abandoned";
 import { resetMemoryRateLimitsForTests } from "@/lib/rate-limit";
 
@@ -34,6 +49,11 @@ const form = (entries: Record<string, string | string[]>) => {
   for (const [k, v] of Object.entries(entries)) for (const one of [v].flat()) fd.append(k, one);
   return fd;
 };
+/** Cash orders get their invoice when the parcel is packed. */
+async function dispatched(storeId: string, orderId: string) {
+  if ((await prisma.shipment.count({ where: { orderId } })) === 0) await prisma.shipment.create({ data: { storeId, orderId, provider: "SELF_SHIP", awbNumber: "", courierName: "Own", status: "BOOKED" } });
+  return issueInvoice(storeId, orderId);
+}
 const outcome = (p: Promise<{ error: string | null } | void>) =>
   p.then((r) => `error: ${r?.error}`, (e: Error) => (e.message.startsWith("NEXT_REDIRECT:") ? e.message.slice(14) : Promise.reject(e)));
 const none = { error: null };
@@ -94,14 +114,14 @@ describe("Bag, checkout and totals", () => {
     expect(o.shippingAddress).toMatchObject({ state: "Maharashtra", stateCode: "27" });
 
     await prisma.product.update({ where: { id: p.id }, data: { taxClassKey: null, gstRatePercent: 28 } });
-    const invoice = await generateInvoiceForOrder(storeId, o.id);
+    const invoice = await dispatched(storeId, o.id);
     expect(invoice).toMatchObject({ totalInPaise: 243900, igstInPaise: 11614, cgstInPaise: 0, isIntraState: false, taxableInPaise: 243900 - 11614 });
     expect(invoice.lines.reduce((sum, l) => sum + l.totalInPaise, 0)).toBe(243900);
 
     await add(p.id);
     const shown = await quoteCheckoutAction("x", { paymentMethod: "COD", state: "Telangana" });
     const home = await order(await place({ state: "Telangana", pincode: "500001" }));
-    const local = await generateInvoiceForOrder(storeId, home.id);
+    const local = await dispatched(storeId, home.id);
     expect(shown.error === null && shown.quote.tax).toEqual({ totalInPaise: home.taxInPaise, split: { cgstInPaise: local.cgstInPaise, sgstInPaise: local.sgstInPaise, igstInPaise: 0 } });
   });
 
@@ -118,6 +138,22 @@ describe("Bag, checkout and totals", () => {
     const other = await product({ priceInPaise: 50000, inventory: 1 }, fx.storeB.id);
     await add(other.id);
     expect((await order(await place({}, key))).storeId).toBe(fx.storeB.id);
+  });
+
+  it("a slow second click finds the order of the first, although the last piece is gone by then", async () => {
+    const p = await product({ priceInPaise: 50000, inventory: 1 });
+    await add(p.id);
+    const key = randomUUID();
+    let release = () => {};
+    pause.until = new Promise<void>((resolve) => (release = resolve));
+    const slow = place({}, key);
+    await vi.waitFor(() => expect(pause.waiting).toBe(true));
+    pause.until = null;
+    const fast = await place({}, key);
+    release();
+    expect(idIn(fast)).toMatch(/^ord_/);
+    expect(await slow).toBe(fast);
+    expect(await prisma.order.count({ where: { storeId, idempotencyKey: key } })).toBe(1);
   });
 
   it("order numbers of a store have no gaps, and two stores do not share them", async () => {
@@ -210,7 +246,7 @@ describe("Bag, checkout and totals", () => {
     expect(await uses(d.id)).toEqual([2, 2]);
     expect(await prisma.order.count({ where: { storeId, discountCode: d.code } })).toBe(2);
     expect(results.filter((r) => idIn(r)).length).toBeGreaterThanOrEqual(1);
-    expect(await updateOrderStatusV2Action(storeId, first.id, "CANCELLED")).toEqual({ ok: true });
+    expect((await cancelOrderAction(storeId, first.id, { reason: "Test", restock: true, refund: "NONE" })).ok).toBe(true);
     expect(await uses(d.id)).toEqual([1, 1]);
   });
 
@@ -284,14 +320,14 @@ describe("Bag, checkout and totals", () => {
     await add(p.id);
     const o = await order(await place());
     expect(o.items[0]).toMatchObject({ gstRatePercentSnapshot: null, taxInPaise: 0 });
-    await expect(generateInvoiceForOrder(storeId, o.id)).rejects.toBeInstanceOf(InvoiceNotPossibleError);
+    await expect(dispatched(storeId, o.id)).rejects.toBeInstanceOf(InvoiceNotPossibleError);
     await prisma.product.update({ where: { id: p.id }, data: { gstRatePercent: 5 } });
-    expect((await generateInvoiceForOrder(storeId, o.id)).lines[0]).toMatchObject({ gstRatePercent: 5, igstInPaise: 5000 });
+    expect((await dispatched(storeId, o.id)).lines[0]).toMatchObject({ gstRatePercent: 5, igstInPaise: 5000 });
   });
 
   it("manual orders use the same calculator, and settings and discounts are checked", async () => {
     const p = await product({ priceInPaise: 105000, inventory: 40 });
-    const url = await outcome(createManualOrderAction(storeId, none, form({ ...PERSON, productId: p.id, quantity: "12", shippingRupees: "105", paymentStatus: "PAID", paymentMethod: "MANUAL" })));
+    const url = await outcome(createManualOrderAction(storeId, none, form({ ...PERSON, lines: JSON.stringify([{ productId: p.id, quantity: 12 }]), shippingRupees: "105", payment: "PAID", paymentReference: "UPI 123" })));
     const o = await prisma.order.findUniqueOrThrow({ where: { id: url.split("/").pop()! }, include: { items: true } });
     expect(o).toMatchObject({ totalInPaise: 1260000 + 10500, taxInPaise: 60000 + 500, status: "CONFIRMED" });
     expect((await updateCheckoutSettingsAction(storeId, none, form({ orderPrefix: "bad prefix", minOrderRupees: "0", maxPerItem: "10" }))).error).toMatch(/letters/);

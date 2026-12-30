@@ -50,7 +50,7 @@ describe("Payment service", () => {
     expect(outcomes.filter((x) => x === "CONFIRMED")).toHaveLength(1);
     expect(outcomes.filter((x) => x === "UNCHANGED")).toHaveLength(9);
     const s = await o.state();
-    expect(s).toMatchObject({ status: "CONFIRMED", paymentStatus: "PAID", stock: 4, events: ["PAYMENT_CONFIRMED", "STATUS_CHANGED"] });
+    expect(s).toMatchObject({ status: "CONFIRMED", paymentStatus: "PAID", stock: 4, events: ["PAYMENT_CONFIRMED", "STATUS_CHANGED", "INVOICE_ISSUED"] });
     expect(s.payments[0]).toMatchObject({ status: "SUCCESS", method: "upi", isSurplus: false });
   });
 
@@ -92,7 +92,7 @@ describe("Payment service", () => {
     await prisma.stockReservation.updateMany({ where: { orderId: o.orderId }, data: { status: "RELEASED" } });
     await prisma.product.update({ where: { id: o.productId }, data: { inventory: 0 } });
     expect(await applyPaymentResult(o.paymentId, paid(), "CHECK")).toBe("CONFIRMED");
-    expect(await o.state()).toMatchObject({ status: "PAID", paymentStatus: "PAID", events: ["PAYMENT_CONFIRMED", "STOCK_SHORTFALL"] });
+    expect(await o.state()).toMatchObject({ status: "PAID", paymentStatus: "PAID", events: ["PAYMENT_CONFIRMED", "STOCK_SHORTFALL", "INVOICE_ISSUED"] });
   });
 
   const answer = (...answers: [number, unknown][]) => {
