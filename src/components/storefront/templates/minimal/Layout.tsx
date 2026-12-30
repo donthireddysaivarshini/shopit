@@ -24,7 +24,7 @@ export function MinimalLayout({ store, subdomainParam, children }: TemplateLayou
         </div>
       </header>
       <main className="mx-auto max-w-4xl px-6 py-10">{children}</main>
-      <footer className="mt-20 border-t border-neutral-100 py-8 text-center text-xs text-neutral-400">
+      <footer className="mt-20 border-t border-neutral-100 py-8 text-center text-xs text-neutral-600">
         Powered by Shopit · {store.name}
       </footer>
     </div>

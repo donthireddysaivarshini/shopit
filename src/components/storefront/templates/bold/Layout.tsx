@@ -24,7 +24,7 @@ export function BoldLayout({ store, subdomainParam, children }: TemplateLayoutPr
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-6 py-12">{children}</main>
-      <footer className="border-t border-white/10 py-8 text-center text-xs text-white/40">
+      <footer className="border-t border-white/10 py-8 text-center text-xs text-white/75">
         Powered by Shopit · {store.name}
       </footer>
     </div>

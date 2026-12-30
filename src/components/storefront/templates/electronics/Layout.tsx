@@ -24,7 +24,7 @@ export function ElectronicsLayout({ store, subdomainParam, children }: TemplateL
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-6 py-12">{children}</main>
-      <footer className="border-t border-slate-800 py-8 text-center text-xs text-slate-500">
+      <footer className="border-t border-slate-800 py-8 text-center text-xs text-slate-300">
         Powered by Shopit · {store.name}
       </footer>
     </div>

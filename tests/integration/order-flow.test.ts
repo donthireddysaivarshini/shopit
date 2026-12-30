@@ -52,18 +52,18 @@ describe("Orders from the payment to the return", () => {
   type Line = { price: number; quantity: number; stock?: number };
   /** An order as the checkout makes it: 5% GST inside, delivery 105.00, buyer in Maharashtra, seller in Karnataka. */
   async function open(method: "MOCK" | "COD" | "MANUAL", lines: Line[] = [{ price: 105000, quantity: 2 }], over: { stock?: boolean } = {}) {
-    n += 1;
+    const k = (n += 1); // several orders are opened at the same moment
     const tax = (amount: number) => amount - Math.round((amount * 100) / 105);
-    const products = await Promise.all(lines.map((l, i) => prisma.product.create({ data: { storeId, name: `Saree ${n}.${i}`, slug: `o${n}-${i}`, description: "d", priceInPaise: l.price, inventory: l.stock ?? 10 } })));
+    const products = await Promise.all(lines.map((l, i) => prisma.product.create({ data: { storeId, name: `Saree ${k}.${i}`, slug: `o${k}-${i}`, description: "d", priceInPaise: l.price, inventory: l.stock ?? 10 } })));
     await prisma.$transaction((tx) => recordOpeningStockTx(tx, storeId, products.map((p) => p.id)));
     const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
     const total = subtotal + 10500;
     const order = await prisma.order.create({
       data: {
-        storeId, orderNumber: `OF-${Date.now()}-${n}`, status: method === "MOCK" ? "PENDING_PAYMENT" : "CONFIRMED", paymentMethod: method, paymentStatus: method === "COD" ? "COD_PENDING" : "UNPAID", customerName: "Asha", customerEmail: "asha@flow.test", customerPhone: "+919800000001",
+        storeId, orderNumber: `OF-${Date.now()}-${k}`, status: method === "MOCK" ? "PENDING_PAYMENT" : "CONFIRMED", paymentMethod: method, paymentStatus: method === "COD" ? "COD_PENDING" : "UNPAID", customerName: "Asha", customerEmail: "asha@flow.test", customerPhone: "+919800000001",
         shippingAddress: { addressLine: "12 Hill Road", city: "Pune", state: "Maharashtra", stateCode: "27", pincode: "411001" }, subtotalInPaise: subtotal, shippingInPaise: 10500, totalInPaise: total, taxInPaise: lines.reduce((s, l) => s + tax(l.price * l.quantity), 0) + tax(10500),
-        items: { create: lines.map((l, i) => ({ productId: products[i].id, productNameSnapshot: products[i].name, skuSnapshot: `SKU-${n}-${i}`, hsnCodeSnapshot: "5208", priceInPaiseSnapshot: l.price, quantity: l.quantity, gstRatePercentSnapshot: 5, taxInPaise: tax(l.price * l.quantity) })) },
-        payments: { create: { storeId, purpose: "STOREFRONT_ORDER", provider: method, status: "PENDING", amountInPaise: total, merchantTransactionId: `mt_o_${Date.now()}_${n}`, providerOrderId: method === "MOCK" ? `mock_${n}` : null } },
+        items: { create: lines.map((l, i) => ({ productId: products[i].id, productNameSnapshot: products[i].name, skuSnapshot: `SKU-${k}-${i}`, hsnCodeSnapshot: "5208", priceInPaiseSnapshot: l.price, quantity: l.quantity, gstRatePercentSnapshot: 5, taxInPaise: tax(l.price * l.quantity) })) },
+        payments: { create: { storeId, purpose: "STOREFRONT_ORDER", provider: method, status: "PENDING", amountInPaise: total, merchantTransactionId: `mt_o_${Date.now()}_${k}`, providerOrderId: method === "MOCK" ? `mock_${k}` : null } },
       },
       include: { items: { orderBy: { id: "asc" } }, payments: true },
     });
@@ -72,7 +72,7 @@ describe("Orders from the payment to the return", () => {
     const byProduct = products.map((p) => order.items.find((i) => i.productId === p.id)!.id);
     return {
       id: order.id, total, items: byProduct,
-      pay: () => applyPaymentResult(order.payments[0].id, { status: "COMPLETED", amountInPaise: total, currency: "INR", providerPaymentId: `p_${n}`, method: "upi" }, "WEBHOOK"),
+      pay: () => applyPaymentResult(order.payments[0].id, { status: "COMPLETED", amountInPaise: total, currency: "INR", providerPaymentId: `p_${k}`, method: "upi" }, "WEBHOOK"),
       row: () => prisma.order.findUniqueOrThrow({ where: { id: order.id }, include: { items: true, events: { orderBy: { createdAt: "asc" } }, shipments: { orderBy: { createdAt: "asc" } }, refunds: { orderBy: { createdAt: "asc" } }, creditNotes: { orderBy: { issuedAt: "asc" } }, invoice: { include: { lines: true } }, returnRequests: { orderBy: { createdAt: "asc" } } } }),
       stock: async () => Promise.all(products.map(async (p) => (await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).inventory)),
     };
