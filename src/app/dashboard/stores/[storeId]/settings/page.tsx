@@ -5,7 +5,8 @@ import { storefrontHostLabel } from "@/lib/storefront-url";
 import { hasStorePermission } from "@/lib/rbac";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
-import { getEdgeCname } from "@/lib/domains";
+import { dnsRecords } from "@/lib/domains";
+import type { DnsFacts } from "@/lib/domains/check";
 import { MaintenanceForm } from "@/components/dashboard/maintenance-form";
 import { SellerDetailsForm } from "@/components/dashboard/seller-details-form";
 import { SearchTextsForm } from "@/components/dashboard/search-texts-form";
@@ -42,19 +43,15 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
     prisma.shippingRule.findMany({ where: { storeId, isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }], select: { id: true, name: true, minOrderInPaise: true, maxOrderInPaise: true, chargeInPaise: true, codAllowed: true } }),
   ]);
 
-  const domainRows: DomainRow[] = domains.map((d) => ({
-    id: d.id,
-    hostname: d.hostname,
-    isPrimary: d.isPrimary,
-    status: d.status,
-    verificationToken: d.verificationToken,
-    registrarHint: d.registrarHint,
-    sslStatus: d.sslStatus,
-    hints:
-      d.dnsDetails && typeof d.dnsDetails === "object" && !Array.isArray(d.dnsDetails) && Array.isArray((d.dnsDetails as { hints?: unknown }).hints)
-        ? ((d.dnsDetails as { hints: string[] }).hints ?? [])
-        : [],
-  }));
+  const domainRows = domains.map((d): DomainRow => {
+    const facts = d.dnsDetails as unknown as DnsFacts | null;
+    const ok = [facts?.routed ?? null, d.status === "VERIFIED" || (facts?.owned ?? null)];
+    return {
+      id: d.id, hostname: d.hostname, isPrimary: d.isPrimary, registrar: d.registrarHint === "Your Domain Registrar" ? null : d.registrarHint, checked: d.lastCheckedAt?.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) ?? null,
+      state: d.status === "FAILED" ? (d.brokenSince ? "broken" : "given-up") : d.status !== "VERIFIED" ? "waiting" : d.sslStatus === "ACTIVE" ? "live" : d.sslStatus === "ERROR" ? "broken" : "securing",
+      records: dnsRecords(d.hostname, d.verificationToken).map((r, n) => ({ ...r, ok: ok[n] })), found: facts?.found ?? [], hints: facts?.hints ?? [],
+    };
+  });
 
   return (
     <div className="max-w-2xl space-y-8">
@@ -83,11 +80,11 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
       <section id="domains" className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Custom domains &amp; SSL</h2>
         {canEditDomains ? (
-          <DomainForm storeId={storeId} domains={domainRows} edgeCname={getEdgeCname()} />
+          <DomainForm storeId={storeId} domains={domainRows} />
         ) : (
           <p className="text-sm text-neutral-600">
             {domainRows.length > 0
-              ? `Linked domains: ${domainRows.map((d) => `${d.hostname} (${d.status})`).join(", ")}`
+              ? `Linked domains: ${domainRows.map((d) => `${d.hostname} (${d.state})`).join(", ")}`
               : "No custom domains configured."}{" "}
             <span className="text-neutral-400">Only store owners can modify custom domains.</span>
           </p>

@@ -1,4 +1,6 @@
 import { isSubscriptionEntitledNow } from "@/lib/entitlements";
+import { normalizeHost } from "@/lib/hosts";
+import { getCanonicalOrigin } from "@/lib/main-address";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { buildStorefrontStatusResponse, storeNotFoundResponse } from "@/lib/storefront-status";
 
@@ -30,4 +32,13 @@ export function storeStatusResponse(store: GateStore): Response | null {
 export async function checkStorefrontGate(storeParam: string): Promise<Response | null> {
   const store = await getStoreByParam(storeParam);
   return store ? storeStatusResponse(store) : storeNotFoundResponse();
+}
+
+/** One main address per store: pages opened on another one go there, with path and query (DD-04). */
+export async function mainAddressRedirect(storeParam: string, host: string, method: string, pathAndQuery: string): Promise<Response | null> {
+  if ((method !== "GET" && method !== "HEAD") || pathAndQuery.startsWith("/api/")) return null;
+  const store = await getStoreByParam(storeParam);
+  const main = store && (await getCanonicalOrigin(store));
+  // Only the names are compared: a difference in port or protocol must never send somebody in circles.
+  return main && new URL(main).hostname !== normalizeHost(host) ? new Response(null, { status: 308, headers: { Location: main + pathAndQuery, "Cache-Control": "no-store" } }) : null;
 }

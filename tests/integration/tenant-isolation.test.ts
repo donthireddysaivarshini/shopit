@@ -71,8 +71,6 @@ describe("Multi-tenant isolation (Integration)", () => {
         ownerId: userAId,
         name: `Store A ${suffix}`,
         subdomain: `a-${suffix}`,
-        customDomain: `pending-${suffix}.example.com`,
-        domainStatus: "PENDING",
         templateId: template.id,
         theme: template.defaultTheme as object,
         status: "DRAFT",
@@ -83,8 +81,6 @@ describe("Multi-tenant isolation (Integration)", () => {
         ownerId: userBId,
         name: `Store B ${suffix}`,
         subdomain: `b-${suffix}`,
-        customDomain: `verified-${suffix}.example.com`,
-        domainStatus: "VERIFIED",
         templateId: template.id,
         theme: template.defaultTheme as object,
         status: "ACTIVE",
@@ -93,6 +89,7 @@ describe("Multi-tenant isolation (Integration)", () => {
     storeAId = storeA.id;
     storeBId = storeB.id;
 
+    await prisma.domain.createMany({ data: [{ storeId: storeAId, hostname: `pending-${suffix}.example.com`, status: "PENDING", verificationToken: "t" }, { storeId: storeBId, hostname: `verified-${suffix}.example.com`, status: "VERIFIED", verificationToken: "t" }] });
     await prisma.storeMember.createMany({
       data: [
         { storeId: storeAId, userId: userAId, role: "OWNER", isActive: true },

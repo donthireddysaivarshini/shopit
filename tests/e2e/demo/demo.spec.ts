@@ -363,8 +363,8 @@ test("16 Connect a test domain", async ({ browser }) => {
   const hostname = `shop-${S.ts}.example.com`;
   await page.goto(dash("/settings"));
   await page.locator("#domain").fill(hostname, { timeout: 25_000 });
-  await page.getByRole("button", { name: /Link domain/i }).click();
-  await expect(page.getByText(`_shopit-verify.${hostname}`)).toBeVisible({ timeout: 25_000 });
+  await page.getByRole("button", { name: "Add domain" }).click();
+  await expect(page.getByRole("region", { name: hostname }).getByText(`_shopit-verify.shop-${S.ts}`)).toBeVisible({ timeout: 25_000 });
   // Without the DNS record it is not used, and no certificate is allowed for it.
   expect((await page.request.get(`/api/internal/domain-allowed?domain=${hostname}`)).status()).toBe(404);
   expect(store().domains.find((d: { hostname: string }) => d.hostname === hostname).status).not.toBe("VERIFIED");

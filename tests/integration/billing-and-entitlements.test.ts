@@ -123,10 +123,7 @@ describe("Phase 5 Billing, Razorpay Webhooks, Dunning & Entitlements (IT-06, IT-
     expect(downRes.error).toMatch(/Custom domain/i);
 
     // Clear custom domain, switch subscription to Starter directly -> verify assertEntitlement blocks custom domain & staff > 1
-    await prisma.store.update({
-      where: { id: storeId },
-      data: { customDomain: null, domainStatus: "NONE" },
-    });
+    await prisma.domain.deleteMany({ where: { storeId, type: "CUSTOM" } });
     await prisma.subscription.update({
       where: { id: subscriptionId },
       data: { planId: starterPlanId, status: "ACTIVE" },

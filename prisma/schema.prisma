@@ -232,7 +232,8 @@ model Domain {
   id                String       @id @default(cuid())
   storeId           String
   store             Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  hostname          String       @unique
+  /// One verified owner per host: a partial unique index in the migration. Others may only wait for it.
+  hostname          String
   type              String       @default("CUSTOM") // "SUBDOMAIN" | "CUSTOM"
   isPrimary         Boolean      @default(false)
   status            DomainStatus @default(PENDING)
@@ -241,10 +242,15 @@ model Domain {
   dnsDetails        Json?
   sslStatus         String       @default("PENDING") // "PENDING" | "ACTIVE" | "ERROR"
   lastCheckedAt     DateTime?
+  /// When a domain that worked was first seen broken.
+  brokenSince       DateTime?
+  tlsExpiresAt      DateTime?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
+  @@unique([storeId, hostname])
   @@index([storeId, isPrimary])
+  @@index([hostname, status])
 }
 
 model StoreMember {

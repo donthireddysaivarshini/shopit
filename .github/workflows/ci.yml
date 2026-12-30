@@ -182,6 +182,9 @@ jobs:
           for p in / /products/colombia-supremo /cart /contact /sitemap.xml /robots.txt; do expect 200 demo.stores.test "$p"; done
           for p in /dashboard /storefront/demo /feeds/google.xml /api/storefront/demo/feeds/google.xml /order/x/confirmation; do expect 404 demo.stores.test "$p"; done
           sql "INSERT INTO \"MerchantIntegration\" (id, \"storeId\", provider, category, \"isEnabled\", \"updatedAt\") SELECT 'feed', id, 'GOOGLE_MERCHANT_FEED', 'ANALYTICS', true, now() FROM \"Store\" WHERE subdomain = 'demo'"; expect 200 demo.stores.test /feeds/google.xml
+          sql "INSERT INTO \"Domain\" (id, \"storeId\", hostname, status, \"sslStatus\", \"verificationToken\", \"isPrimary\", \"updatedAt\") SELECT 'own', id, 'shop.brand.test', 'VERIFIED', 'ACTIVE', 't', true, now() FROM \"Store\" WHERE subdomain = 'demo'"
+          expect 200 shop.brand.test /; expect 308 demo.stores.test /cart; expect 200 shop.brand.test /cart; expect 404 shop.brand.test /dashboard
+          sql "DELETE FROM \"Domain\" WHERE id = 'own'"; expect 200 demo.stores.test /cart
           sql "UPDATE \"Store\" SET \"maintenanceMode\" = true"; expect 503 demo.stores.test /
           sql "UPDATE \"Store\" SET \"maintenanceMode\" = false, status = 'SUSPENDED'"; expect 404 demo.stores.test /
       - if: failure()

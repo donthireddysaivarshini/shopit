@@ -69,15 +69,7 @@ export const getStoreByParam = cache(async (param: string) => {
     return domainRecord.store;
   }
 
-  // Fallback for legacy fixtures populating Store.customDomain directly
-  const legacyStore = await prisma.store.findFirst({
-    where: { customDomain: value, domainStatus: "VERIFIED" },
-    include: { template: true, subscription: { include: { plan: true } } },
-  });
-  if (legacyStore) {
-    await cacheVerifiedDomainMapping(value, legacyStore.subdomain);
-  }
-  return legacyStore;
+  return null;
 });
 
 export function slugify(input: string): string {

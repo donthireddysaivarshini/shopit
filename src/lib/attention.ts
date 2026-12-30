@@ -28,7 +28,7 @@ export async function loadAttention(storeId: string, role: StoreRoleType, now = 
     ["messages", "THEME_WRITE", false, () => prisma.contactSubmission.count({ where: { storeId, isRead: false } }), many("new message", "new messages"), "/inbox"],
     ["connections", "INTEGRATIONS_READ", true, () => prisma.merchantIntegration.count({ where: { storeId, isEnabled: true, lastTestStatus: "ERROR" } }), many("connection does not work", "connections do not work"), "/integrations"],
     ["emails", "SETTINGS_WRITE", true, () => prisma.notificationLog.count({ where: { storeId, status: "FAILED", createdAt: { gte: week } } }), many("email could not be sent this week", "emails could not be sent this week"), "/notifications"],
-    ["domains", "DOMAINS_READ", true, () => prisma.domain.count({ where: { storeId, type: "CUSTOM", status: { not: "VERIFIED" } } }), many("domain is not connected yet", "domains are not connected yet"), "/settings#domains"],
+    ["domains", "DOMAINS_READ", true, () => prisma.domain.count({ where: { storeId, type: "CUSTOM", OR: [{ status: "FAILED" }, { sslStatus: "ERROR" }] } }), many("domain does not work", "domains do not work"), "/settings#domains"],
   ];
   const [found, plan] = await Promise.all([
     Promise.all(rows.filter(([, permission]) => hasStorePermission(role, permission)).map(async ([id, , problem, count, text, path]) => ({ id, problem, n: await count(), text, href: base + path }))),

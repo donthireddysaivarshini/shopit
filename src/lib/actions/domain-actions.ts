@@ -2,212 +2,94 @@
 
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/db";
-import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
+import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
+import { ForbiddenError, requireStorePermission } from "@/lib/dal";
+import { prisma } from "@/lib/db";
+import { invalidateDomainCache, isRootDomain, normalizeCustomHostname } from "@/lib/domains";
+import { checkDomain, settlePrimaryTx } from "@/lib/domains/lifecycle";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
-import {
-  cacheVerifiedDomainMapping,
-  inspectCustomDomainDns,
-  invalidateDomainCache,
-  normalizeCustomHostname,
-} from "@/lib/domains";
 
 export type FormState = { error: string | null };
+const MAX_DOMAINS = 10;
 
+/** "brand.com" brings "www.brand.com" with it. Typing a name in claims nothing: only DNS proves who owns it. */
 export async function setCustomDomainAction(storeId: string, _prevState: FormState, formData: FormData): Promise<FormState> {
   void _prevState;
-  let actorId: string;
+  let userId: string;
   try {
-    const ctx = await requireStorePermission(storeId, "DOMAINS_WRITE");
-    actorId = ctx.user.id;
+    userId = (await requireStorePermission(storeId, "DOMAINS_WRITE")).user.id;
     await assertEntitlement(storeId, "custom_domain");
   } catch (err) {
-    if (err instanceof ForbiddenError || err instanceof EntitlementError) {
-      return { error: err.message };
-    }
+    if (err instanceof ForbiddenError || err instanceof EntitlementError) return { error: err.message };
     throw err;
   }
-
   const { hostname, error } = normalizeCustomHostname(String(formData.get("domain") ?? ""));
-  if (!hostname || error) {
-    return { error: error ?? "Enter a valid domain, e.g. shop.example.com" };
-  }
-
-  const [existingDomain, existingStore] = await Promise.all([
-    prisma.domain.findUnique({ where: { hostname }, select: { id: true, storeId: true } }),
-    prisma.store.findUnique({ where: { customDomain: hostname }, select: { id: true } }),
-  ]);
-
-  if ((existingDomain && existingDomain.storeId !== storeId) || (existingStore && existingStore.id !== storeId)) {
-    return { error: "That domain is already linked to another store." };
-  }
-
-  const token = `shopit-verify-${randomBytes(12).toString("hex")}`;
-  // The store's own subdomain row does not count: the first custom domain becomes the primary one.
-  const isPrimary = (await prisma.domain.count({ where: { storeId, type: "CUSTOM" } })) === 0;
-
-  await prisma.$transaction(async (tx) => {
-    if (isPrimary) {
-      await tx.domain.updateMany({ where: { storeId }, data: { isPrimary: false } });
-    }
-    await tx.domain.upsert({
-      where: { hostname },
-      create: {
-        storeId,
-        hostname,
-        isPrimary,
-        status: "PENDING",
-        verificationToken: token,
-        sslStatus: "PENDING",
-      },
-      update: {
-        status: "PENDING",
-        verificationToken: token,
-        sslStatus: "PENDING",
-      },
-    });
-
-    if (isPrimary) {
-      await tx.store.update({
-        where: { id: storeId },
-        data: { customDomain: hostname, domainStatus: "PENDING", domainVerificationToken: token },
-      });
-    }
-  });
-
-  await invalidateDomainCache(hostname);
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "DOMAIN_LINKED",
-    entityType: "Domain",
-    metadata: { domain: hostname, isPrimary },
-  });
-
+  if (!hostname || error) return { error: error ?? "Enter a domain, for example brand.com" };
+  const names = isRootDomain(hostname) ? [hostname, `www.${hostname}`] : [hostname];
+  const known = await prisma.domain.findMany({ where: { storeId, type: "CUSTOM" }, select: { hostname: true } });
+  if (known.some((d) => d.hostname === hostname)) return { error: "This domain is in your list already." };
+  if (known.length + names.length > MAX_DOMAINS) return { error: `A store can have ${MAX_DOMAINS} domains. Remove one first.` };
+  const verificationToken = `shopit-verify-${randomBytes(16).toString("hex")}`;
+  await prisma.domain.createMany({ data: names.map((name) => ({ storeId, hostname: name, verificationToken })), skipDuplicates: true });
+  await logActivity({ storeId, actorUserId: userId, action: "DOMAIN_LINKED", entityType: "Domain", metadata: { domain: hostname } });
   revalidatePath(`/dashboard/stores/${storeId}/settings`);
   return { error: null };
 }
 
-export async function verifyDomainByIdAction(storeId: string, domainId: string): Promise<void> {
-  const { user, store } = await requireStorePermission(storeId, "DOMAINS_WRITE");
-  const domainRecord = await prisma.domain.findUnique({ where: { id: domainId, storeId, type: "CUSTOM" } });
-  if (!domainRecord) return;
-
-  const diagnostics = await inspectCustomDomainDns(domainRecord.hostname, domainRecord.verificationToken);
-  const verified = diagnostics.txtVerified;
-
-  await prisma.$transaction(async (tx) => {
-    await tx.domain.update({
-      where: { id: domainRecord.id },
-      data: {
-        status: verified ? "VERIFIED" : "FAILED",
-        registrarHint: diagnostics.registrar,
-        dnsDetails: diagnostics,
-        sslStatus: verified && diagnostics.routingVerified ? "ACTIVE" : "PENDING",
-        lastCheckedAt: new Date(),
-      },
-    });
-
-    if (domainRecord.isPrimary || store.customDomain === domainRecord.hostname) {
-      await tx.store.update({
-        where: { id: storeId },
-        data: { domainStatus: verified ? "VERIFIED" : "FAILED" },
-      });
-    }
-  });
-
-  if (verified) {
-    await cacheVerifiedDomainMapping(domainRecord.hostname, store.subdomain);
-  } else {
-    await invalidateDomainCache(domainRecord.hostname);
+/** "Check again" also gives a domain that was given up a new week. */
+export async function verifyDomainByIdAction(storeId: string, domainId: string): Promise<FormState> {
+  try {
+    await requireStorePermission(storeId, "DOMAINS_WRITE");
+    if (!(await allowAttempt("domain-check", null, { key: storeId, limit: 30, windowSeconds: 600 }))) return { error: TOO_MANY };
+    await prisma.domain.updateMany({ where: { id: domainId, storeId, type: "CUSTOM", status: "FAILED" }, data: { status: "PENDING", sslStatus: "PENDING", brokenSince: null, createdAt: new Date() } });
+    const own = await prisma.domain.findFirst({ where: { id: domainId, storeId, type: "CUSTOM" }, select: { id: true } });
+    if (!own) return { error: "Domain not found." };
+    await checkDomain(own.id);
+    revalidatePath(`/dashboard/stores/${storeId}/settings`);
+    return { error: null };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message };
+    throw err;
   }
-
-  await logActivity({
-    storeId,
-    actorUserId: user.id,
-    action: "DOMAIN_VERIFIED",
-    entityType: "Domain",
-    entityId: domainRecord.id,
-    metadata: { domain: domainRecord.hostname, verified, registrar: diagnostics.registrar },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/settings`);
 }
 
-export async function setPrimaryDomainAction(storeId: string, domainId: string): Promise<void> {
-  const { user } = await requireStorePermission(storeId, "DOMAINS_WRITE");
-  const target = await prisma.domain.findUnique({ where: { id: domainId, storeId, type: "CUSTOM" } });
-  if (!target || target.status !== "VERIFIED") return;
-
-  await prisma.$transaction(async (tx) => {
-    await tx.domain.updateMany({ where: { storeId }, data: { isPrimary: false } });
-    await tx.domain.update({ where: { id: domainId }, data: { isPrimary: true } });
-    await tx.store.update({
-      where: { id: storeId },
-      data: {
-        customDomain: target.hostname,
-        domainStatus: target.status,
-        domainVerificationToken: target.verificationToken,
-      },
+/** Only an address that really works over HTTPS can be the main one (§6.6). */
+export async function setPrimaryDomainAction(storeId: string, domainId: string): Promise<FormState> {
+  try {
+    const { user } = await requireStorePermission(storeId, "DOMAINS_WRITE");
+    const target = await prisma.domain.findFirst({ where: { id: domainId, storeId, status: "VERIFIED", sslStatus: "ACTIVE" } });
+    if (!target) return { error: "This address does not work yet." };
+    await prisma.$transaction(async (tx) => {
+      await tx.domain.updateMany({ where: { storeId }, data: { isPrimary: false } });
+      await tx.domain.update({ where: { id: target.id }, data: { isPrimary: true } });
     });
-  });
-
-  await logActivity({
-    storeId,
-    actorUserId: user.id,
-    action: "DOMAIN_PRIMARY_CHANGED",
-    entityType: "Domain",
-    entityId: domainId,
-    metadata: { hostname: target.hostname },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/settings`);
+    await logActivity({ storeId, actorUserId: user.id, action: "DOMAIN_PRIMARY_CHANGED", entityType: "Domain", entityId: domainId, metadata: { hostname: target.hostname } });
+    revalidatePath(`/dashboard/stores/${storeId}/settings`);
+    revalidatePath("/storefront", "layout");
+    return { error: null };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message };
+    throw err;
+  }
 }
 
-export async function removeDomainByIdAction(storeId: string, domainId: string): Promise<void> {
-  const { user, store } = await requireStorePermission(storeId, "DOMAINS_WRITE");
-  const target = await prisma.domain.findUnique({ where: { id: domainId, storeId, type: "CUSTOM" } });
-  if (!target) return;
-
-  await prisma.$transaction(async (tx) => {
-    await tx.domain.delete({ where: { id: domainId } });
-    if (target.isPrimary || store.customDomain === target.hostname) {
-      const fallback = await tx.domain.findFirst({
-        where: { storeId, type: "CUSTOM" },
-        orderBy: { createdAt: "asc" },
-      });
-      await tx.store.update({
-        where: { id: storeId },
-        data: fallback
-          ? {
-              customDomain: fallback.hostname,
-              domainStatus: fallback.status,
-              domainVerificationToken: fallback.verificationToken,
-            }
-          : { customDomain: null, domainStatus: "NONE", domainVerificationToken: null },
-      });
-      // Without another custom domain, the store's own subdomain is the primary address again.
-      await tx.domain.updateMany({
-        where: fallback ? { id: fallback.id } : { storeId, type: "SUBDOMAIN" },
-        data: { isPrimary: true },
-      });
-    }
-  });
-
-  await invalidateDomainCache(target.hostname);
-
-  await logActivity({
-    storeId,
-    actorUserId: user.id,
-    action: "DOMAIN_REMOVED",
-    entityType: "Domain",
-    entityId: domainId,
-    metadata: { domain: target.hostname },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/settings`);
+export async function removeDomainByIdAction(storeId: string, domainId: string): Promise<FormState> {
+  try {
+    const { user } = await requireStorePermission(storeId, "DOMAINS_WRITE");
+    const target = await prisma.domain.findFirst({ where: { id: domainId, storeId, type: "CUSTOM" } });
+    if (!target) return { error: "Domain not found." };
+    await prisma.$transaction(async (tx) => {
+      await tx.domain.delete({ where: { id: target.id } });
+      await settlePrimaryTx(tx, storeId);
+    });
+    await invalidateDomainCache(target.hostname);
+    await logActivity({ storeId, actorUserId: user.id, action: "DOMAIN_REMOVED", entityType: "Domain", entityId: domainId, metadata: { domain: target.hostname } });
+    revalidatePath(`/dashboard/stores/${storeId}/settings`);
+    revalidatePath("/storefront", "layout");
+    return { error: null };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message };
+    throw err;
+  }
 }
-
-/** Backward-compatible single-domain actions */

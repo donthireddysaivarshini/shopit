@@ -160,10 +160,10 @@ export async function checkPlanDowngradeCompatibility(
   }
   const limits = parseEntitlements(targetPlan.entitlements);
 
-  const [productCount, activeMembers, store] = await Promise.all([
+  const [productCount, activeMembers, domain] = await Promise.all([
     prisma.product.count({ where: { storeId, deletedAt: null } }),
     prisma.storeMember.count({ where: { storeId, isActive: true } }),
-    prisma.store.findUnique({ where: { id: storeId }, select: { customDomain: true, domainStatus: true } }),
+    prisma.domain.findFirst({ where: { storeId, type: "CUSTOM" }, select: { hostname: true } }),
   ]);
 
   const reasons: string[] = [];
@@ -177,9 +177,9 @@ export async function checkPlanDowngradeCompatibility(
       `You have ${activeMembers} active team members, exceeding ${targetPlan.name}'s ${limits.maxStaff}-seat limit.`
     );
   }
-  if (!limits.customDomain && store?.customDomain && store.domainStatus !== "NONE") {
+  if (!limits.customDomain && domain) {
     reasons.push(
-      `Custom domain (${store.customDomain}) is not supported on ${targetPlan.name}. Remove your custom domain first.`
+      `Custom domain (${domain.hostname}) is not supported on ${targetPlan.name}. Remove your custom domain first.`
     );
   }
 

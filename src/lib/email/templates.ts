@@ -16,6 +16,7 @@ export type PlatformEmail =
   | { type: "STORE_CLOSED"; vars: { storeName: string; purgeOn: string }; secrets?: undefined }
   | { type: "MERCHANT_KEYS_REFUSED"; vars: { storeName: string; provider: string; url: string }; secrets?: undefined }
   | { type: "MERCHANT_SURPLUS_PAYMENT"; vars: { storeName: string; orderNumber: string; url: string }; secrets?: undefined }
+  | { type: "DOMAIN_LIVE" | "DOMAIN_BROKEN" | "DOMAIN_MOVED"; vars: { storeName: string; domain: string; address: string; url: string }; secrets?: undefined }
   // To shoppers, in the name of the store.
   | { type: "SHOPPER_CODE"; vars: { storeName: string; reason: "register" | "login" | "reset" | "delete" }; secrets: { code: string } }
   | { type: "SHOPPER_HAS_ACCOUNT"; vars: { storeName: string; loginUrl: string; resetUrl: string }; secrets?: undefined }
@@ -125,6 +126,12 @@ export function renderPlatformEmail(type: string, data: Record<string, string>):
         subject: `${data.storeName}: ${data.provider} refused your keys`,
         text: lines(`${data.provider} refused the keys of ${data.storeName}. Shoppers cannot choose this way to pay until it works again.`, "", `Check the keys: ${data.url}`),
       };
+    case "DOMAIN_LIVE":
+      return { subject: `${data.domain} is live`, text: lines(`${data.storeName} can now be reached at https://${data.domain}, with a secure connection.`, "", `Your domains: ${data.url}`) };
+    case "DOMAIN_BROKEN":
+      return { subject: `${data.domain} no longer leads to your shop`, text: lines(`The DNS records of ${data.domain} have changed or the domain has expired.`, `${data.storeName} stays open at ${data.address}.`, "", `See what to correct: ${data.url}`) };
+    case "DOMAIN_MOVED":
+      return { subject: `${data.domain} was connected to another shop`, text: lines(`Somebody who controls the DNS records of ${data.domain} connected it to another shop on Shopit.`, `${data.storeName} is open at ${data.address}. If this was not you, check who can change your domain, and answer this email.`) };
     case "MERCHANT_SURPLUS_PAYMENT":
       return {
         subject: `${data.storeName}: send back a payment for order ${data.orderNumber}`,

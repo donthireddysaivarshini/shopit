@@ -296,7 +296,7 @@ async function main() {
   const storeRoot = (process.env.STORE_ROOT_DOMAIN || process.env.NEXT_PUBLIC_ROOT_DOMAIN || "localhost").split(":")[0];
   const demoHostname = `demo.${storeRoot}`;
   await prisma.domain.upsert({
-    where: { hostname: demoHostname },
+    where: { storeId_hostname: { storeId: demoStore.id, hostname: demoHostname } },
     update: {},
     create: {
       storeId: demoStore.id,

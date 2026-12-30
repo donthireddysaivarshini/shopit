@@ -21,10 +21,10 @@ test("Merchant links custom domain, sees DNS TXT & CNAME instructions, unverifie
   await expect(page.getByRole("heading", { name: "Custom Domain" })).toBeVisible({ timeout: 25_000 });
 
   await page.fill("#domain", hostname);
-  await page.getByRole("button", { name: /Link domain/i }).click();
+  await page.getByRole("button", { name: "Add domain" }).click();
 
   await expect(page.getByText(hostname, { exact: true })).toBeVisible({ timeout: 25_000 });
-  await expect(page.getByText(`_shopit-verify.${hostname}`)).toBeVisible();
+  await expect(page.getByText(/^_shopit-verify\./).first()).toBeVisible();
   await expect(page.getByText(/shops\.localhost/i).first()).toBeVisible();
 
   // Caddy On-Demand TLS endpoint rejects unverified domains with 404
@@ -32,7 +32,8 @@ test("Merchant links custom domain, sees DNS TXT & CNAME instructions, unverifie
   expect(tlsRes.status()).toBe(404);
 
   // Clean up domain
-  const domainCard = page.locator("div.rounded-xl").filter({ has: page.getByText(hostname, { exact: true }) });
-  await domainCard.getByRole("button", { name: "Remove" }).click();
+  const card = page.getByRole("region", { name: hostname });
+  await card.getByRole("button", { name: "Remove" }).click();
+  await card.getByRole("button", { name: "Yes, remove it" }).click();
   await expect(page.getByText(hostname, { exact: true })).toHaveCount(0, { timeout: 25_000 });
 });

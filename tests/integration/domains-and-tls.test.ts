@@ -105,12 +105,11 @@ describe("Phase 9 Custom Domains, Caddy On-Demand TLS Ask & Host Resolution (Int
     expect(askUnverified.status).toBe(404);
 
     // Mark www VERIFIED -> switch primary -> allowed by Caddy ask and resolved by getStoreByParam
-    const wwwRow = await prisma.domain.findUniqueOrThrow({ where: { hostname: www } });
+    const wwwRow = await prisma.domain.findFirstOrThrow({ where: { hostname: www } });
     await prisma.domain.update({ where: { id: wwwRow.id }, data: { status: "VERIFIED", sslStatus: "ACTIVE" } });
 
     await setPrimaryDomainAction(storeId, wwwRow.id);
-    const updatedStore = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
-    expect(updatedStore.customDomain).toBe(www);
+    expect(await prisma.domain.findMany({ where: { storeId, isPrimary: true } })).toMatchObject([{ hostname: www }]);
 
     const resolved = await getStoreByParam(`__customdomain__${www}`);
     expect(resolved?.id).toBe(storeId);

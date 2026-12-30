@@ -93,7 +93,8 @@ describe("Store hosts, status codes and preview", () => {
     custom.set("domain", `shop-${Date.now()}.example.com`);
     expect(await setCustomDomainAction(store.id, { error: null }, custom)).toEqual({ error: null });
     const linked = await prisma.domain.findFirstOrThrow({ where: { storeId: store.id, type: "CUSTOM" } });
-    expect(linked.isPrimary).toBe(true);
+    // Typed in is not connected: the store keeps its own address until the domain works.
+    expect(linked.isPrimary).toBe(false);
     expect(await prisma.domain.count({ where: { storeId: store.id, isPrimary: true } })).toBe(1);
 
     await verifyDomainByIdAction(store.id, own.id);

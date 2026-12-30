@@ -2,6 +2,7 @@ import "dotenv/config";
 import { Worker, type Job } from "bullmq";
 import { createRedisWorkerConnection } from "../lib/redis";
 import { sendDuePurchases } from "../lib/tracking/server";
+import { checkDueDomains } from "../lib/domains/lifecycle";
 import { exitOnEnvProblems } from "../lib/env-check";
 import { queueLowStockEmails } from "../lib/notifications/low-stock";
 import { deliverNotification, sweepNotifications } from "../lib/notifications/outbox";
@@ -63,6 +64,7 @@ async function startWorker() {
     async (job: Job) => {
       if (job.name === "inventory.releaseExpired") return { ...(await releaseAbandonedCheckouts()), parcels: await finishWaitingShipments() };
       if (job.name === "shipment.syncDue") return syncDueShipments();
+      if (job.name === "domains.check") return checkDueDomains();
       if (job.name === "shipment.syncTracking") return syncShipment(String((job.data as { shipmentId?: string }).shipmentId));
       if (job.name === "collection.refresh") return refreshAllCollections();
       return null;
@@ -81,6 +83,8 @@ async function startWorker() {
     { name: "collection.refresh", data: {} }
   );
   await getQueue(SHOPIT_QUEUES.MAINTENANCE)?.upsertJobScheduler("shipment.syncDue", { every: 60 * 60_000 }, { name: "shipment.syncDue", data: {} });
+
+  await getQueue(SHOPIT_QUEUES.MAINTENANCE)?.upsertJobScheduler("domains.check", { every: 5 * 60_000 }, { name: "domains.check", data: {} });
 
   // Imports can take minutes, so they have their own lane and do not delay stock releases.
   const importWorker = new Worker<{ jobId: string }>(

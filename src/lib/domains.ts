@@ -1,4 +1,4 @@
-import { resolve4, resolveCname, resolveNs, resolveTxt } from "node:dns/promises";
+import { domainToASCII } from "node:url";
 import { getRedisProducer } from "@/lib/redis";
 import { getPlatformRootDomain, getStoreRootDomain } from "@/lib/hosts";
 
@@ -9,12 +9,9 @@ function getReservedPlatformHosts(): string[] {
 }
 
 export function normalizeCustomHostname(raw: string): { hostname: string | null; error: string | null } {
-  const cleaned = raw
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .split("/")[0]
-    .split(":")[0];
+  const typed = raw.trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0].split(":")[0].replace(/\.+$/, "");
+  // Names in Indian scripts become their technical form (xn--...).
+  const cleaned = domainToASCII(typed);
 
   if (!cleaned || !HOSTNAME_REGEX.test(cleaned) || cleaned.length > 253) {
     return { hostname: null, error: "Enter a valid hostname, e.g. shop.example.com" };
@@ -61,61 +58,6 @@ export function getEdgeCname(): string {
   return process.env.SHOPIT_EDGE_CNAME?.trim().toLowerCase() || `shops.${getStoreRootDomain()}`;
 }
 
-export type DomainDnsDiagnostics = {
-  txtVerified: boolean;
-  routingVerified: boolean;
-  registrar: string;
-  aRecords: string[];
-  cnameRecords: string[];
-  hints: string[];
-};
-
-export async function inspectCustomDomainDns(
-  hostname: string,
-  verificationToken: string
-): Promise<DomainDnsDiagnostics> {
-  const storeRoot = getStoreRootDomain();
-  const targetIp = process.env.SHOPIT_EDGE_IP?.trim();
-  const targetCname = getEdgeCname();
-
-  const [nsRes, txtRes, aRes, cnameRes] = await Promise.allSettled([
-    resolveNs(hostname.split(".").slice(-2).join(".")),
-    resolveTxt(`_shopit-verify.${hostname}`),
-    resolve4(hostname),
-    resolveCname(hostname),
-  ]);
-
-  const nsRecords = nsRes.status === "fulfilled" ? nsRes.value : [];
-  const registrar = detectRegistrarFromNs(nsRecords);
-  const txtRecords = txtRes.status === "fulfilled" ? txtRes.value.map((c) => c.join("")) : [];
-  const txtVerified = txtRecords.some((txt) => txt.includes(verificationToken));
-
-  const aRecords = aRes.status === "fulfilled" ? aRes.value : [];
-  const cnameRecords = cnameRes.status === "fulfilled" ? cnameRes.value.map((c) => c.toLowerCase()) : [];
-
-  const routingVerified = Boolean(
-    (targetIp && aRecords.includes(targetIp)) ||
-      cnameRecords.some((c) => c === targetCname || c.endsWith(`.${storeRoot}`))
-  );
-
-  const hints: string[] = [];
-  if (!txtVerified) {
-    hints.push(`Add a TXT record at _shopit-verify.${hostname} with value "${verificationToken}".`);
-  }
-  if (!routingVerified) {
-    hints.push(
-      hostname.split(".").length === 2 && targetIp
-        ? `Point your apex (@) A record to ${targetIp}.`
-        : `Point your CNAME record to ${targetCname}.`
-    );
-  }
-  if (registrar === "Cloudflare") {
-    hints.push("If using Cloudflare proxy (orange cloud), set SSL/TLS mode to Full (Strict).");
-  }
-
-  return { txtVerified, routingVerified, registrar, aRecords, cnameRecords, hints };
-}
-
 export async function cacheVerifiedDomainMapping(hostname: string, storeSubdomain: string): Promise<void> {
   const redis = getRedisProducer();
   if (!redis) return;
@@ -144,4 +86,23 @@ export async function invalidateDomainCache(hostname: string): Promise<void> {
   } catch {
     // Non-fatal cache failure
   }
+}
+
+const SECOND_LEVEL = /^(co|com|net|org|firm|gen|ind|ac)\.[a-z]{2}$/;
+/** "brand.com" and "brand.co.in" are roots; "shop.brand.com" is not. */
+export function isRootDomain(hostname: string): boolean {
+  const parts = hostname.split(".");
+  return parts.length === 2 || (parts.length === 3 && SECOND_LEVEL.test(parts.slice(1).join(".")));
+}
+export const getEdgeIp = (): string | null => process.env.SHOPIT_EDGE_IP?.trim() || null;
+
+/** What the merchant copies to the registrar, in the short form registrars ask for. */
+export function dnsRecords(hostname: string, token: string): { type: "A" | "CNAME" | "TXT"; name: string; value: string }[] {
+  const root = isRootDomain(hostname) ? hostname : hostname.split(".").slice(isRootDomain(hostname.split(".").slice(-3).join(".")) ? -3 : -2).join(".");
+  const short = hostname === root ? "" : hostname.slice(0, -(root.length + 1));
+  const ip = getEdgeIp();
+  return [
+    isRootDomain(hostname) && ip ? { type: "A", name: "@", value: ip } : { type: "CNAME", name: short || "@", value: getEdgeCname() },
+    { type: "TXT", name: `_shopit-verify${short && !hostname.startsWith("www.") ? `.${short}` : ""}`, value: token },
+  ];
 }

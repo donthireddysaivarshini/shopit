@@ -8,7 +8,7 @@ import { decideRoute } from "@/lib/routing";
 import { renewedShopperCookies, shopperCookieOptions } from "@/lib/shopper-auth";
 import { buildSecurityHeadersForHost } from "@/lib/security-headers";
 import { getStoreByParam } from "@/lib/store-resolution";
-import { checkStorefrontGate } from "@/lib/storefront-gate";
+import { checkStorefrontGate, mainAddressRedirect } from "@/lib/storefront-gate";
 import { getAppOrigin, getMarketingOrigin, originFromHost } from "@/lib/storefront-url";
 
 /**
@@ -63,6 +63,8 @@ async function handle(req: NextRequest, signedIn: boolean): Promise<Response> {
         }
         const closed = await checkStorefrontGate(decision.store);
         if (closed) return respond(closed);
+        const moved = await mainAddressRedirect(decision.store, host, req.method, pathname + search);
+        if (moved) return respond(moved);
       }
       const target = req.nextUrl.clone();
       target.pathname = decision.path;

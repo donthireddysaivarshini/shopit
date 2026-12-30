@@ -45,13 +45,5 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ allowed: true });
   }
 
-  const legacyVerified = await prisma.store.findFirst({
-    where: { customDomain: domain, domainStatus: "VERIFIED", status: { not: "SUSPENDED" } },
-    select: { id: true },
-  });
-  if (legacyVerified) {
-    return NextResponse.json({ allowed: true });
-  }
-
   return NextResponse.json({ allowed: false }, { status: 404 });
 }
