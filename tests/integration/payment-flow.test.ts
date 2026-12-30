@@ -16,6 +16,9 @@ vi.mock("next/navigation", () => ({
     throw new Error("NEXT_NOT_FOUND");
   },
 }));
+// Every event is worked on inside the test; CI has a Redis but no worker. "slow" is a Redis that never answers.
+const redis = vi.hoisted(() => ({ slow: false }));
+vi.mock("@/lib/queues", async (original) => ({ ...(await original<object>()), getQueue: () => (redis.slow ? { add: () => new Promise(() => {}) } : null) }));
 vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session } : null) }));
 
 import { disconnectIntegrationAction, processOrderRefundAction, savePaymentIntegrationAction, setDefaultIntegrationAction, testPaymentIntegrationAction } from "@/lib/actions/integration-actions";
@@ -197,6 +200,18 @@ describe("Payments from the shop to the money back", () => {
       expect(row.events.filter((e) => e.type === "PAYMENT_CONFIRMED")).toHaveLength(1);
       expect(await o.stockLeft()).toBe(4);
       expect(await prisma.webhookEventLog.count({ where: { storeId, eventId: `evt_${o.id}` } })).toBe(1);
+    });
+
+    it("a Redis that does not answer cannot hold up a payment", async () => {
+      const o = await open();
+      const id = await o.at("captured");
+      redis.slow = true;
+      try {
+        expect(await send(captured(id))).toBe(200);
+      } finally {
+        redis.slow = false;
+      }
+      expect((await o.row()).status).toBe("CONFIRMED");
     });
 
     it("refuses a false signature, an unknown address and a huge message", async () => {

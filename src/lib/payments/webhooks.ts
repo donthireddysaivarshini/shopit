@@ -22,15 +22,14 @@ export async function saveWebhookEvent(storeId: string, provider: string, event:
   return (await prisma.webhookEventLog.findUniqueOrThrow({ where: { provider_storeId_eventId: { provider: provider.toLowerCase(), storeId, eventId: eventId.slice(0, 200) } }, select: { id: true } })).id;
 }
 
-/** Hands the event to the worker. Without Redis (development, tests) it is worked on at once. */
+/** Hands the event to the worker. When Redis is missing or does not answer, it is worked on at once: safe to do twice. */
 export async function processWebhookSoon(logId: string): Promise<void> {
   const queue = getQueue<{ logId: string }>(SHOPIT_QUEUES.PAYMENTS);
-  if (!queue) {
-    await processWebhookEvent(logId);
-    return;
-  }
-  // A lost job is found by the sweep, so Redis can never make us refuse an event.
-  await Promise.race([queue.add("webhook.process", { logId }, { jobId: `webhook-${logId}` }).catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 2_000).unref?.())]);
+  const queued = queue && (await Promise.race([
+    queue.add("webhook.process", { logId }, { jobId: `webhook-${logId}` }).then(() => true, () => false),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2_000).unref?.()),
+  ]));
+  if (!queued) await processWebhookEvent(logId);
 }
 
 export type WebhookResult = "PROCESSED" | "IGNORED" | "RETRY" | "NOT_FOUND";
