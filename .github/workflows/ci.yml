@@ -86,6 +86,7 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npx prisma db seed
+      - run: npm run demos:install
       - run: npx playwright install --with-deps chromium
       # As in production: payments and emails go through the worker.
       - run: |
@@ -186,6 +187,8 @@ jobs:
           sql() { dc exec -T postgres psql -U postgres shopit -c "$1"; }
           # Demo data in this throwaway database only; the seed refuses to run with NODE_ENV=production.
           dc run --rm --no-deps -e NODE_ENV=test migrate npx prisma db seed
+          # The demo shops come from the image itself, as on the real server.
+          dc run --rm --no-deps migrate npm run demos:install; expect 200 demo-fashion.stores.test /; expect 200 demo-fashion.stores.test /templates/media/kurta-mustard/480.webp
           for p in / /products/colombia-supremo /cart /contact /sitemap.xml /robots.txt; do expect 200 demo.stores.test "$p"; done
           for p in /dashboard /storefront/demo /feeds/google.xml /api/storefront/demo/feeds/google.xml /order/x/confirmation; do expect 404 demo.stores.test "$p"; done
           sql "INSERT INTO \"MerchantIntegration\" (id, \"storeId\", provider, category, \"isEnabled\", \"updatedAt\") SELECT 'feed', id, 'GOOGLE_MERCHANT_FEED', 'ANALYTICS', true, now() FROM \"Store\" WHERE subdomain = 'demo'"; expect 200 demo.stores.test /feeds/google.xml

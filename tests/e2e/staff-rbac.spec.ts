@@ -23,6 +23,7 @@ test("Staff RBAC, invite acceptance, 403 gating, and access that ends at once (E
     await ownerPage.goto("/dashboard/stores/new");
     await ownerPage.fill("#name", storeName);
     await ownerPage.fill("#subdomain", subdomain);
+    await ownerPage.getByLabel(/Start with sample products/).uncheck();
     await ownerPage.getByRole("button", { name: "Create store" }).click();
     await ownerPage.waitForURL(/\/dashboard\/stores\/(?!new$)[^/]+$/, { timeout: 25_000 });
 

@@ -47,6 +47,7 @@ test("sign up with a template, change password and email, close and reopen the s
   await page.goto("/dashboard/stores/new?template=fashion");
   await page.fill("#name", "Closing Store");
   await page.fill("#subdomain", `e2e-close-${run}`);
+  await page.getByLabel(/Start with sample products/).uncheck();
   await page.getByRole("button", { name: "Create store" }).click();
   await page.waitForURL(/\/dashboard\/stores\/(?!new)[^/]+$/, { timeout: 25_000 });
   await page.goto(`${page.url()}/settings`);

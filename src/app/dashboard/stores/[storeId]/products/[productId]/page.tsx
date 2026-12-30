@@ -48,9 +48,9 @@ export default async function EditProductPage({
   const video = product.videoMediaId ? await prisma.mediaAsset.findFirst({ where: { id: product.videoMediaId, storeId, kind: "VIDEO" }, select: { id: true, url: true } }) : null;
 
   return (
-    <div className="max-w-2xl">
+    <div className="max-w-4xl">
       <h1 className="mb-6 text-3xl font-extrabold text-neutral-900">Edit {product.name}</h1>
-      <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
+      <div>
         <ProductForm
           storeId={storeId}
           key={product.updatedAt.toISOString()}

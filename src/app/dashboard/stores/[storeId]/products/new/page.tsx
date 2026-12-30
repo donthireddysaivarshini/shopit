@@ -21,9 +21,9 @@ export default async function NewProductPage({ params }: { params: Promise<{ sto
   ]);
 
   return (
-    <div className="max-w-2xl">
+    <div className="max-w-4xl">
       <h1 className="mb-6 text-3xl font-extrabold text-neutral-900">Add a product</h1>
-      <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
+      <div>
         <ProductForm
           storeId={storeId}
           customFieldDefinitions={customFieldDefinitions}

@@ -20,6 +20,7 @@ test("Merchant creates 2-axis matrix product, collections, exports/imports CSV &
   await page.goto("/dashboard/stores/new");
   await page.fill("#name", "Catalog Brand");
   await page.fill("#subdomain", subdomain);
+  await page.getByLabel(/Start with sample products/).uncheck();
   await page.getByRole("button", { name: "Create store" }).click();
   await page.waitForURL(/\/dashboard\/stores\/(?!new$)[^/]+$/, { timeout: 25_000 });
 
@@ -32,11 +33,14 @@ test("Merchant creates 2-axis matrix product, collections, exports/imports CSV &
   await page.fill("#priceRupees", "799");
   await page.fill("#mrpRupees", "999");
 
-  await page.getByRole("button", { name: "+ Add option" }).click();
-  await page.getByRole("button", { name: "+ Add option" }).click();
+  await page.getByRole("button", { name: "+ Size" }).click();
+  await page.getByLabel("Add to Size").fill("S, M, L");
+  await page.getByRole("button", { name: "+ Colour" }).click();
+  await page.getByLabel("Add to Colour").fill("Black, White");
   await page.getByLabel("Colour shown for White").fill("#fafafa");
-  await page.getByLabel("Opening stock for new ones").fill("10");
-  await page.getByRole("button", { name: "Fill all rows" }).click();
+  const many = page.getByRole("group", { name: "Change many at once" });
+  await many.getByLabel("Stock").fill("10");
+  await many.getByRole("button", { name: "Set" }).click();
   await expect(page.getByText("S / Black")).toBeVisible();
 
   // A photo from the computer, tied to one colour.

@@ -7,7 +7,8 @@ test.describe("Phase 4 Marketing Site, Pricing, Legal Pages & Onboarding Wizard"
   }) => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: /Your Own Online Store/i })).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('#templates img[src="/templates/minimal.svg"]')).toBeVisible();
+    await expect(page.locator("#templates").getByRole("heading", { level: 3 }).first()).toHaveText("Fashion");
+    await expect(page.locator("#templates").getByRole("link", { name: /^View demo store of/ })).toHaveCount(6);
 
     await page.goto("/pricing");
     await expect(page.getByRole("heading", { name: /Simple, clear pricing/i })).toBeVisible({ timeout: 15000 });
@@ -32,6 +33,7 @@ test.describe("Phase 4 Marketing Site, Pricing, Legal Pages & Onboarding Wizard"
     await page.fill("#name", "Onboard Coffee Craft");
     await page.fill("#subdomain", subdomain);
     await expect(page.getByText(`${subdomain}.localhost:3000 is available`)).toBeVisible({ timeout: 15_000 });
+    await page.getByLabel(/Start with sample products/).uncheck();
     await page.getByRole("button", { name: "Create store" }).click();
     await page.waitForURL(/\/dashboard\/stores\/(?!new$)[^/]+$/, { timeout: 25_000 });
 
@@ -47,10 +49,10 @@ test.describe("Phase 4 Marketing Site, Pricing, Legal Pages & Onboarding Wizard"
 
     // Samples are for looking at; the checklist asks for a real product.
     await page.getByRole("button", { name: "3. Products" }).click();
-    await page.getByRole("button", { name: "Load 3 sample products" }).click();
-    await expect(page.getByText("Loaded 3 sample products.")).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Load sample products" }).click();
+    await expect(page.getByText(/Loaded \d+ sample products\./)).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "8. Launch" }).click();
-    await expect(page.getByText("Remove the 3 sample product(s)")).toBeVisible();
+    await expect(page.getByText(/Remove the \d+ sample product/)).toBeVisible();
     await expect(page.getByRole("button", { name: /Go Live now/i })).toBeDisabled();
     await page.getByRole("button", { name: "3. Products" }).click();
     await page.getByRole("button", { name: "Remove sample products" }).click();

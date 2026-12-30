@@ -63,6 +63,7 @@ async function createStore(page: Page, name: string, subdomain: string): Promise
   await page.fill("#subdomain", subdomain);
   await expect(page.getByText(`${subdomain}.localhost:3000 is available`)).toBeVisible({ timeout: 25_000 });
   await page.getByText("Fashion", { exact: true }).first().click();
+  await page.getByLabel(/Start with sample products/).uncheck();
   await page.getByRole("button", { name: "Create store" }).click();
   await page.waitForURL(/\/dashboard\/stores\/(?!new$)[^/]+$/, { timeout: 40_000 });
   return page.url().split("/dashboard/stores/")[1].split("/")[0];
@@ -160,6 +161,7 @@ async function addProduct(page: Page, p: { name: string; price: string; mrp?: st
   await page.fill("#priceRupees", p.price);
   if (p.mrp) await page.fill("#mrpRupees", p.mrp);
   if (p.stock) await page.fill("#inventory", p.stock);
+  await page.getByText("Tax and delivery").click();
   await page.fill("#hsnCode", "5007");
   const option = await page.locator("#categoryId option").filter({ hasText: p.category }).first().getAttribute("value");
   await page.locator("#categoryId").selectOption(option!);
@@ -179,6 +181,7 @@ test("06 Add products", async ({ browser }) => {
   expect(await page.evaluate(() => (window as unknown as { hacked?: number }).hacked)).toBeUndefined();
   await page.goto(dash(`/products/${bad.id}`));
   await page.fill("#name", "Demo Festive Lehenga");
+  await page.getByText("Google and web address").click();
   await page.fill("#slug", "demo-festive-lehenga");
   await page.getByRole("button", { name: /^Save/ }).first().click();
   await expect.poll(() => store().products.map((p: { name: string }) => p.name), { timeout: 30_000 }).toEqual(["Demo Festive Lehenga", "Demo Silk Saree"]);
@@ -192,14 +195,14 @@ test("07 Add product variants", async ({ browser }) => {
   await addProduct(page, {
     name: "Demo Cotton Kurta", price: "1499", mrp: "1899", category: /Kurtas/,
     variants: async () => {
-      await page.getByRole("button", { name: "+ Add option" }).click();
-      await page.getByRole("button", { name: "+ Add option" }).click();
-      const colours = page.getByLabel(/^Values of Colou?r, separated by commas$/);
-      await colours.fill("Maroon, Black");
-      await colours.blur();
+      await page.getByRole("button", { name: "+ Size" }).click();
+      await page.getByLabel("Add to Size").fill("S, M, L");
+      await page.getByRole("button", { name: "+ Colour" }).click();
+      await page.getByLabel("Add to Colour").fill("Maroon, Black");
       await page.getByLabel("Colour shown for Maroon").fill("#7a1f3d");
-      await page.getByLabel("Opening stock for new ones").fill("3");
-      await page.getByRole("button", { name: "Fill all rows" }).click();
+      const many = page.getByRole("group", { name: "Change many at once" });
+      await many.getByLabel("Stock").fill("3");
+      await many.getByRole("button", { name: "Set" }).click();
       await page.getByLabel("Stock of M / Maroon").fill("5");
       await page.getByLabel("Stock of L / Black").fill("0");
     },
@@ -212,9 +215,8 @@ test("07 Add product variants", async ({ browser }) => {
   // Another price and one more size: the six variants stay the same ones.
   await page.goto(dash(`/products/${first.id}`));
   await page.getByLabel("Price (₹) of S / Black").fill("1599");
-  const sizes = page.getByLabel("Values of Size, separated by commas");
-  await sizes.fill("S, M, L, XL");
-  await sizes.blur();
+  await page.getByLabel("Add to Size").fill("XL");
+  await page.getByLabel("Add to Size").press("Enter");
   await expect(page.getByText("XL / Black")).toBeVisible();
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(() => kurta().variants.length, { timeout: 30_000 }).toBe(8);

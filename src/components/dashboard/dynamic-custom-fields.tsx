@@ -14,8 +14,7 @@ export function DynamicCustomFields({
   const current: CustomFieldValues = parseCustomFieldValues(values);
 
   return (
-    <div className="space-y-4 rounded-xl border border-dashed border-neutral-300 p-4">
-      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400">Custom fields</p>
+    <div className="space-y-4">
       {definitions.map((def) => {
         const name = fieldFormName(def.key);
         const currentValue = current[def.key];

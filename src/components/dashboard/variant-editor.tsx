@@ -1,39 +1,25 @@
 "use client";
 
+import clsx from "clsx";
+import { ChevronDown, X } from "lucide-react";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { saveStoreOptionPresetAction } from "@/lib/actions/option-preset-actions";
-import { generateVariantMatrixCombinations } from "@/lib/catalog";
-import { PRODUCT_COLOUR_OPTION } from "@/lib/catalog/limits";
-import { combinationKey } from "@/lib/catalog/variant-diff";
 import type { ProductOption, ProductOptionValue, ProductVariant } from "@/generated/prisma/client";
+import { saveStoreOptionPresetAction } from "@/lib/actions/option-preset-actions";
+import { PRODUCT_COLOUR_OPTION } from "@/lib/catalog/limits";
+import { addValues, buildRows, changeRows, colourOf, fillSkus, inScope, renameOption, sortSizes, titleOf, type OptionDraft, type Scope, type VariantRow } from "@/lib/catalog/variant-draft";
+import { combinationKey } from "@/lib/catalog/variant-diff";
 
-export type OptionDraft = { name: string; valuesCsv: string; swatches: Record<string, string> };
 export type OptionPreset = { id: string; name: string; values: { value: string; swatchHex?: string | null }[] };
 
-export type VariantRow = {
-  /** Set for variants that are already saved; their stock is changed on the stock page. */
-  id?: string;
-  optionValues: Record<string, string>;
-  priceRupees: string;
-  mrpRupees: string;
-  inventory: string;
-  sku: string;
-  barcode: string;
-  isActive: boolean;
-};
-
-export const valuesOf = (option: OptionDraft) => [
-  ...new Map(option.valuesCsv.split(",").map((v) => v.trim()).filter(Boolean).map((v) => [v.toLowerCase(), v])).values(),
-];
-const titleOf = (row: VariantRow) => Object.values(row.optionValues).join(" / ");
 const toNumber = (text: string) => (text.trim() === "" ? undefined : Number(text));
 
 export function toOptionDrafts(options: (ProductOption & { values: ProductOptionValue[] })[], variants: ProductVariant[]): OptionDraft[] {
   if (options.length > 0) {
     return options.map((o) => ({
       name: o.name,
-      valuesCsv: o.values.map((v) => v.value).join(", "),
+      values: o.values.map((v) => v.value),
       swatches: Object.fromEntries(o.values.filter((v) => v.swatchHex).map((v) => [v.value.toLowerCase(), v.swatchHex!])),
     }));
   }
@@ -42,7 +28,7 @@ export function toOptionDrafts(options: (ProductOption & { values: ProductOption
   for (const variant of variants.filter((v) => v.isActive)) {
     for (const [name, value] of Object.entries(savedValues(variant))) found.set(name, (found.get(name) ?? new Set()).add(value));
   }
-  return [...found].map(([name, values]) => ({ name, valuesCsv: [...values].join(", "), swatches: {} }));
+  return [...found].map(([name, values]) => ({ name, values: [...values], swatches: {} }));
 }
 
 function savedValues(v: ProductVariant): Record<string, string> {
@@ -51,10 +37,11 @@ function savedValues(v: ProductVariant): Record<string, string> {
 }
 
 function toRow(v: ProductVariant, basePriceInPaise: number): VariantRow {
+  const price = v.priceInPaise ?? basePriceInPaise + v.priceAdjustmentInPaise;
   return {
     id: v.id,
     optionValues: savedValues(v),
-    priceRupees: String((v.priceInPaise ?? basePriceInPaise + v.priceAdjustmentInPaise) / 100),
+    priceRupees: price === basePriceInPaise ? "" : String(price / 100),
     mrpRupees: v.mrpInPaise ? String(v.mrpInPaise / 100) : "",
     inventory: String(v.inventory),
     sku: v.sku ?? "",
@@ -63,283 +50,256 @@ function toRow(v: ProductVariant, basePriceInPaise: number): VariantRow {
   };
 }
 
-/** One row for each combination. Known combinations keep their id, price and SKU. */
-function buildRows(options: OptionDraft[], known: VariantRow[], price: string): { rows: VariantRow[]; error: string | null } {
-  const { combos, error } = generateVariantMatrixCombinations(options.map((o) => ({ name: o.name, values: valuesOf(o) })));
-  if (error) return { rows: [], error };
-  const byKey = new Map([...known].reverse().map((row) => [combinationKey(row.optionValues), row]));
-  return {
-    error: null,
-    rows: combos.map(({ optionValues }) => {
-      const old = byKey.get(combinationKey(optionValues));
-      return old
-        ? { ...old, optionValues }
-        : { optionValues, priceRupees: price, mrpRupees: "", inventory: "0", sku: "", barcode: "", isActive: true };
-    }),
+const cell = "min-h-10 w-full min-w-0 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-sm focus:border-neutral-900 focus:outline-none disabled:bg-neutral-100 disabled:text-neutral-500";
+const pill = "inline-flex min-h-9 items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3 text-sm hover:border-black";
+const SIZE_LISTS = [["S", "M", "L", "XL"], ["XS", "S", "M", "L", "XL", "XXL"], ["28", "30", "32", "34", "36"], ["Free size"]];
+const COLOUR_LIST = ["Black", "White", "Red", "Pink", "Yellow", "Green", "Blue", "Maroon"];
+const isColour = (name: string) => PRODUCT_COLOUR_OPTION.test(name);
+const isSize = (name: string) => /size/i.test(name);
+
+/** One option, for example Size, with its values as small tags. */
+function OptionCard({ option, presets, saving, onChange, onRemove, onSaveList }: {
+  option: OptionDraft; presets: OptionPreset[]; saving: boolean; onChange: (next: OptionDraft) => void; onRemove: () => void; onSaveList: () => void;
+}) {
+  const [text, setText] = useState("");
+  const [naming, setNaming] = useState(option.name === "");
+  const [name, setName] = useState(option.name);
+  const label = option.name || "this option";
+  const setValues = (values: string[], swatches = option.swatches) => {
+    const colours = isColour(option.name) ? Object.fromEntries(values.flatMap((v) => (colourOf(v) ? [[v.toLowerCase(), colourOf(v)!]] : []))) : {};
+    onChange({ ...option, values: isSize(option.name) ? sortSizes(values) : values, swatches: { ...colours, ...swatches } });
   };
+  const add = (raw: string) => {
+    if (raw.trim()) setValues(addValues(option.values, raw));
+    setText("");
+  };
+  const rename = () => {
+    if (!name.trim()) return;
+    onChange({ ...option, name: name.trim() });
+    setNaming(false);
+  };
+  const suggestions = isSize(option.name) ? SIZE_LISTS : isColour(option.name) ? COLOUR_LIST.filter((c) => !option.values.some((v) => v.toLowerCase() === c.toLowerCase())).map((c) => [c]) : [];
+
+  return (
+    <div role="group" aria-label={option.name || "New option"} className="space-y-3 rounded-xl border border-neutral-200 p-4">
+      <div className="flex items-center gap-3">
+        {naming ? (
+          <input
+            autoFocus className={clsx(cell, "max-w-60")} aria-label="What do shoppers choose?" placeholder="For example: Material" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} onBlur={rename}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              rename();
+            }}
+          />
+        ) : <h3 className="text-sm font-semibold">{option.name}</h3>}
+        <span className="flex-1" />
+        {!naming && <button type="button" aria-label={`Rename ${label}`} className="text-xs text-neutral-600 underline" onClick={() => setNaming(true)}>Rename</button>}
+        <button type="button" className="text-xs text-neutral-600 underline" onClick={onRemove}>Remove {label}</button>
+      </div>
+
+      {option.values.length > 0 && (
+        <ul className="flex flex-wrap gap-2">
+          {option.values.map((value) => {
+            const key = value.toLowerCase();
+            return (
+              <li key={key} className="inline-flex min-h-10 items-center gap-2 rounded-full bg-neutral-100 pl-3 text-sm">
+                {isColour(option.name) && (
+                  <input
+                    type="color" aria-label={`Colour shown for ${value}`} title="Change the colour of the dot" value={option.swatches[key] || "#ffffff"}
+                    onChange={(e) => onChange({ ...option, swatches: { ...option.swatches, [key]: e.target.value } })} className="h-6 w-6 cursor-pointer rounded-full border border-neutral-400 p-0"
+                  />
+                )}
+                {value}
+                <button type="button" aria-label={`Remove ${value} from ${label}`} className="flex h-10 w-9 items-center justify-center rounded-full hover:bg-neutral-200" onClick={() => setValues(option.values.filter((v) => v !== value))}><X className="h-3.5 w-3.5" aria-hidden /></button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <div className="flex max-w-md gap-2">
+        <input
+          className={cell} aria-label={`Add to ${label}`} placeholder={isSize(option.name) ? "Type a size and press Enter" : isColour(option.name) ? "Type a colour and press Enter" : "Type a choice and press Enter"} value={text}
+          onChange={(e) => (e.target.value.includes(",") ? add(e.target.value) : setText(e.target.value))}
+          onBlur={() => add(text)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            add(text);
+          }}
+        />
+        <Button type="button" variant="secondary" className="shrink-0 px-4 py-1.5 text-sm" onClick={() => add(text)}>Add</Button>
+      </div>
+
+      {(suggestions.length > 0 || presets.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-neutral-500">Quick add:</span>
+          {suggestions.map((list) => <button key={list.join()} type="button" className={pill} aria-label={`Add ${list.join(", ")}`} onClick={() => add(list.join(","))}>{isColour(option.name) && <span aria-hidden className="h-3.5 w-3.5 rounded-full border border-neutral-300" style={{ background: colourOf(list[0]) }} />}{list.join(" · ")}</button>)}
+          {presets.filter((p) => p.name.toLowerCase() === option.name.toLowerCase() || !option.name).map((p) => (
+            <button key={p.id} type="button" className={pill} onClick={() => setValues(addValues(option.values, p.values.map((v) => v.value).join(",")), { ...option.swatches, ...Object.fromEntries(p.values.filter((v) => v.swatchHex).map((v) => [v.value.toLowerCase(), v.swatchHex!])) })}>
+              My list: {p.values.slice(0, 3).map((v) => v.value).join(", ")}{p.values.length > 3 ? "..." : ""}
+            </button>
+          ))}
+        </div>
+      )}
+      {option.name && option.values.length > 1 && <button type="button" disabled={saving} className="text-xs text-neutral-600 underline disabled:opacity-40" onClick={onSaveList}>Remember this list for other products</button>}
+    </div>
+  );
 }
 
-const cell = "w-full min-w-0 rounded-lg border border-neutral-300 px-2 py-1.5 text-sm focus:border-neutral-900 focus:outline-none disabled:bg-neutral-100";
-
-export function VariantEditor({
-  storeId,
-  variants = [],
-  options,
-  onOptionsChange,
-  presets,
-  basePriceRupees,
-}: {
+export function VariantEditor({ storeId, productId, productName, variants = [], options, onOptionsChange, presets, basePriceRupees, trackInventory }: {
   storeId: string;
+  productId?: string;
+  productName: string;
   variants?: ProductVariant[];
   options: OptionDraft[];
   onOptionsChange: (options: OptionDraft[]) => void;
   presets: OptionPreset[];
   basePriceRupees: string;
+  trackInventory: boolean;
 }) {
   const [saved] = useState(() => variants.map((v) => toRow(v, Math.round(Number(basePriceRupees) * 100))));
   const [rows, setRows] = useState<VariantRow[]>(() => {
-    const built = buildRows(options, saved, basePriceRupees).rows;
-    // On first sight a combination nobody saved is shown as "not on sale", so saving adds nothing by surprise.
+    const built = buildRows(options, saved).rows;
+    // On first sight a combination nobody saved is shown as "not sold", so saving adds nothing by surprise.
     return saved.length > 0 ? built.map((row) => (row.id ? row : { ...row, isActive: false })) : built;
   });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [fill, setFill] = useState({ priceRupees: "", inventory: "" });
+  const [open, setOpen] = useState<string | null>(null);
+  const [scopeKey, setScopeKey] = useState("");
+  const [fill, setFill] = useState({ price: "", stock: "" });
   const [saving, startSaving] = useTransition();
 
-  function change(next: OptionDraft[], rebuild = true) {
+  function change(next: OptionDraft[], known = rows) {
+    const built = buildRows(next, [...known, ...saved]);
+    setError(built.error && "That makes too many combinations. A product can have up to 100.");
     onOptionsChange(next);
-    if (rebuild) build(next);
-  }
-  function build(from = options) {
-    const built = buildRows(from, [...rows, ...saved], basePriceRupees);
-    setError(built.error);
     if (!built.error) setRows(built.rows);
+    setScopeKey("");
   }
-  const patchOption = (index: number, patch: Partial<OptionDraft>, rebuild = false) =>
-    change(options.map((o, i) => (i === index ? { ...o, ...patch } : o)), rebuild);
-  const patchRow = (index: number, patch: Partial<VariantRow>) =>
-    setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
-
-  function addOption() {
-    const suggestion = [{ name: "Size", valuesCsv: "S, M, L" }, { name: "Color", valuesCsv: "Black, White" }, { name: "Material", valuesCsv: "Cotton" }].find(
-      (s) => !options.some((o) => o.name.toLowerCase() === s.name.toLowerCase())
-    );
-    change([...options, { name: "", valuesCsv: "", ...suggestion, swatches: {} }]);
-  }
-
-  function applyPreset(index: number, presetId: string) {
-    const preset = presets.find((p) => p.id === presetId);
-    if (!preset) return;
-    patchOption(
-      index,
-      {
-        name: options[index].name || preset.name,
-        valuesCsv: preset.values.map((v) => v.value).join(", "),
-        swatches: Object.fromEntries(preset.values.filter((v) => v.swatchHex).map((v) => [v.value.toLowerCase(), v.swatchHex!])),
-      },
-      true
-    );
-  }
+  const has = (test: (name: string) => boolean) => options.some((o) => test(o.name));
+  const addOption = (name: string) => change([...options, { name, values: [], swatches: {} }]);
+  const patchRow = (index: number, patch: Partial<VariantRow>) => setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
 
   function savePreset(option: OptionDraft) {
     startSaving(async () => {
-      const result = await saveStoreOptionPresetAction(storeId, {
-        name: option.name,
-        values: valuesOf(option).map((value) => ({ value, swatchHex: option.swatches[value.toLowerCase()] || undefined })),
-      });
+      const result = await saveStoreOptionPresetAction(storeId, { name: option.name, values: option.values.map((value) => ({ value, swatchHex: option.swatches[value.toLowerCase()] || undefined })) });
       setNotice(result.ok ? `"${option.name}" can now be reused in other products.` : result.error);
     });
   }
 
+  const scopes = options.filter((o) => o.name).flatMap((o) => o.values.map((value) => ({ option: o.name, value })));
+  const scope: Scope = scopes.find((s) => `${s.option}\n${s.value}` === scopeKey) ?? null;
+  const chosen = rows.filter((r) => inScope(r, scope));
   const onSale = rows.filter((r) => r.isActive).length;
+  const columns = "sm:grid-cols-[2.5rem_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.8fr)_6.5rem_2.5rem]";
+  const statusOf = (row: VariantRow) => (!row.isActive ? "Not sold" : !trackInventory || Number(row.inventory) > 0 ? "Available" : "Sold out");
 
   return (
-    <fieldset className="space-y-4 rounded-xl border border-neutral-200 p-4">
-      <legend className="px-1 text-sm font-medium text-neutral-700">Options and variants</legend>
-      <p className="text-xs text-neutral-500">For products that come in sizes, colours or other choices. Up to 3 options and 100 combinations.</p>
-
+    <div className="space-y-4">
       {options.map((option, i) => (
-        <div key={i} className="space-y-2 rounded-lg bg-neutral-50 p-3">
-          <div className="grid gap-2 sm:grid-cols-[10rem_1fr]">
-            <input
-              className={cell}
-              aria-label={`Name of option ${i + 1}`}
-              placeholder="Size"
-              maxLength={40}
-              value={option.name}
-              onChange={(e) => patchOption(i, { name: e.target.value })}
-              onBlur={() => build()}
-            />
-            <input
-              className={cell}
-              aria-label={`Values of ${option.name || `option ${i + 1}`}, separated by commas`}
-              placeholder="S, M, L"
-              value={option.valuesCsv}
-              onChange={(e) => patchOption(i, { valuesCsv: e.target.value })}
-              onBlur={() => build()}
-            />
-          </div>
-          {PRODUCT_COLOUR_OPTION.test(option.name) && (
-            <div className="flex flex-wrap gap-3">
-              {valuesOf(option).map((value) => {
-                const key = value.toLowerCase();
-                return (
-                  <span key={key} className="flex items-center gap-1.5 text-xs text-neutral-700">
-                    <input
-                      type="color"
-                      aria-label={`Colour shown for ${value}`}
-                      value={option.swatches[key] || "#ffffff"}
-                      onChange={(e) => patchOption(i, { swatches: { ...option.swatches, [key]: e.target.value } })}
-                      className="h-7 w-7 cursor-pointer rounded border border-neutral-300"
-                    />
-                    {value}
-                    {!option.swatches[key] && <span className="text-neutral-400">(not chosen)</span>}
-                  </span>
-                );
-              })}
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            {presets.length > 0 && (
-              <select aria-label={`Fill option ${i + 1} from a saved list`} value="" onChange={(e) => applyPreset(i, e.target.value)} className="rounded border border-neutral-300 px-2 py-1">
-                <option value="">Use a saved list...</option>
-                {presets.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <button type="button" disabled={saving || !option.name.trim() || valuesOf(option).length === 0} onClick={() => savePreset(option)} className="underline disabled:opacity-40">
-              Save this list for other products
-            </button>
-            <button type="button" onClick={() => change(options.filter((_, n) => n !== i))} className="underline">
-              Remove {option.name || "option"}
-            </button>
-          </div>
-        </div>
+        <OptionCard
+          key={i} option={option} presets={presets} saving={saving} onSaveList={() => savePreset(option)}
+          onChange={(next) => change(options.map((o, n) => (n === i ? next : o)), next.name === option.name ? rows : renameOption(rows, option.name, next.name))} onRemove={() => change(options.filter((_, n) => n !== i))}
+        />
       ))}
-      <div className="flex flex-wrap items-center gap-2">
-        {options.length < 3 && (
-          <Button type="button" variant="secondary" className="px-3 py-1 text-xs" onClick={addOption}>
-            + Add option
-          </Button>
-        )}
-        {rows.length > 0 && (
-          <span className="text-xs text-neutral-500">
-            {onSale} of {rows.length} combinations on sale
-          </span>
-        )}
-      </div>
-      {error && <p role="alert" className="text-xs text-neutral-900">{error}</p>}
+
+      {options.length < 3 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-neutral-700">{options.length === 0 ? "Shoppers can choose a:" : "Add another choice:"}</span>
+          {!has(isSize) && <Button type="button" variant="secondary" className="px-4 py-2 text-sm" onClick={() => addOption("Size")}>+ Size</Button>}
+          {!has(isColour) && <Button type="button" variant="secondary" className="px-4 py-2 text-sm" onClick={() => addOption("Colour")}>+ Colour</Button>}
+          <Button type="button" variant="ghost" className="px-4 py-2 text-sm" onClick={() => addOption("")}>+ Something else</Button>
+        </div>
+      )}
+      {error && <p role="alert" className="text-sm text-neutral-900">{error}</p>}
       {notice && <p role="status" className="text-xs text-neutral-700">{notice}</p>}
 
       {rows.length > 0 && (
-        <>
-          <div className="flex flex-wrap items-end gap-2 text-xs">
-            <label>
-              Price for all
-              <input type="number" min="0" step="0.01" className={cell} value={fill.priceRupees} onChange={(e) => setFill({ ...fill, priceRupees: e.target.value })} />
-            </label>
-            <label>
-              Opening stock for new ones
-              <input type="number" min="0" step="1" className={cell} value={fill.inventory} onChange={(e) => setFill({ ...fill, inventory: e.target.value })} />
-            </label>
-            <Button
-              type="button"
-              variant="ghost"
-              className="px-3 py-1.5 text-xs"
-              onClick={() =>
-                setRows((prev) =>
-                  prev.map((row) => ({
-                    ...row,
-                    priceRupees: fill.priceRupees || row.priceRupees,
-                    inventory: row.id || !fill.inventory ? row.inventory : fill.inventory,
-                  }))
-                )
-              }
-            >
-              Fill all rows
-            </Button>
+        <section aria-label="Price and stock of each choice" className="space-y-3 border-t border-neutral-200 pt-4">
+          <div>
+            <h3 className="text-sm font-semibold">Price and stock of each choice</h3>
+            <p className="text-xs text-neutral-600">{onSale} of {rows.length} are sold in your shop. Leave a price empty to use the selling price{basePriceRupees ? ` (₹${basePriceRupees})` : ""}. Untick what you do not have.</p>
           </div>
-          <ul className="space-y-2">
-            {rows.map((row, i) => {
-              const title = titleOf(row);
-              const field = (label: string, key: "priceRupees" | "mrpRupees" | "inventory" | "sku" | "barcode", number?: string) => (
-                <label className="text-[11px] text-neutral-500">
-                  {label}
+
+          <div role="group" aria-label="Change many at once" className="grid grid-cols-2 items-end gap-2 rounded-xl bg-neutral-50 p-3 sm:grid-cols-[1.4fr_1fr_1fr_auto]">
+            <label className="text-xs text-neutral-700 max-sm:col-span-2">Change
+              <select className={cell} value={scopeKey} onChange={(e) => setScopeKey(e.target.value)}>
+                <option value="">all choices at once</option>
+                {options.length > 1 && scopes.map((s) => <option key={`${s.option}\n${s.value}`} value={`${s.option}\n${s.value}`}>only {s.value} ({s.option})</option>)}
+              </select>
+            </label>
+            <label className="text-xs text-neutral-700">Price (₹)<input type="number" min="0" step="0.01" className={cell} value={fill.price} onChange={(e) => setFill({ ...fill, price: e.target.value })} /></label>
+            <label className="text-xs text-neutral-700">Stock<input type="number" min="0" step="1" className={cell} value={fill.stock} onChange={(e) => setFill({ ...fill, stock: e.target.value })} /></label>
+            <Button
+              type="button" variant="secondary" className="min-h-10 px-4 py-1.5 text-sm max-sm:col-span-2" disabled={!fill.price && !fill.stock}
+              onClick={() => {
+                setRows(changeRows(rows, scope, fill));
+                setNotice(fill.stock && chosen.some((r) => r.id) ? "Stock of choices that are already saved is changed on the stock page." : null);
+                setFill({ price: "", stock: "" });
+              }}
+            >Set</Button>
+            <div className="col-span-full flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              <button type="button" className="min-h-8 underline" onClick={() => setRows(changeRows(rows, scope, { isActive: !chosen.every((r) => r.isActive) }))}>{chosen.every((r) => r.isActive) ? "Stop selling these" : "Sell these"}</button>
+              <button type="button" className="min-h-8 underline" onClick={() => setRows(fillSkus(rows, productName))}>Fill empty SKUs for me</button>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-neutral-200">
+            <div aria-hidden className={clsx("hidden gap-3 border-b border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-600 sm:grid", columns)}><span>Sell</span><span>Choice</span><span>Price (₹)</span><span>Stock</span><span>Shoppers see</span><span /></div>
+            <ul className="divide-y divide-neutral-200">
+              {rows.map((row, i) => {
+                const title = titleOf(row);
+                const key = combinationKey(row.optionValues);
+                const status = statusOf(row);
+                const field = (label: string, id: "priceRupees" | "mrpRupees" | "inventory" | "sku" | "barcode", number?: string, placeholder?: string) => (
                   <input
-                    type={number ? "number" : "text"}
-                    min={number ? 0 : undefined}
-                    step={number}
-                    maxLength={number ? undefined : 64}
-                    aria-label={`${label} of ${title}`}
-                    className={cell}
-                    value={row[key]}
-                    disabled={!row.isActive || (key === "inventory" && Boolean(row.id))}
-                    title={key === "inventory" && row.id ? "Change stock on the stock page" : undefined}
-                    onChange={(e) => patchRow(i, { [key]: e.target.value })}
+                    type={number ? "number" : "text"} min={number ? 0 : undefined} step={number} maxLength={number ? undefined : 64} aria-label={`${label} of ${title}`} placeholder={placeholder} className={cell} value={row[id]}
+                    disabled={!row.isActive || (id === "inventory" && Boolean(row.id))} onChange={(e) => patchRow(i, { [id]: e.target.value })}
                   />
-                </label>
-              );
-              return (
-                <li key={combinationKey(row.optionValues)} className="rounded-lg border border-neutral-200 p-3">
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className={row.isActive ? "text-sm font-semibold text-neutral-900" : "text-sm text-neutral-400 line-through"}>{title}</span>
-                    <button
-                      type="button"
-                      className="text-xs underline"
-                      aria-label={row.isActive ? `Remove option ${title}` : `Put ${title} on sale`}
-                      onClick={() => patchRow(i, { isActive: !row.isActive })}
-                    >
-                      {row.isActive ? "Take off sale" : "Put on sale"}
-                    </button>
-                  </div>
-                  {row.isActive && (
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                      {field("Price (₹)", "priceRupees", "0.01")}
-                      {field("MRP (₹)", "mrpRupees", "0.01")}
-                      {field("Stock", "inventory", "1")}
-                      {field("SKU", "sku")}
-                      {field("Barcode", "barcode")}
+                );
+                return (
+                  <li key={key} className={clsx(!row.isActive && "bg-neutral-50")}>
+                    <div className={clsx("grid grid-cols-[2.5rem_1fr_1fr_2.5rem] items-center gap-x-3 gap-y-2 px-3 py-2", columns)}>
+                      <label className="flex min-h-10 items-center"><input type="checkbox" className="h-5 w-5" aria-label={`Sell ${title}`} checked={row.isActive} onChange={(e) => patchRow(i, { isActive: e.target.checked })} /></label>
+                      <span className={clsx("flex items-center gap-2 text-sm font-medium max-sm:col-span-2", !row.isActive && "text-neutral-500")}>
+                        {options.filter((o) => isColour(o.name)).map((o) => <span key={o.name} aria-hidden className="h-4 w-4 shrink-0 rounded-full border border-neutral-300" style={{ background: o.swatches[(row.optionValues[o.name] ?? "").toLowerCase()] }} />)}
+                        {title}
+                      </span>
+                      <span className="max-sm:order-3 max-sm:col-span-2 max-sm:pl-0"><span aria-hidden className="text-[11px] text-neutral-500 sm:hidden">Price (₹)</span>{field("Price (₹)", "priceRupees", "0.01", basePriceRupees || "Same")}</span>
+                      <span className="max-sm:order-3 max-sm:col-span-2"><span aria-hidden className="text-[11px] text-neutral-500 sm:hidden">Stock</span>{field("Stock", "inventory", "1")}</span>
+                      <span className={clsx("text-xs max-sm:order-4 max-sm:col-span-full", status === "Available" ? "text-green-800" : status === "Sold out" ? "text-red-800" : "text-neutral-500")}>{status}</span>
+                      <button type="button" aria-expanded={open === key} aria-label={`More about ${title}`} className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-neutral-100 max-sm:order-2" onClick={() => setOpen(open === key ? null : key)}><ChevronDown className={clsx("h-4 w-4 transition-transform", open === key && "rotate-180")} aria-hidden /></button>
                     </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </>
+                    {open === key && (
+                      <div className="grid gap-3 border-t border-dashed border-neutral-200 px-3 py-3 text-xs text-neutral-600 sm:grid-cols-3">
+                        <span>MRP (₹), if different{field("MRP (₹)", "mrpRupees", "0.01")}</span>
+                        <span>SKU, your own code{field("SKU", "sku")}</span>
+                        <span>Barcode{field("Barcode", "barcode")}</span>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+          {productId && rows.some((r) => r.id) && <p className="text-xs text-neutral-600">Stock of saved choices is changed on the <Link href={`/dashboard/stores/${storeId}/inventory/${productId}`} className="underline">stock page</Link>, which also shows its history.</p>}
+        </section>
       )}
 
-      <input
-        type="hidden"
-        name="optionsJson"
-        value={JSON.stringify(
-          options
-            .map((o) => ({ name: o.name.trim(), values: valuesOf(o).map((value) => ({ value, swatchHex: o.swatches[value.toLowerCase()] || null })) }))
-            .filter((o) => o.name && o.values.length > 0)
-        )}
-      />
+      <input type="hidden" name="optionsJson" value={JSON.stringify(options.map((o) => ({ name: o.name.trim(), values: o.values.map((value) => ({ value, swatchHex: o.swatches[value.toLowerCase()] || null })) })).filter((o) => o.name && o.values.length > 0))} />
       <input
         type="hidden"
         name="variantsJson"
         value={JSON.stringify(
           rows
-            // A combination that was never saved and is not on sale does not need a record.
+            // A combination that was never saved and is not sold does not need a record.
             .filter((row) => row.id || row.isActive)
-            .map((row) => ({
-              id: row.id,
-              optionValues: row.optionValues,
-              priceRupees: toNumber(row.priceRupees),
-              mrpRupees: toNumber(row.mrpRupees) ?? null,
-              inventory: toNumber(row.inventory) ?? 0,
-              sku: row.sku,
-              barcode: row.barcode,
-              isActive: row.isActive,
-            }))
+            .map(({ priceRupees, mrpRupees, inventory, ...row }) => ({ ...row, priceRupees: toNumber(priceRupees), mrpRupees: toNumber(mrpRupees) ?? null, inventory: toNumber(inventory) ?? 0 }))
         )}
       />
-    </fieldset>
+    </div>
   );
 }

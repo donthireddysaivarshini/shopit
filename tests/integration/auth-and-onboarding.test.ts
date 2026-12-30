@@ -193,9 +193,9 @@ describe("Phase 4 Auth v2 & Onboarding Wizard (Integration)", () => {
 
     // Samples are for looking at, not for selling.
     expect((await loadSampleProductsAction(storeId)).error).toBeNull();
-    expect(await prisma.product.count({ where: { storeId, isSample: true } })).toBe(3);
+    expect(await prisma.product.count({ where: { storeId, isSample: true } })).toBe(6);
     expect(await open()).toEqual(["active_product", "no_samples", "payment_method", "policies", "shipping_setup"]);
-    expect((await publish()).error).toMatch(/Remove the 3 sample/);
+    expect((await publish()).error).toMatch(/Remove the 6 sample/);
     await removeSampleProductsAction(storeId);
     expect(await prisma.product.count({ where: { storeId, isSample: true } })).toBe(0);
     const product = await prisma.product.create({ data: { storeId, name: "Coffee", slug: "coffee", description: "d", priceInPaise: 40000, inventory: 0 } });

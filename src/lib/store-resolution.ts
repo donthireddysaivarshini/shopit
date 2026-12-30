@@ -37,9 +37,9 @@ async function getPreviewStore(param: string) {
       ? await prisma.template.findUnique({ where: { id: store.draftTemplateId } })
       : null;
   // Maintenance is not a matter of design: the notice of the preview tells what shoppers really see.
-  const { theme, extras } = readSimpleDraft(store);
+  const { extras } = readSimpleDraft(store);
   const { productCardStyle, announcementEnabled, announcementText, announcementLink } = extras;
-  return { ...store, theme: store.draftTheme ? theme : store.theme, productCardStyle, announcementEnabled, announcementText, announcementLink, template: draftTemplate ?? store.template };
+  return { ...store, theme: store.draftTheme ?? store.theme, productCardStyle, announcementEnabled, announcementText, announcementLink, template: draftTemplate ?? store.template };
 }
 
 // Deduped per-request: layout.tsx and page.tsx both resolve the same store param.

@@ -9,6 +9,7 @@ async function newFashionStore(page: Page, ts: number) {
   await page.fill("#name", "Kora Studio");
   await page.fill("#subdomain", `e2e-editor-${ts}`);
   await page.getByText("Fashion", { exact: true }).first().click();
+  await page.getByLabel(/Start with sample products/).uncheck();
   await page.getByRole("button", { name: "Create store" }).click();
   await page.waitForURL(/\/dashboard\/stores\/(?!new$)[^/]+$/, { timeout: 25_000 });
   return page.url().split("/dashboard/stores/")[1].split("/")[0];

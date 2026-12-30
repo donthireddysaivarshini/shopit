@@ -11,6 +11,7 @@ test("a fashion store changes its design through draft and publish", async ({ pa
   await page.fill("#name", "Indigo House");
   await page.fill("#subdomain", subdomain);
   await page.getByText("Fashion", { exact: true }).first().click();
+  await page.getByLabel(/Start with sample products/).uncheck();
   await page.getByRole("button", { name: "Create store" }).click();
   await page.waitForURL(/\/dashboard\/stores\/(?!new$)[^/]+$/, { timeout: 25_000 });
   const storeId = page.url().split("/dashboard/stores/")[1].split("/")[0];

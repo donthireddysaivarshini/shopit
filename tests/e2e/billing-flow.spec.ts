@@ -14,6 +14,7 @@ test("Merchant upgrades plan with promo coupon via Razorpay mock & sees GST invo
   await page.goto("/dashboard/stores/new");
   await page.fill("#name", "Billing Craft");
   await page.fill("#subdomain", subdomain);
+  await page.getByLabel(/Start with sample products/).uncheck();
   await page.getByRole("button", { name: "Create store" }).click();
   await page.waitForURL(/\/dashboard\/stores\/(?!new$)[^/]+$/, { timeout: 25_000 });
 
