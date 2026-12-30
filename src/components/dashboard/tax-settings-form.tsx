@@ -2,7 +2,6 @@
 
 import { useActionState } from "react";
 import { updateTaxSettingsAction, type TaxFormState } from "@/lib/actions/tax-actions";
-import { DELIVERY_STATES } from "@/lib/gstin";
 import { TAX_CHOICES } from "@/lib/gst/tax-rules";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -16,8 +15,6 @@ export function TaxSettingsForm({
   storeId: string;
   initial: {
     gstin: string;
-    legalName: string;
-    stateCode: string;
     isCompositionScheme: boolean;
     pricesIncludeTax: boolean;
     defaultTax: string;
@@ -29,21 +26,7 @@ export function TaxSettingsForm({
 
   return (
     <form action={formAction} className="grid max-w-xl gap-4 sm:grid-cols-2">
-      <div>
-        <Label htmlFor="tax-gstin">GSTIN (optional)</Label>
-        <Input id="tax-gstin" name="gstin" defaultValue={initial.gstin} placeholder="29AAACP1234A1Z5" className="uppercase" />
-      </div>
-      <div>
-        <Label htmlFor="tax-legal">Legal business name</Label>
-        <Input id="tax-legal" name="legalName" defaultValue={initial.legalName} />
-      </div>
-      <div>
-        <Label htmlFor="tax-state">State</Label>
-        <select id="tax-state" name="stateCode" defaultValue={initial.stateCode} className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900">
-          <option value="">Choose...</option>
-          {DELIVERY_STATES.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
-        </select>
-      </div>
+      <p className="text-sm sm:col-span-2">{initial.gstin ? `GST number ${initial.gstin}` : "No GST number"}. Your legal name, state and GST number are in the store details above.</p>
       <div>
         <Label htmlFor="tax-inv-prefix">Invoice prefix</Label>
         <Input id="tax-inv-prefix" name="invoicePrefix" defaultValue={initial.invoicePrefix} required />

@@ -5,7 +5,7 @@ import { updateStoreShippingSettingsAction, type FormState } from "@/lib/actions
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
-const initialState: FormState = { error: null };
+const initialState: FormState & { success?: string } = { error: null };
 
 export function StoreShippingForm({
   storeId,
@@ -51,7 +51,7 @@ export function StoreShippingForm({
         <Button type="submit" disabled={pending}>
           {pending ? "Saving..." : "Save shipping"}
         </Button>
-        {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
+        {(state.error || state.success) && <p role={state.error ? "alert" : "status"} className="text-sm text-neutral-900">{state.error ?? state.success}</p>}
       </div>
     </form>
   );

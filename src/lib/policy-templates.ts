@@ -1,9 +1,14 @@
+import { formatPaise } from "@/lib/money";
+
 export type PolicyTemplateInput = {
   storeName: string;
   businessLegalName?: string | null;
   supportEmail: string;
   supportPhone?: string | null;
   cityState?: string | null;
+  returns?: { enabled: boolean; windowDays: number; exchangeEnabled: boolean };
+  shipping?: { flatInPaise: number; freeFromInPaise: number };
+  grievance?: string | null;
 };
 
 /** The five policies of every store. Payment companies ask for them before live payments. */
@@ -33,18 +38,22 @@ export function generateDefaultPolicies(input: PolicyTemplateInput): GeneratedPo
     .filter(Boolean)
     .join(" | ");
 
+  const { flatInPaise = 0, freeFromInPaise = 0 } = input.shipping ?? {};
+  const charge = flatInPaise === 0 ? "The charge for your delivery is shown at checkout before you pay." : `${formatPaise(flatInPaise)} per order${freeFromInPaise > 0 ? `, free from ${formatPaise(freeFromInPaise)}` : ""}. The final charge is shown at checkout before you pay.`;
+  const { enabled: takesReturns, windowDays, exchangeEnabled } = input.returns ?? { enabled: true, windowDays: 7, exchangeEnabled: false };
+
   return [
     {
       slug: "refund-policy",
       type: "RETURNS_REFUNDS",
       title: "Returns & Refund Policy",
-      contentMd: `At ${input.storeName} (operated by ${entity}), customer satisfaction is our priority.\n\n1. Eligibility: Unopened and unused items in original packaging are eligible for return within 7 days of delivery.\n2. Damaged or Defective Items: Share unboxing photos/videos within 48 hours of delivery to ${input.supportEmail} for an immediate replacement or full refund.\n3. Refund Timeline: Approved prepaid refunds are processed back to the original payment method within 5–7 business days. COD refunds are settled via UPI or bank transfer.\n4. Non-Returnable Items: Perishable goods, personal care items once opened, and custom-made products cannot be returned unless defective.\n\nContact Us: ${contactLine}`,
+      contentMd: `At ${input.storeName} (operated by ${entity}), customer satisfaction is our priority.\n\n1. Returns: ${takesReturns ? `Unused items in their original packaging can be returned within ${windowDays} days of delivery.${exchangeEnabled ? " You can also ask for another size or colour." : ""}` : "We do not take back items because of a change of mind."}\n2. Damaged or wrong items: Send us photos within 48 hours of delivery and we replace the item or refund it.\n3. How to ask: Open your order in your account or from your order email, or write to ${input.supportEmail}.\n4. Refunds: After we have received and checked the item, prepaid orders are refunded to the original payment method. For cash on delivery we contact you to arrange the refund.\n5. Exceptions: Perishable goods, opened personal care items and made-to-order products cannot be returned unless they are defective.\n\nContact Us: ${contactLine}`,
     },
     {
       slug: "shipping-policy",
       type: "SHIPPING",
       title: "Shipping Policy",
-      contentMd: `${input.storeName} dispatches orders across India through verified courier partners.\n\n1. Processing Time: In-stock orders are packed and dispatched within 1–2 business days.\n2. Delivery Timeline: Metro cities typically receive orders in 3–5 business days; other serviceable pincodes take 5–8 business days.\n3. Tracking: Once shipped, your tracking ID is shared via email or WhatsApp.\n4. Cash on Delivery: COD orders may require phone/OTP verification prior to dispatch.\n\nShipping Support: ${contactLine}`,
+      contentMd: `${input.storeName} dispatches orders across India through verified courier partners.\n\n1. Processing Time: In-stock orders are packed and dispatched within 1–2 business days.\n2. Delivery Timeline: Metro cities typically receive orders in 3–5 business days; other serviceable pincodes take 5–8 business days.\n3. Tracking: Once shipped, we send you the tracking number by email.\n4. Delivery charge: ${charge}\n\nShipping Support: ${contactLine}`,
     },
     {
       slug: "cancellation-policy",
@@ -56,7 +65,7 @@ export function generateDefaultPolicies(input: PolicyTemplateInput): GeneratedPo
       slug: "privacy-policy",
       type: "PRIVACY",
       title: "Privacy Policy",
-      contentMd: `${entity} ("${input.storeName}") respects your privacy and handles personal data in accordance with applicable Indian data protection laws.\n\n1. Information We Collect: Name, email address, phone number, delivery address, and order details required to fulfill purchases.\n2. Payment Security: All online payments are processed securely by PCI-DSS compliant Indian payment gateways. We never store your card or UPI PIN details.\n3. Sharing: We share only necessary delivery details with our shipping and payment partners to complete your order.\n4. Data Deletion: To request access or deletion of your order contact data, email ${input.supportEmail}.\n\nGrievance Contact: ${contactLine}`,
+      contentMd: `${entity} ("${input.storeName}") respects your privacy and handles personal data in accordance with applicable Indian data protection laws.\n\n1. Information We Collect: Name, email address, phone number, delivery address, and order details required to fulfill purchases.\n2. Payment Security: All online payments are processed securely by PCI-DSS compliant Indian payment gateways. We never store your card or UPI PIN details.\n3. Sharing: We share only necessary delivery details with our shipping and payment partners to complete your order.\n4. Data Deletion: To request access or deletion of your order contact data, email ${input.supportEmail}.\n\nGrievance Contact: ${input.grievance ?? contactLine}`,
     },
     {
       slug: "terms-of-service",

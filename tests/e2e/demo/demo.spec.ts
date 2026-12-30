@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { fillCheckout, signUp, storeUrl } from "../helpers";
+import { createAndConfirmPolicies, fillCheckout, fillStoreDetails, signUp, storeUrl } from "../helpers";
 
 /**
  * The 24-step demonstration of the client's brief (TESTING_AND_QUALITY_STRATEGY §9), automated part:
@@ -286,11 +286,8 @@ test("10 Create pages", async ({ browser }) => {
 
 test("11 Configure policies", async ({ browser }) => {
   const page = await as(browser, "owner");
-  await page.goto(dash("/onboarding?step=5"));
-  await page.locator("#supportEmail").fill("help@demo-a.test", { timeout: 25_000 });
-  await page.locator("#supportPhone").fill("9876543210");
-  await page.getByRole("button", { name: /Save & generate 5 storefront policies/i }).click();
-  await expect(page.getByText(/store policies published/i)).toBeVisible({ timeout: 25_000 });
+  await fillStoreDetails(page, S.storeId, { storeName: "Demo Fashion A", legalName: "Demo Fashion Private Limited", email: "help@demo-a.test" });
+  await createAndConfirmPolicies(page, S.storeId);
   const policies = store().policies as { policyType: string; isPublished: boolean }[];
   expect(new Set(policies.map((p) => p.policyType)).size).toBe(5);
   expect(policies.every((p) => p.isPublished)).toBe(true);

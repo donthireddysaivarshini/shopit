@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { signUp, storeUrl } from "./helpers";
+import { openStore, signUp, storeUrl } from "./helpers";
 
 /** A 2 × 2 white picture. */
 const PNG = Buffer.from(
@@ -60,10 +60,7 @@ test("Merchant creates 2-axis matrix product, collections, exports/imports CSV &
   await page.getByRole("button", { name: "Delete photo", exact: true }).click();
   await expect(page.getByRole("link", { name: 'Product "Matrix Cotton Tee"' })).toBeVisible({ timeout: 15_000 });
 
-  // Go live in onboarding so storefront is publicly browsable
-  await page.goto(`/dashboard/stores/${storeId}/onboarding?step=8`);
-  await page.getByRole("button", { name: /Go Live now/i }).click();
-  await expect(page.getByText("Your store is LIVE!")).toBeVisible({ timeout: 20_000 });
+  openStore(storeId);
 
   // Shopper visits storefront product and switches matrix options
   await page.goto(storeUrl(subdomain, "/products/matrix-cotton-tee"));

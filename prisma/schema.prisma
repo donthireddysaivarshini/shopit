@@ -154,6 +154,10 @@ model Store {
   /// Set when the owner closes the store; the data is purged 30 days later (AU-14).
   deletionRequestedAt          DateTime?
   status                       StoreStatus             @default(DRAFT)
+  /// When the store first went live.
+  publishedAt                  DateTime?
+  seoTitle                     String?
+  seoDescription               String?
   maintenanceMode              Boolean                 @default(false)
   maintenanceMessage           String?
   announcementEnabled          Boolean                 @default(false)
@@ -349,6 +353,10 @@ model StoreProfile {
   supportEmail          String?
   supportPhone          String?
   whatsappNumber        String?
+  supportHours          String?
+  /// Who answers complaints; shown on the contact page (ADR-038).
+  grievanceOfficerName    String?
+  grievanceOfficerContact String?
   ga4MeasurementId      String?
   metaPixelId           String?
   registeredAddress     Json?

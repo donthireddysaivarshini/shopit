@@ -77,17 +77,17 @@ export function StoreNav({
     { label: "Customize", href: `${base}/customize`, icon: Palette, permission: "THEME_WRITE" },
     { label: "Navigation", href: `${base}/navigation`, icon: ListTree, permission: "THEME_WRITE" },
     { label: "Pages", href: `${base}/pages`, icon: FileText, permission: "THEME_WRITE" },
-    { label: "Policies", href: `${base}/policies`, icon: Scale, permission: "THEME_WRITE" },
+    { label: "Policies", href: `${base}/policies`, icon: Scale, permission: "SETTINGS_WRITE" },
     { label: "Reviews", href: `${base}/reviews`, icon: Star, permission: "CATALOG_WRITE" },
     { label: "Messages", href: `${base}/inbox`, icon: Inbox, permission: "THEME_WRITE" },
     { label: "Custom fields", href: `${base}/custom-fields`, icon: SlidersHorizontal, permission: "CATALOG_READ" },
     { label: "Analytics", href: `${base}/analytics`, icon: BarChart3, permission: "ANALYTICS_VIEW" },
-    { label: "Notifications", href: `${base}/notifications`, icon: Bell, permission: "THEME_WRITE" },
+    { label: "Notifications", href: `${base}/notifications`, icon: Bell, permission: "SETTINGS_WRITE" },
     { label: "Billing", href: `${base}/billing`, icon: CreditCard, permission: "BILLING_MANAGE" },
     { label: "Integrations", href: `${base}/integrations`, icon: Plug, permission: "INTEGRATIONS_READ" },
     { label: "Staff", href: `${base}/staff`, icon: Users, permission: "STAFF_MANAGE" },
     { label: "Activity", href: `${base}/activity`, icon: History, permission: "ACTIVITY_VIEW" },
-    { label: "Settings", href: `${base}/settings`, icon: Settings, permission: "DOMAINS_READ" },
+    { label: "Settings", href: `${base}/settings`, icon: Settings, permission: "SETTINGS_WRITE" },
   ];
 
   const navItems = allNavItems.filter((item) => hasStorePermission(role, item.permission));

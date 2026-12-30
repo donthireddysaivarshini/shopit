@@ -115,7 +115,8 @@ describe("Phase 6: menus, pages, policies and private previews", () => {
   });
 
   it("text the merchant wrote in a policy survives the setup wizard", async () => {
-    const wizard = () => generateOnboardingPoliciesAction(a, { error: null, success: null }, form({ supportEmail: "help@a.example" }));
+    await prisma.storeProfile.upsert({ where: { storeId: a }, create: { storeId: a, supportEmail: "help@a.example" }, update: { supportEmail: "help@a.example" } });
+    const wizard = () => generateOnboardingPoliciesAction(a);
     expect((await wizard()).error).toBeNull();
     expect(await prisma.policyPage.count({ where: { storeId: a, isPublished: true, isCustomised: false } })).toBe(5);
     expect((await updatePolicyPageAction(a, "SHIPPING", ok, form({ title: "How we send", contentMd: "By bicycle." }))).error).toBeNull();

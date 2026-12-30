@@ -6,7 +6,7 @@ import { POLICY_TYPES } from "@/lib/policy-templates";
 
 export default async function PoliciesPage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
-  const ctx = await checkPagePermission(storeId, "THEME_WRITE");
+  const ctx = await checkPagePermission(storeId, "SETTINGS_WRITE");
   if (!ctx.allowed) return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="manage policies" />;
   const saved = await prisma.policyPage.findMany({ where: { storeId } });
   return (

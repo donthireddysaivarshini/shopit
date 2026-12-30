@@ -13,6 +13,7 @@ import { slugify, isReservedSubdomain } from "@/lib/store-resolution";
 import { extractAndValidateCustomFields } from "@/lib/custom-fields";
 import { getStoreRootDomain } from "@/lib/hosts";
 import { subdomainDomainRow } from "@/lib/domains";
+import { refreshStandardPoliciesTx, rememberTx, saveSellerTx, sellerSchema } from "@/lib/seller";
 import bcrypt from "bcryptjs";
 import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
 import { deliverSoon, queueEmail } from "@/lib/notifications/outbox";
@@ -110,32 +111,25 @@ export async function createStoreAction(_prevState: FormState, formData: FormDat
   redirect(`/dashboard/stores/${store.id}`);
 }
 
-export async function updateStoreNameAction(storeId: string, _prevState: FormState, formData: FormData): Promise<FormState> {
-  let actorId: string;
+/** Settings and the first step of the setup wizard save through this one action. */
+export async function updateStoreProfileAction(storeId: string, _prev: FormState & { success?: string }, formData: FormData): Promise<FormState & { success?: string }> {
+  void _prev;
   try {
-    const ctx = await requireStorePermission(storeId, "THEME_WRITE");
-    actorId = ctx.user.id;
+    const { user } = await requireStorePermission(storeId, "SETTINGS_WRITE");
+    const parsed = sellerSchema.safeParse(Object.fromEntries(formData));
+    if (!parsed.success) return { error: parsed.error.issues[0].message };
+    await prisma.$transaction(async (tx) => {
+      await saveSellerTx(tx, storeId, parsed.data);
+      await tx.storeProfile.updateMany({ where: { storeId, onboardingStep: 1 }, data: { onboardingStep: 2 } });
+    });
+    await logActivity({ storeId, actorUserId: user.id, action: "STORE_DETAILS_UPDATED", entityType: "StoreProfile", metadata: { hasGstin: parsed.data.gstin !== null } });
+    revalidatePath(`/dashboard/stores/${storeId}`, "layout");
+    revalidatePath("/storefront", "layout");
+    return { error: null, success: "Store details saved." };
   } catch (err) {
     if (err instanceof ForbiddenError) return { error: err.message };
     throw err;
   }
-
-  const name = String(formData.get("name") ?? "").trim();
-  if (!name) return { error: "Store name is required." };
-
-  await prisma.store.update({ where: { id: storeId }, data: { name } });
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "STORE_NAME_UPDATED",
-    entityType: "Store",
-    entityId: storeId,
-    metadata: { name },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}`);
-  revalidatePath(`/dashboard/stores/${storeId}/settings`);
-  return { error: null };
 }
 
 const CARD_STYLES = ["MINIMAL", "IMAGE_FOCUSED", "QUICK_ADD", "DETAILED"] as const;
@@ -167,7 +161,7 @@ export async function updateStoreCustomFieldsAction(
 ): Promise<FormState> {
   let actorId: string;
   try {
-    const ctx = await requireStorePermission(storeId, "THEME_WRITE");
+    const ctx = await requireStorePermission(storeId, "SETTINGS_WRITE");
     actorId = ctx.user.id;
   } catch (err) {
     if (err instanceof ForbiddenError) return { error: err.message };
@@ -193,12 +187,12 @@ export async function updateStoreCustomFieldsAction(
 
 export async function updateStoreShippingSettingsAction(
   storeId: string,
-  _prevState: FormState,
+  _prevState: FormState & { success?: string },
   formData: FormData
-): Promise<FormState> {
+): Promise<FormState & { success?: string }> {
   let actorId: string;
   try {
-    const ctx = await requireStorePermission(storeId, "THEME_WRITE");
+    const ctx = await requireStorePermission(storeId, "SETTINGS_WRITE");
     actorId = ctx.user.id;
   } catch (err) {
     if (err instanceof ForbiddenError) return { error: err.message };
@@ -214,9 +208,11 @@ export async function updateStoreShippingSettingsAction(
   const freeShippingThresholdInPaise = Math.round(thresholdRupees * 100);
   const flatShippingInPaise = Math.round(flatRupees * 100);
 
-  await prisma.store.update({
-    where: { id: storeId },
-    data: { freeShippingThresholdInPaise, flatShippingInPaise },
+  await prisma.$transaction(async (tx) => {
+    await tx.store.update({ where: { id: storeId }, data: { freeShippingThresholdInPaise, flatShippingInPaise } });
+    await rememberTx(tx, storeId, { shippingConfirmed: true });
+    await tx.storeProfile.updateMany({ where: { storeId, onboardingStep: { lt: 7 } }, data: { onboardingStep: 7 } });
+    await refreshStandardPoliciesTx(tx, storeId);
   });
 
   await logActivity({
@@ -228,8 +224,8 @@ export async function updateStoreShippingSettingsAction(
     metadata: { freeShippingThresholdInPaise, flatShippingInPaise },
   });
 
-  revalidatePath(`/dashboard/stores/${storeId}/settings`);
-  return { error: null };
+  revalidatePath(`/dashboard/stores/${storeId}`, "layout");
+  return { error: null, success: "Delivery charge saved." };
 }
 
 const STORE_KEEP_DAYS = 30;
@@ -304,21 +300,25 @@ export async function cancelStoreDeletionAction(storeId: string): Promise<void> 
 }
 
 const preferencesSchema = z.object({
-  maintenanceMode: z.enum(["on", "off"]).transform((v) => v === "on"),
-  maintenanceMessage: z.string().trim().max(300, "The message can have at most 300 characters.").default("").transform((v) => v || null),
+  maintenanceMode: z.enum(["on", "off"]).transform((v) => v === "on").optional(),
+  maintenanceMessage: z.string().trim().max(300, "The message can have at most 300 characters.").transform((v) => v || null).optional(),
+  seoTitle: z.string().trim().max(70, "The title can have at most 70 letters.").transform((v) => v || null).optional(),
+  seoDescription: z.string().trim().max(320, "The description can have at most 320 letters.").transform((v) => v || null).optional(),
 });
 
-/** Closing for a short time is a switch of the store, not a part of its design. */
+/** Closing for a short time, and what search engines show for the home page. Only the fields that were sent change. */
 export async function updateStorePreferencesAction(storeId: string, _prev: FormState & { success?: string }, formData: FormData): Promise<FormState & { success?: string }> {
   void _prev;
   try {
-    const { user } = await requireStorePermission(storeId, "THEME_WRITE");
+    const { user } = await requireStorePermission(storeId, "SETTINGS_WRITE");
     const parsed = preferencesSchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return { error: parsed.error.issues[0].message };
+    const { maintenanceMode } = parsed.data;
     await prisma.store.update({ where: { id: storeId }, data: parsed.data });
-    await logActivity({ storeId, actorUserId: user.id, action: parsed.data.maintenanceMode ? "MAINTENANCE_ON" : "MAINTENANCE_OFF", entityType: "Store", entityId: storeId });
+    await logActivity({ storeId, actorUserId: user.id, action: maintenanceMode === undefined ? "SEARCH_TEXTS_UPDATED" : maintenanceMode ? "MAINTENANCE_ON" : "MAINTENANCE_OFF", entityType: "Store", entityId: storeId });
     revalidatePath(`/dashboard/stores/${storeId}`, "layout");
-    return { error: null, success: parsed.data.maintenanceMode ? "Your store is closed for shoppers now." : "Your store is open." };
+    revalidatePath("/storefront", "layout");
+    return { error: null, success: maintenanceMode === undefined ? "Saved." : maintenanceMode ? "Your store is closed for shoppers now." : "Your store is open." };
   } catch (err) {
     if (err instanceof ForbiddenError) return { error: err.message };
     throw err;

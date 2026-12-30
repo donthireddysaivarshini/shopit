@@ -2,6 +2,8 @@ import Link from "next/link";
 import { checkPagePermission } from "@/lib/dal";
 import { hasStorePermission, getRoleLabel } from "@/lib/rbac";
 import { AccessDenied } from "@/components/dashboard/access-denied";
+import { LaunchChecklist } from "@/components/dashboard/launch-checklist";
+import { loadReadiness } from "@/lib/launch";
 import { prisma } from "@/lib/db";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { previewPath } from "@/lib/preview";
@@ -17,13 +19,11 @@ export default async function StoreOverviewPage({ params }: { params: Promise<{ 
   }
   const { store, role } = ctx;
 
-  const [productCount, orderCount] = await Promise.all([
+  const [readiness, productCount, orderCount] = await Promise.all([
+    store.status !== "ACTIVE" && hasStorePermission(role, "THEME_WRITE") ? loadReadiness(storeId) : null,
     prisma.product.count({ where: { storeId } }),
     prisma.order.count({ where: { storeId } }),
   ]);
-
-  const hasProducts = productCount > 0;
-  const isSubscribed = store.subscription?.status === "ACTIVE";
 
   return (
     <div>
@@ -53,29 +53,11 @@ export default async function StoreOverviewPage({ params }: { params: Promise<{ 
         </div>
       </div>
 
-      {store.status !== "ACTIVE" && (
+      {readiness && (
         <div className={clsx("mb-8 rounded-2xl border border-neutral-300 bg-neutral-50 p-5", fadeUpIn)}>
-          <p className="text-sm font-semibold text-neutral-900">Get your store live</p>
-          <ul className="mt-3 space-y-2 text-sm text-neutral-900">
-            <li>{hasProducts ? "✅" : "⬜️"} Add at least one product</li>
-            <li>{isSubscribed ? "✅" : "⬜️"} Subscribe to a Shopit plan</li>
-          </ul>
-          <div className="mt-4 flex flex-wrap gap-3">
-            {hasStorePermission(role, "THEME_WRITE") && (
-              <Link
-                href={`/dashboard/stores/${storeId}/onboarding`}
-                className="text-sm font-bold text-neutral-900 underline"
-              >
-                Open 8-step setup wizard →
-              </Link>
-            )}
-            <Link href={`/dashboard/stores/${storeId}/products/new`} className="text-sm font-semibold text-neutral-900 underline">
-              Add a product
-            </Link>
-            <Link href={`/dashboard/stores/${storeId}/billing`} className="text-sm font-semibold text-neutral-900 underline">
-              Choose a plan
-            </Link>
-          </div>
+          <h2 className="mb-4 text-base font-bold text-neutral-900">Get your store live</h2>
+          <LaunchChecklist storeId={storeId} readiness={readiness} doneToo={false} />
+          <Link href={`/dashboard/stores/${storeId}/onboarding${readiness.canGoLive ? "?step=8" : ""}`} className="mt-4 inline-block text-sm font-bold underline">{readiness.canGoLive ? "Everything is ready: go live" : "Open the setup wizard"}</Link>
         </div>
       )}
 

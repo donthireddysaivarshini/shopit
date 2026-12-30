@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeGstinCheckDigit, normalizeIndianPhone, validateGstin } from "@/lib/gstin";
-import { computeStoreReadiness } from "@/lib/onboarding";
+import { computeStoreReadiness, type LaunchFacts } from "@/lib/onboarding";
 import { generateDefaultPolicies } from "@/lib/policy-templates";
 
 describe("Indian GSTIN, Phone, Policy & Readiness (UT-06)", () => {
@@ -58,24 +58,20 @@ describe("Indian GSTIN, Phone, Policy & Readiness (UT-06)", () => {
     expect(policies[0].contentMd).toContain("help@malabar.in");
   });
 
-  it("gates Go-Live strictly on owner verification and >= 1 active product", () => {
-    const unverified = computeStoreReadiness({
-      ownerVerified: false,
-      activeProductCount: 2,
-      policyCount: 4,
-      hasSupportContact: true,
-      hasShippingConfigured: true,
-    });
-    expect(unverified.canGoLive).toBe(false);
-
-    const ready = computeStoreReadiness({
-      ownerVerified: true,
-      activeProductCount: 1,
-      policyCount: 4,
-      hasSupportContact: true,
-      hasShippingConfigured: true,
-    });
-    expect(ready.canGoLive).toBe(true);
-    expect(ready.score).toBe(100);
+  it("going live needs every required item, and the score counts all of them (AC-ONB-02)", () => {
+    const done: LaunchFacts = {
+      ownerVerified: true, planActive: true, readyProducts: 2, sampleProducts: 0, paymentMethods: 1, onlyTestPayments: false, shippingConfirmed: true, publishedPolicies: 5, policiesConfirmed: true,
+      missingDetails: [], gstAnswered: true, productsWithoutGst: 0, hasLogo: true, hasOwnDomain: true, hasOrder: true,
+    };
+    expect(computeStoreReadiness(done)).toMatchObject({ canGoLive: true, score: 100 });
+    const needed: Partial<LaunchFacts>[] = [
+      { ownerVerified: false }, { planActive: false }, { readyProducts: 0 }, { sampleProducts: 3 }, { paymentMethods: 0 }, { shippingConfirmed: false }, { publishedPolicies: 4 }, { policiesConfirmed: false }, { missingDetails: ["address"] }, { gstAnswered: false },
+    ];
+    for (const gap of needed) expect(computeStoreReadiness({ ...done, ...gap }).canGoLive, JSON.stringify(gap)).toBe(false);
+    for (const gap of [{ hasLogo: false }, { readyProducts: 1 }, { hasOwnDomain: false }, { hasOrder: false }, { productsWithoutGst: 2 }]) {
+      const r = computeStoreReadiness({ ...done, ...gap });
+      expect([r.canGoLive, r.score < 100]).toEqual([true, true]);
+    }
+    expect(computeStoreReadiness({ ...done, onlyTestPayments: true }).checks.find((x) => x.id === "payment_method")?.note).toMatch(/no real money/);
   });
 });

@@ -107,7 +107,7 @@ const policySchema = z.object({
 export async function updatePolicyPageAction(storeId: string, policyType: string, _prev: PageFormState, formData: FormData): Promise<PageFormState> {
   void _prev;
   try {
-    const { user } = await requireStorePermission(storeId, "THEME_WRITE");
+    const { user } = await requireStorePermission(storeId, "SETTINGS_WRITE");
     const type = POLICY_TYPES.find((t) => t.type === policyType);
     if (!type) throw new PageError("Unknown policy.");
     const parsed = policySchema.safeParse(Object.fromEntries(formData));

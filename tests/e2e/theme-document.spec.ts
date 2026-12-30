@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { signUp, storeUrl } from "./helpers";
+import { openStore, signUp, storeUrl } from "./helpers";
 
 /** Phase 4: a change of the draft reaches shoppers only after publishing, without a deploy (TC-04). */
 test("a fashion store changes its design through draft and publish", async ({ page, browser }) => {
@@ -14,7 +14,6 @@ test("a fashion store changes its design through draft and publish", async ({ pa
   await page.getByRole("button", { name: "Create store" }).click();
   await page.waitForURL(/\/dashboard\/stores\/(?!new$)[^/]+$/, { timeout: 25_000 });
   const storeId = page.url().split("/dashboard/stores/")[1].split("/")[0];
-  // A store can go live only when it has something to sell.
   await page.goto(`/dashboard/stores/${storeId}/products/new`);
   await page.fill("#name", "Indigo Stole");
   await page.fill("#description", "Hand dyed cotton.");
@@ -22,9 +21,7 @@ test("a fashion store changes its design through draft and publish", async ({ pa
   await page.fill("#inventory", "5");
   await page.getByRole("button", { name: "Add product" }).click();
   await page.waitForURL(`**/dashboard/stores/${storeId}/products`, { timeout: 25_000 });
-  await page.goto(`/dashboard/stores/${storeId}/onboarding?step=8`);
-  await page.getByRole("button", { name: /Go Live now/i }).click();
-  await expect(page.getByText("Your store is LIVE!")).toBeVisible({ timeout: 20_000 });
+  openStore(storeId);
 
   const shopper = await (await browser.newContext()).newPage();
   await shopper.goto(storeUrl(subdomain));

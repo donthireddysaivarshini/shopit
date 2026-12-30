@@ -49,8 +49,8 @@ export async function storeMetadata(param: string): Promise<Metadata> {
   const { description, share, icon } = isSectioned(store) ? await sectionedBrand(store, param) : legacyBrand(store.theme);
   return {
     metadataBase: new URL(await getCanonicalOrigin(store)),
-    title: { default: store.name, template: `%s | ${store.name}` },
-    ...(description ? { description } : {}),
+    title: { default: store.seoTitle || store.name, template: `%s | ${store.name}` },
+    ...(store.seoDescription || description ? { description: store.seoDescription || description } : {}),
     openGraph: { siteName: store.name, type: "website", ...(share ? { images: [share] } : {}) },
     ...(icon ? { icons: { icon } } : {}),
     ...(isPreviewParam(param) ? { robots: { index: false, follow: false } } : {}),

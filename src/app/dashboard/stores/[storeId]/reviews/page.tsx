@@ -51,7 +51,7 @@ export default async function ReviewsPage({ params, searchParams }: { params: Pr
           {page < pages && <Link href={href(status, page + 1)} className="underline">Older</Link>}
         </nav>
       )}
-      {hasStorePermission(ctx.role, "THEME_WRITE") && <ReviewSettingsForm storeId={storeId} settings={readReviewSettings(store.settings)} />}
+      {hasStorePermission(ctx.role, "SETTINGS_WRITE") && <ReviewSettingsForm storeId={storeId} settings={readReviewSettings(store.settings)} />}
     </div>
   );
 }

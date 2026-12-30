@@ -11,6 +11,7 @@ export type StorePermission =
   | "CUSTOMERS_READ"
   | "DISCOUNTS_WRITE"
   | "THEME_WRITE"
+  | "SETTINGS_WRITE"
   | "INTEGRATIONS_READ"
   | "INTEGRATIONS_WRITE"
   | "DOMAINS_READ"
@@ -32,6 +33,7 @@ const ROLE_PERMISSIONS: Record<StoreRoleType, ReadonlySet<StorePermission>> = {
     "CUSTOMERS_READ",
     "DISCOUNTS_WRITE",
     "THEME_WRITE",
+    "SETTINGS_WRITE",
     "INTEGRATIONS_READ",
     "INTEGRATIONS_WRITE",
     "DOMAINS_READ",
@@ -52,6 +54,7 @@ const ROLE_PERMISSIONS: Record<StoreRoleType, ReadonlySet<StorePermission>> = {
     "CUSTOMERS_READ",
     "DISCOUNTS_WRITE",
     "THEME_WRITE",
+    "SETTINGS_WRITE",
     "INTEGRATIONS_READ",
     "DOMAINS_READ",
     "ACTIVITY_VIEW",

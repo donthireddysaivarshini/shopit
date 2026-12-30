@@ -9,23 +9,24 @@ import {
   type OtpSendState,
 } from "@/lib/actions/auth-actions";
 import {
+  confirmPoliciesAction,
   generateOnboardingPoliciesAction,
   loadSampleProductsAction,
   publishStoreAction,
   removeSampleProductsAction,
   saveOnboardingBrandAction,
-  saveOnboardingBusinessAction,
-  saveOnboardingPaymentsAction,
-  saveOnboardingShippingAction,
   type OnboardingActionState,
 } from "@/lib/actions/onboarding-actions";
-import { BUSINESS_CATEGORIES, type ReadinessCheck } from "@/lib/onboarding";
+import type { StoreReadiness } from "@/lib/onboarding";
 import type { StoreTheme } from "@/lib/theme";
 import { previewPath } from "@/lib/preview";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatusBadge } from "@/components/dashboard/status-badge";
+import { LaunchChecklist } from "@/components/dashboard/launch-checklist";
+import { SellerDetailsForm, type SellerDetails } from "@/components/dashboard/seller-details-form";
+import { StoreShippingForm } from "@/components/dashboard/store-shipping-form";
 
 const STEP_LABELS = [
   "1. Business & Verify",
@@ -58,7 +59,9 @@ export function OnboardingWizard({
   ownerPhone,
   emailVerified,
   phoneVerified,
-  profile,
+  seller,
+  paymentMethods,
+  shipping,
   activeProductCount,
   sampleProductCount,
   policies,
@@ -83,24 +86,14 @@ export function OnboardingWizard({
   ownerPhone: string;
   emailVerified: boolean;
   phoneVerified: boolean;
-  profile: {
-    businessLegalName: string;
-    businessCategory: string;
-    gstin: string;
-    stateName: string;
-    supportEmail: string;
-    supportPhone: string;
-    whatsappNumber: string;
-    registeredAddress: { addressLine?: string; city?: string; pincode?: string };
-    checklistState: {
-      payments?: { codEnabled?: boolean; onlineEnabled?: boolean };
-      shipping?: { originPincode?: string; flatRateInPaise?: number; freeAboveInPaise?: number };
-    };
-  };
+  seller: SellerDetails;
+  /** What a shopper could pay with today. */
+  paymentMethods: { label: string; description: string }[];
+  shipping: { flatShippingInPaise: number; freeShippingThresholdInPaise: number };
   activeProductCount: number;
   sampleProductCount: number;
   policies: { slug: string; title: string }[];
-  readiness: { score: number; canGoLive: boolean; checks: ReadinessCheck[] };
+  readiness: StoreReadiness;
   initialStep: number;
 }) {
   const [step, setStep] = useState(initialStep);
@@ -118,26 +111,14 @@ export function OnboardingWizard({
   const [sampleMsg, setSampleMsg] = useState<string | null>(null);
   const [pendingSamples, startSamples] = useTransition();
 
-  const [bizState, bizAction, savingBiz] = useActionState(
-    saveOnboardingBusinessAction.bind(null, storeId),
-    initialActionState
-  );
   const [brandState, brandAction, savingBrand] = useActionState(
     saveOnboardingBrandAction.bind(null, storeId),
     initialActionState
   );
-  const [payState, payAction, savingPay] = useActionState(
-    saveOnboardingPaymentsAction.bind(null, storeId),
-    initialActionState
-  );
-  const [polState, polAction, savingPol] = useActionState(
-    generateOnboardingPoliciesAction.bind(null, storeId),
-    initialActionState
-  );
-  const [shipState, shipAction, savingShip] = useActionState(
-    saveOnboardingShippingAction.bind(null, storeId),
-    initialActionState
-  );
+  const [policyMsg, setPolicyMsg] = useState<{ error: string | null; success: string | null } | null>(null);
+  const [savingPolicies, startPolicies] = useTransition();
+  const [readPolicies, setReadPolicies] = useState(false);
+  const policiesDone = readiness.checks.some((c) => c.id === "policies" && c.passed);
   const [pubState, pubAction, publishing] = useActionState(
     publishStoreAction.bind(null, storeId),
     initialActionState
@@ -280,77 +261,10 @@ export function OnboardingWizard({
             )}
           </div>
 
-          <form action={bizAction} className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
-            <h2 className="text-base font-bold text-neutral-900">Business &amp; GST details</h2>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <Label htmlFor="storeName">Store display name</Label>
-                <Input id="storeName" name="storeName" defaultValue={storeName} required />
-              </div>
-              <div>
-                <Label htmlFor="businessLegalName">Legal business name (optional)</Label>
-                <Input id="businessLegalName" name="businessLegalName" defaultValue={profile.businessLegalName} />
-              </div>
-              <div>
-                <Label htmlFor="businessCategory">Category</Label>
-                <Select id="businessCategory" name="businessCategory" defaultValue={profile.businessCategory}>
-                  {BUSINESS_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <Label htmlFor="gstin">GSTIN (optional)</Label>
-                <Input
-                  id="gstin"
-                  name="gstin"
-                  defaultValue={profile.gstin}
-                  placeholder="27AAACP1234A1Z5"
-                  maxLength={15}
-                />
-                {profile.stateName && (
-                  <p className="mt-1 text-xs text-neutral-900">Detected state: {profile.stateName}</p>
-                )}
-              </div>
-              <div>
-                <Label htmlFor="city">City</Label>
-                <Input id="city" name="city" defaultValue={profile.registeredAddress.city ?? ""} placeholder="Bengaluru" />
-              </div>
-              <div>
-                <Label htmlFor="pincode">Pincode</Label>
-                <Input
-                  id="pincode"
-                  name="pincode"
-                  defaultValue={profile.registeredAddress.pincode ?? ""}
-                  placeholder="560038"
-                  maxLength={6}
-                />
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="addressLine">Registered business address (for GST invoices)</Label>
-              <Input
-                id="addressLine"
-                name="addressLine"
-                defaultValue={profile.registeredAddress.addressLine ?? ""}
-                placeholder="100 Feet Road, Indiranagar"
-              />
-            </div>
-
-            {bizState.error && <p className="text-sm text-neutral-900">{bizState.error}</p>}
-            {bizState.success && <p className="text-sm text-neutral-900">{bizState.success}</p>}
-
-            <div className="flex items-center justify-between pt-2">
-              <Button type="submit" disabled={savingBiz}>
-                {savingBiz ? "Saving..." : "Save business details"}
-              </Button>
-              <Button type="button" variant="secondary" onClick={() => setStep(2)}>
-                Next: Brand →
-              </Button>
-            </div>
-          </form>
+          <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
+            <h2 className="mb-4 text-base font-bold text-neutral-900">Store details</h2>
+            <SellerDetailsForm storeId={storeId} values={seller} next={<Button type="button" variant="secondary" onClick={() => setStep(2)}>Next: Brand →</Button>} />
+          </div>
         </div>
       )}
 
@@ -594,167 +508,56 @@ export function OnboardingWizard({
         </div>
       )}
 
-      {/* Step 4: Payment Preferences */}
+      {/* Step 4: Payments */}
       {step === 4 && (
-        <form action={payAction} className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
-          <h2 className="text-base font-bold text-neutral-900">Checkout payment methods</h2>
-          <p className="text-sm text-neutral-500">Choose how customers can pay on your storefront.</p>
-          <label className="flex items-center gap-3 rounded-xl border border-neutral-200 p-4 text-sm">
-            <input
-              type="checkbox"
-              name="onlineEnabled"
-              defaultChecked={profile.checklistState.payments?.onlineEnabled ?? true}
-              className="h-4 w-4"
-            />
-            <span>
-              <strong className="block text-neutral-900">Online UPI, Cards &amp; Netbanking</strong>
-              <span className="text-xs text-neutral-500">Instant prepaid confirmation via PhonePe / Razorpay</span>
-            </span>
-          </label>
-          <label className="flex items-center gap-3 rounded-xl border border-neutral-200 p-4 text-sm">
-            <input
-              type="checkbox"
-              name="codEnabled"
-              defaultChecked={profile.checklistState.payments?.codEnabled ?? true}
-              className="h-4 w-4"
-            />
-            <span>
-              <strong className="block text-neutral-900">Cash on Delivery (COD)</strong>
-              <span className="text-xs text-neutral-500">Popular across Tier-2/3 Indian pincodes</span>
-            </span>
-          </label>
-
-          {payState.error && <p className="text-sm text-neutral-900">{payState.error}</p>}
-          {payState.success && <p className="text-sm text-neutral-900">{payState.success}</p>}
-
+        <div className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 text-sm shadow-lift">
+          <h2 className="text-base font-bold text-neutral-900">How customers can pay</h2>
+          {paymentMethods.length === 0 ? <p>Nobody can pay yet. Switch on cash on delivery or connect Razorpay or PhonePe.</p> : (
+            <ul className="space-y-2">{paymentMethods.map((m) => <li key={m.label} className="rounded-xl border border-neutral-200 p-4"><strong className="block">{m.label}</strong><span className="text-xs text-neutral-600">{m.description}</span></li>)}</ul>
+          )}
+          {!isOwner && <p className="text-neutral-600">Only the owner can change payment methods.</p>}
           <div className="flex items-center justify-between pt-2">
-            <Button type="submit" disabled={savingPay}>
-              {savingPay ? "Saving..." : "Save payment methods"}
-            </Button>
-            <Button type="button" variant="secondary" onClick={() => setStep(5)}>
-              Next: Policies →
-            </Button>
+            {isOwner ? <Link href={`/dashboard/stores/${storeId}/integrations`} className="font-semibold underline">Set up payments</Link> : <span />}
+            <Button type="button" variant="secondary" onClick={() => setStep(5)}>Next: Policies →</Button>
           </div>
-        </form>
+        </div>
       )}
 
-      {/* Step 5: Policies & Contact */}
+      {/* Step 5: Policies */}
       {step === 5 && (
-        <form action={polAction} className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
-          <h2 className="text-base font-bold text-neutral-900">Customer support &amp; legal policies</h2>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <Label htmlFor="supportEmail">Support email</Label>
-              <Input id="supportEmail" name="supportEmail" type="email" defaultValue={profile.supportEmail} required />
-            </div>
-            <div>
-              <Label htmlFor="supportPhone">Support phone</Label>
-              <Input id="supportPhone" name="supportPhone" defaultValue={profile.supportPhone} placeholder="9876543210" />
-            </div>
-            <div>
-              <Label htmlFor="whatsappNumber">WhatsApp number</Label>
-              <Input
-                id="whatsappNumber"
-                name="whatsappNumber"
-                defaultValue={profile.whatsappNumber}
-                placeholder="9876543210"
-              />
-            </div>
-          </div>
-
+        <div className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 text-sm shadow-lift">
+          <h2 className="text-base font-bold text-neutral-900">Policies</h2>
+          <p className="text-neutral-600">We write five standard texts from your store details, return days and delivery charge. They are a starting point, not legal advice.</p>
           {policies.length > 0 && (
             <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
-              <p className="mb-2.5 text-xs font-medium uppercase tracking-wider text-neutral-500">
-                Published store policies ({policies.length})
-              </p>
+              <p className="mb-2.5 text-xs font-medium text-neutral-600">Published store policies ({policies.length})</p>
               <div className="flex flex-wrap gap-2">
-                {policies.map((p) => (
-                  <Link
-                    key={p.slug}
-                    href={previewPath(storeId, `/policies/${p.slug}`)}
-                    target="_blank"
-                    className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-900 transition-colors hover:border-black"
-                  >
-                    <span>{p.title}</span>
-                    <span className="text-neutral-400">↗</span>
-                  </Link>
-                ))}
+                {policies.map((p) => <Link key={p.slug} href={previewPath(storeId, `/policies/${p.slug}`)} target="_blank" className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium hover:border-black">{p.title}</Link>)}
               </div>
+              <Link href={`/dashboard/stores/${storeId}/policies`} className="mt-3 inline-block text-xs underline">Change the texts</Link>
             </div>
           )}
-
-          {polState.error && <p className="text-sm text-neutral-900">{polState.error}</p>}
-          {polState.success && <p className="text-sm text-neutral-900">{polState.success}</p>}
-
-          <div className="flex items-center justify-between pt-2">
-            <Button type="submit" disabled={savingPol}>
-              {savingPol ? "Generating..." : "Save & generate 5 storefront policies"}
-            </Button>
-            <Button type="button" variant="secondary" onClick={() => setStep(6)}>
-              Next: Shipping →
-            </Button>
-          </div>
-        </form>
+          <Button type="button" disabled={savingPolicies} variant={policies.length >= 5 ? "ghost" : "primary"} onClick={() => startPolicies(async () => setPolicyMsg(await generateOnboardingPoliciesAction(storeId)))}>{savingPolicies ? "Please wait..." : policies.length >= 5 ? "Write the standard texts again" : "Create my 5 policies"}</Button>
+          {policies.length >= 5 && !policiesDone && (
+            <div className="space-y-3 border-t border-neutral-200 pt-4">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={readPolicies} onChange={(e) => setReadPolicies(e.target.checked)} /> I have read the five policies and they are right for my store</label>
+              <Button type="button" disabled={savingPolicies || !readPolicies} onClick={() => startPolicies(async () => setPolicyMsg(await confirmPoliciesAction(storeId)))}>Confirm policies</Button>
+            </div>
+          )}
+          {policiesDone && <p>You have confirmed your policies.</p>}
+          {policyMsg && <p role={policyMsg.error ? "alert" : "status"}>{policyMsg.error ?? policyMsg.success}</p>}
+          <div className="flex justify-end"><Button type="button" variant="secondary" onClick={() => setStep(6)}>Next: Shipping →</Button></div>
+        </div>
       )}
 
-      {/* Step 6: Shipping Setup */}
+      {/* Step 6: Shipping */}
       {step === 6 && (
-        <form action={shipAction} className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
-          <h2 className="text-base font-bold text-neutral-900">Shipping rates &amp; dispatch origin</h2>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <Label htmlFor="originPincode">Warehouse / origin pincode</Label>
-              <Input
-                id="originPincode"
-                name="originPincode"
-                defaultValue={profile.checklistState.shipping?.originPincode ?? profile.registeredAddress.pincode ?? ""}
-                placeholder="560038"
-                maxLength={6}
-                required
-              />
-            </div>
-            <div>
-              <Label htmlFor="flatRateRupees">Standard flat shipping (₹)</Label>
-              <Input
-                id="flatRateRupees"
-                name="flatRateRupees"
-                type="number"
-                min={0}
-                defaultValue={
-                  profile.checklistState.shipping?.flatRateInPaise !== undefined
-                    ? profile.checklistState.shipping.flatRateInPaise / 100
-                    : 60
-                }
-              />
-            </div>
-            <div>
-              <Label htmlFor="freeAboveRupees">Free shipping above (₹)</Label>
-              <Input
-                id="freeAboveRupees"
-                name="freeAboveRupees"
-                type="number"
-                min={0}
-                defaultValue={
-                  profile.checklistState.shipping?.freeAboveInPaise !== undefined
-                    ? profile.checklistState.shipping.freeAboveInPaise / 100
-                    : 999
-                }
-              />
-            </div>
-          </div>
-
-          {shipState.error && <p className="text-sm text-neutral-900">{shipState.error}</p>}
-          {shipState.success && <p className="text-sm text-neutral-900">{shipState.success}</p>}
-
-          <div className="flex items-center justify-between pt-2">
-            <Button type="submit" disabled={savingShip}>
-              {savingShip ? "Saving..." : "Save shipping setup"}
-            </Button>
-            <Button type="button" variant="secondary" onClick={() => setStep(7)}>
-              Next: Plan →
-            </Button>
-          </div>
-        </form>
+        <div className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 text-sm shadow-lift">
+          <h2 className="text-base font-bold text-neutral-900">Delivery charge</h2>
+          <p className="text-neutral-600">Shoppers pay this at checkout. More rules are in the <Link href={`/dashboard/stores/${storeId}/settings`} className="underline">settings</Link>. Save it once, also if it is right already.</p>
+          <StoreShippingForm storeId={storeId} {...shipping} />
+          <div className="flex justify-end"><Button type="button" variant="secondary" onClick={() => setStep(7)}>Next: Plan →</Button></div>
+        </div>
       )}
 
       {/* Step 7: Subscription & Trial */}
@@ -790,33 +593,7 @@ export function OnboardingWizard({
             <StatusBadge status={storeStatus} />
           </div>
 
-          <ul className="space-y-2.5 text-sm">
-            {readiness.checks.map((c) => (
-              <li
-                key={c.id}
-                className="flex items-center justify-between rounded-xl border border-neutral-100 bg-neutral-50 px-4 py-2.5"
-              >
-                <span className="flex items-center gap-2">
-                  <span>{c.passed ? "✅" : c.requiredForLaunch ? "⛔" : "⬜"}</span>
-                  <span className={c.passed ? "text-neutral-700" : "font-medium text-neutral-900"}>{c.label}</span>
-                  {c.requiredForLaunch && !c.passed && (
-                    <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-neutral-900">
-                      Required
-                    </span>
-                  )}
-                </span>
-                {!c.passed && (
-                  <button
-                    type="button"
-                    onClick={() => setStep(c.step)}
-                    className="text-xs font-semibold text-brand-700 underline"
-                  >
-                    Complete
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
+          <LaunchChecklist storeId={storeId} readiness={readiness} />
 
           {pubState.error && <p className="text-sm text-neutral-900">{pubState.error}</p>}
           {pubState.success && (

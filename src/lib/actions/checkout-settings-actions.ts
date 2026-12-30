@@ -6,6 +6,7 @@ import { logActivity } from "@/lib/audit";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
 import { rupeesToPaise } from "@/lib/money";
+import { refreshStandardPoliciesTx } from "@/lib/seller";
 
 export type SettingsState = { error: string | null; success?: string };
 
@@ -19,7 +20,7 @@ const settingsSchema = z.object({
 export async function updateCheckoutSettingsAction(storeId: string, _prev: SettingsState, formData: FormData): Promise<SettingsState> {
   void _prev;
   try {
-    const { user } = await requireStorePermission(storeId, "THEME_WRITE");
+    const { user } = await requireStorePermission(storeId, "SETTINGS_WRITE");
     const parsed = settingsSchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return { error: parsed.error.issues[0].message };
     const { minOrderRupees, ...rest } = parsed.data;
@@ -47,7 +48,7 @@ const afterSaleSchema = z.object({
 export async function updateAfterSaleSettingsAction(storeId: string, _prev: SettingsState, formData: FormData): Promise<SettingsState> {
   void _prev;
   try {
-    const { user } = await requireStorePermission(storeId, "THEME_WRITE");
+    const { user } = await requireStorePermission(storeId, "SETTINGS_WRITE");
     const parsed = afterSaleSchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return { error: parsed.error.issues[0].message };
     const { returnsEnabled: enabled, windowDays, exchangeEnabled, shopperCanCancel } = parsed.data;
@@ -55,6 +56,7 @@ export async function updateAfterSaleSettingsAction(storeId: string, _prev: Sett
     await prisma.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<{ settings: unknown }[]>`SELECT settings FROM "Store" WHERE id = ${storeId} FOR UPDATE`;
       await tx.store.update({ where: { id: storeId }, data: { settings: { ...(row.settings as object), ...groups } } });
+      await refreshStandardPoliciesTx(tx, storeId);
     });
     await logActivity({ storeId, actorUserId: user.id, action: "RETURN_SETTINGS_UPDATED", entityType: "Store", entityId: storeId, metadata: groups });
     revalidatePath(`/dashboard/stores/${storeId}/settings`);
@@ -78,7 +80,7 @@ const ruleSchema = z
 export async function addShippingRuleAction(storeId: string, _prev: SettingsState, formData: FormData): Promise<SettingsState> {
   void _prev;
   try {
-    const { user } = await requireStorePermission(storeId, "THEME_WRITE");
+    const { user } = await requireStorePermission(storeId, "SETTINGS_WRITE");
     const parsed = ruleSchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return { error: parsed.error.issues[0].message };
     const r = parsed.data;
@@ -97,7 +99,7 @@ export async function addShippingRuleAction(storeId: string, _prev: SettingsStat
 }
 
 export async function deleteShippingRuleAction(storeId: string, ruleId: string): Promise<void> {
-  const { user } = await requireStorePermission(storeId, "THEME_WRITE");
+  const { user } = await requireStorePermission(storeId, "SETTINGS_WRITE");
   await prisma.shippingRule.deleteMany({ where: { id: ruleId, storeId } });
   await logActivity({ storeId, actorUserId: user.id, action: "SHIPPING_RULE_DELETED", entityType: "ShippingRule", entityId: ruleId });
   revalidatePath(`/dashboard/stores/${storeId}/settings`);

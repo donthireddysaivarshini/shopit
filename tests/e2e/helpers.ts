@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, type Page } from "@playwright/test";
 
 /** Stores are served on their own host, also locally. Browsers resolve *.localhost by themselves. */
@@ -44,4 +45,37 @@ export async function signUp(page: Page, input: { name: string; email: string; p
   await page.getByRole("button", { name: "Continue" }).click();
   await page.waitForURL(/\/dashboard/, { timeout: 25_000 });
   await page.setExtraHTTPHeaders({});
+}
+
+export type StoreDetails = { storeName: string; legalName: string; email: string };
+/** The first step of the setup, for a seller without a GST number. */
+export async function fillStoreDetails(page: Page, storeId: string, d: StoreDetails): Promise<void> {
+  await page.goto(`/dashboard/stores/${storeId}/onboarding?step=1`);
+  await page.getByLabel("Store name").fill(d.storeName, { timeout: 25_000 });
+  await page.getByLabel(/^Legal name/).fill(d.legalName);
+  await page.getByLabel("Address", { exact: true }).fill("12, 100 Feet Road");
+  await page.getByLabel("City", { exact: true }).fill("Bengaluru");
+  await page.getByLabel("Pincode", { exact: true }).fill("560038");
+  await page.getByLabel("State", { exact: true }).selectOption({ label: "Karnataka" });
+  await page.getByLabel("Do you have a GST number?").selectOption("no");
+  await page.getByLabel("Email", { exact: true }).fill(d.email);
+  await page.getByLabel("Phone", { exact: true }).fill("9876543210");
+  await page.getByLabel("Who answers complaints").fill("Asha Rao");
+  await page.getByLabel("Their email or phone").fill(d.email);
+  await page.getByRole("button", { name: "Save store details" }).click();
+  await expect(page.getByText("Store details saved.")).toBeVisible({ timeout: 25_000 });
+}
+
+export async function createAndConfirmPolicies(page: Page, storeId: string): Promise<void> {
+  await page.goto(`/dashboard/stores/${storeId}/onboarding?step=5`);
+  await page.getByRole("button", { name: "Create my 5 policies" }).click({ timeout: 25_000 });
+  await expect(page.getByText(/store policies are published/)).toBeVisible({ timeout: 25_000 });
+  await page.getByLabel(/I have read the five policies/).check();
+  await page.getByRole("button", { name: "Confirm policies" }).click();
+  await expect(page.getByText("You have confirmed your policies.")).toBeVisible({ timeout: 25_000 });
+}
+
+/** For tests about other things: opens the store without the checklist, which onboarding and the demo walk through. */
+export function openStore(storeId: string): void {
+  execFileSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "tests/e2e/fixtures/open-store.ts", storeId]);
 }

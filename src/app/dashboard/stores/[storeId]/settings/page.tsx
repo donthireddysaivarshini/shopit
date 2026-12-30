@@ -6,7 +6,10 @@ import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
 import { getEdgeCname } from "@/lib/domains";
 import { MaintenanceForm } from "@/components/dashboard/maintenance-form";
-import { StoreNameForm } from "@/components/dashboard/store-name-form";
+import { SellerDetailsForm } from "@/components/dashboard/seller-details-form";
+import { SearchTextsForm } from "@/components/dashboard/search-texts-form";
+import { UnpublishButton } from "@/components/dashboard/publish-controls";
+import { loadSellerDetails } from "@/lib/seller-form";
 import { DomainForm, type DomainRow } from "@/components/dashboard/domain-form";
 import { StoreCustomFieldsForm } from "@/components/dashboard/store-custom-fields-form";
 import { StoreShippingForm } from "@/components/dashboard/store-shipping-form";
@@ -17,14 +20,15 @@ import { TaxSettingsForm } from "@/components/dashboard/tax-settings-form";
 
 export default async function StoreSettingsPage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
-  const ctx = await checkPagePermission(storeId, "DOMAINS_READ");
+  const ctx = await checkPagePermission(storeId, "SETTINGS_WRITE");
   if (!ctx.allowed) {
     return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="view store settings" />;
   }
   const { store, role } = ctx;
   const canEditDomains = hasStorePermission(role, "DOMAINS_WRITE");
 
-  const [storeFieldDefinitions, domains, taxSettings, shippingRules] = await Promise.all([
+  const [seller, storeFieldDefinitions, domains, taxSettings, shippingRules] = await Promise.all([
+    loadSellerDetails(store),
     prisma.customFieldDefinition.findMany({
       where: { storeId, scope: "STORE" },
       orderBy: { sortOrder: "asc" },
@@ -56,21 +60,25 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
       <h1 className="text-3xl font-extrabold text-neutral-900">Settings</h1>
 
       <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
-        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">General</h2>
-        <StoreNameForm storeId={storeId} name={store.name} />
+        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Store details</h2>
+        <SellerDetailsForm storeId={storeId} values={seller} />
         <p className="mt-4 text-sm text-neutral-500">
           Subdomain: <span className="font-mono">{storefrontHostLabel(store.subdomain)}</span>
         </p>
       </section>
 
-      {hasStorePermission(role, "THEME_WRITE") && (
-        <section className="rounded-2xl border border-neutral-200 bg-white p-6">
-          <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Opening</h2>
-          <MaintenanceForm storeId={storeId} on={store.maintenanceMode} message={store.maintenanceMessage ?? ""} />
-        </section>
-      )}
+      <section className="rounded-2xl border border-neutral-200 bg-white p-6">
+        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Search engines</h2>
+        <SearchTextsForm storeId={storeId} title={store.seoTitle ?? ""} description={store.seoDescription ?? ""} storeName={store.name} />
+      </section>
 
-      <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
+      <section className="rounded-2xl border border-neutral-200 bg-white p-6">
+        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Opening</h2>
+        <MaintenanceForm storeId={storeId} on={store.maintenanceMode} message={store.maintenanceMessage ?? ""} />
+        {store.status === "ACTIVE" && hasStorePermission(role, "BILLING_MANAGE") && <div className="mt-6 border-t border-neutral-200 pt-6"><UnpublishButton storeId={storeId} /></div>}
+      </section>
+
+      <section id="domains" className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Custom domains &amp; SSL</h2>
         {canEditDomains ? (
           <DomainForm storeId={storeId} domains={domainRows} edgeCname={getEdgeCname()} />
@@ -110,8 +118,6 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
           storeId={storeId}
           initial={{
             gstin: taxSettings?.gstin ?? "",
-            legalName: taxSettings?.legalName ?? "",
-            stateCode: taxSettings?.stateCode ?? "",
             isCompositionScheme: taxSettings?.isCompositionScheme ?? false,
             pricesIncludeTax: taxSettings?.pricesIncludeTax ?? true,
             defaultTax: taxSettings ? taxChoiceValue({ taxClassKey: taxSettings.defaultTaxClassKey, gstRatePercent: taxSettings.defaultGstRatePercent }) : "",
@@ -122,7 +128,7 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
       </section>
 
       <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
-        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Store details</h2>
+        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Your own fields</h2>
         <StoreCustomFieldsForm storeId={storeId} definitions={storeFieldDefinitions} values={store.customFields} />
       </section>
 

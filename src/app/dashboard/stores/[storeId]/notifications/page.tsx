@@ -8,7 +8,7 @@ import { readNotificationSettings } from "@/lib/store-settings";
 
 export default async function NotificationsPage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
-  const ctx = await checkPagePermission(storeId, "THEME_WRITE");
+  const ctx = await checkPagePermission(storeId, "SETTINGS_WRITE");
   if (!ctx.allowed) return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="manage notifications" />;
   const [store, off, own, logs] = await Promise.all([
     prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { name: true, settings: true, profile: { select: { supportEmail: true } }, owner: { select: { email: true } } } }),

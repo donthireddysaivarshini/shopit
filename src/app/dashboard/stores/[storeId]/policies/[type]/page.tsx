@@ -5,11 +5,12 @@ import { TextPageForm } from "@/components/dashboard/text-page-form";
 import { updatePolicyPageAction } from "@/lib/actions/page-actions";
 import { checkPagePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
-import { generateDefaultPolicies, POLICY_TYPES } from "@/lib/policy-templates";
+import { POLICY_TYPES } from "@/lib/policy-templates";
+import { standardPolicies } from "@/lib/seller";
 
 export default async function EditPolicyPage({ params }: { params: Promise<{ storeId: string; type: string }> }) {
   const { storeId, type } = await params;
-  const ctx = await checkPagePermission(storeId, "THEME_WRITE");
+  const ctx = await checkPagePermission(storeId, "SETTINGS_WRITE");
   if (!ctx.allowed) return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="manage policies" />;
   const policyType = POLICY_TYPES.find((t) => t.type.toLowerCase() === type);
   if (!policyType) notFound();
@@ -18,7 +19,7 @@ export default async function EditPolicyPage({ params }: { params: Promise<{ sto
     prisma.storeProfile.findUnique({ where: { storeId } }),
   ]);
   const standard = profile?.supportEmail
-    ? generateDefaultPolicies({ storeName: ctx.store.name, businessLegalName: profile.businessLegalName, supportEmail: profile.supportEmail, supportPhone: profile.supportPhone, cityState: profile.stateName }).find((p) => p.type === policyType.type)
+    ? standardPolicies({ ...ctx.store, profile }).find((p) => p.type === policyType.type)
     : undefined;
   return (
     <div className="max-w-5xl space-y-6">

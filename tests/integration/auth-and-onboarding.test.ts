@@ -39,13 +39,17 @@ import {
   sendVerificationOtpAction,
 } from "@/lib/actions/auth-actions";
 import {
+  confirmPoliciesAction,
   generateOnboardingPoliciesAction,
   loadSampleProductsAction,
   publishStoreAction,
+  unpublishStoreAction,
   removeSampleProductsAction,
-  saveOnboardingBusinessAction,
-  saveOnboardingShippingAction,
 } from "@/lib/actions/onboarding-actions";
+import { updateStorePreferencesAction, updateStoreProfileAction, updateStoreShippingSettingsAction } from "@/lib/actions/store-actions";
+import { loadSellerTax } from "@/lib/checkout/quote";
+import { loadReadiness } from "@/lib/launch";
+import { storeMetadata } from "@/lib/storefront-seo";
 
 describe("Phase 4 Auth v2 & Onboarding Wizard (Integration)", () => {
   const suffix = `p4_${Date.now()}`;
@@ -116,7 +120,7 @@ describe("Phase 4 Auth v2 & Onboarding Wizard (Integration)", () => {
     await prisma.otpChallenge.deleteMany({ where: { target } });
   });
 
-  it("blocks store Go-Live until owner verifies email/phone and has >= 1 active product", async () => {
+  it("nobody goes live without a verified address and something to sell", async () => {
     mockedSessionUser.id = userId;
     mockedSessionUser.email = userEmail;
     mockedSessionUser.sessionVersion = 1;
@@ -165,47 +169,78 @@ describe("Phase 4 Auth v2 & Onboarding Wizard (Integration)", () => {
     const gstinPrefix = "27AAACP1234A1Z";
     const gstin = `${gstinPrefix}${computeGstinCheckDigit(gstinPrefix)}`;
 
-    const bizFd = new FormData();
-    bizFd.set("storeName", `Brand ${suffix}`);
-    bizFd.set("businessLegalName", "Brand Pvt Ltd");
-    bizFd.set("businessCategory", "Food & Beverage");
-    bizFd.set("gstin", gstin);
-    bizFd.set("city", "Pune");
-    bizFd.set("pincode", "411001");
-    const bizRes = await saveOnboardingBusinessAction(storeId, { error: null, success: null }, bizFd);
-    expect(bizRes.error).toBeNull();
+    const details = (over: Record<string, string> = {}) => {
+      const fd = new FormData();
+      const values = {
+        storeName: `Brand ${suffix}`, businessCategory: "Food & Beverage", businessLegalName: "Brand Pvt Ltd", addressLine: "4 Hill Road", city: "Pune", pincode: "411001", stateCode: "27", gstRegistered: "yes", gstin,
+        supportEmail: `help_${suffix}@test.local`, supportPhone: "9876543210", grievanceOfficerName: "Asha Rao", grievanceOfficerContact: "asha@brand.example", ...over,
+      };
+      for (const [k, v] of Object.entries(values)) fd.set(k, v);
+      return updateStoreProfileAction(storeId, { error: null }, fd);
+    };
+    expect((await details({ stateCode: "29" })).error).toMatch(/belongs to Maharashtra/);
+    expect((await details({ gstin: "" })).error).toMatch(/Enter your GST number/);
+    expect((await details({ pincode: "4110" })).error).toMatch(/pincode/);
+    expect((await details()).error).toBeNull();
+    // Invoices, checkout and the shop read the same number, also after it is taken away.
+    const seller = () => Promise.all([prisma.storeProfile.findUniqueOrThrow({ where: { storeId } }), prisma.taxSettings.findUniqueOrThrow({ where: { storeId } }), loadSellerTax(storeId)]);
+    expect(await seller()).toMatchObject([{ gstin, businessLegalName: "Brand Pvt Ltd", stateCode: "27" }, { gstin, legalName: "Brand Pvt Ltd", stateCode: "27" }, { chargesGst: true }]);
+    await details({ gstRegistered: "no" });
+    expect(await seller()).toMatchObject([{ gstin: null }, { gstin: null }, { chargesGst: false }]);
 
-    // Load 3 sample products, verify count, then remove and reload
-    const loadRes = await loadSampleProductsAction(storeId);
-    expect(loadRes.error).toBeNull();
+    const publish = () => publishStoreAction(storeId, { error: null, success: null });
+    const open = async () => (await loadReadiness(storeId)).checks.filter((x) => x.requiredForLaunch && !x.passed).map((x) => x.id);
+
+    // Samples are for looking at, not for selling.
+    expect((await loadSampleProductsAction(storeId)).error).toBeNull();
     expect(await prisma.product.count({ where: { storeId, isSample: true } })).toBe(3);
-
+    expect(await open()).toEqual(["active_product", "no_samples", "payment_method", "policies", "shipping_setup"]);
+    expect((await publish()).error).toMatch(/Remove the 3 sample/);
     await removeSampleProductsAction(storeId);
     expect(await prisma.product.count({ where: { storeId, isSample: true } })).toBe(0);
+    const product = await prisma.product.create({ data: { storeId, name: "Coffee", slug: "coffee", description: "d", priceInPaise: 40000, inventory: 0 } });
+    const photo = await prisma.mediaAsset.create({ data: { storeId, url: "/coffee.webp" } });
+    await prisma.productMedia.create({ data: { storeId, productId: product.id, mediaId: photo.id, position: 0 } });
+    expect(await open()).toContain("active_product");
+    await prisma.product.update({ where: { id: product.id }, data: { inventory: 5 } });
+    expect(await open()).toEqual(["payment_method", "policies", "shipping_setup"]);
 
-    await loadSampleProductsAction(storeId);
-
-    // Policies & shipping
-    const polFd = new FormData();
-    polFd.set("supportEmail", `help_${suffix}@test.local`);
-    polFd.set("supportPhone", "9876543210");
-    polFd.set("whatsappNumber", "9876543210");
-    const polRes = await generateOnboardingPoliciesAction(storeId, { error: null, success: null }, polFd);
-    expect(polRes.error).toBeNull();
+    const cod = await prisma.merchantIntegration.create({ data: { storeId, provider: "COD", category: "PAYMENT", isEnabled: true } });
+    expect((await confirmPoliciesAction(storeId)).error).toMatch(/all five/);
+    expect((await generateOnboardingPoliciesAction(storeId)).error).toBeNull();
     expect(await prisma.policyPage.count({ where: { storeId, isPublished: true } })).toBe(5);
+    expect(await open()).toEqual(["policies", "shipping_setup"]);
+    expect((await confirmPoliciesAction(storeId)).error).toBeNull();
+    const charge = new FormData();
+    charge.set("flatShippingRupees", "49");
+    charge.set("freeShippingThresholdRupees", "999");
+    expect((await updateStoreShippingSettingsAction(storeId, { error: null }, charge)).error).toBeNull();
+    // The charge the checkout uses, and the standard text that names it.
+    expect(await prisma.store.findUniqueOrThrow({ where: { id: storeId } })).toMatchObject({ flatShippingInPaise: 4900, freeShippingThresholdInPaise: 99900, status: "DRAFT" });
+    const policy = async (slug: string) => (await prisma.policyPage.findUniqueOrThrow({ where: { storeId_slug: { storeId, slug } } })).contentMd;
+    expect(await policy("shipping-policy")).toMatch(/49.*free from.*999/);
+    expect(await policy("privacy-policy")).toContain("Grievance Contact: Asha Rao, asha@brand.example");
 
-    const shipFd = new FormData();
-    shipFd.set("originPincode", "411001");
-    shipFd.set("flatRateRupees", "49");
-    shipFd.set("freeAboveRupees", "999");
-    const shipRes = await saveOnboardingShippingAction(storeId, { error: null, success: null }, shipFd);
-    expect(shipRes.error).toBeNull();
+    expect(await open()).toEqual([]);
+    await prisma.merchantIntegration.update({ where: { id: cod.id }, data: { isEnabled: false } });
+    expect((await publish()).error).toMatch(/cash on delivery/);
+    await prisma.merchantIntegration.update({ where: { id: cod.id }, data: { isEnabled: true } });
+    expect((await publish()).error).toBeNull();
+    const live = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+    expect(live).toMatchObject({ status: "ACTIVE", publishedAt: expect.any(Date) });
 
-    // Publish store -> becomes ACTIVE
-    const pubRes = await publishStoreAction(storeId, { error: null, success: null });
-    expect(pubRes.error).toBeNull();
-    const publishedStore = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
-    expect(publishedStore.status).toBe("ACTIVE");
+    expect((await unpublishStoreAction(storeId)).error).toBeNull();
+    expect((await unpublishStoreAction(storeId)).error).toMatch(/not live/);
+    expect((await publish()).error).toBeNull();
+    expect((await prisma.store.findUniqueOrThrow({ where: { id: storeId } })).publishedAt).toEqual(live.publishedAt);
+
+    // The search texts change nothing else, and are used by the shop.
+    const seo = new FormData();
+    seo.set("seoTitle", "Fresh coffee from Pune");
+    seo.set("seoDescription", "Roasted each morning.");
+    expect((await updateStorePreferencesAction(storeId, { error: null }, seo)).error).toBeNull();
+    expect(await storeMetadata(live.subdomain)).toMatchObject({ title: { default: "Fresh coffee from Pune" }, description: "Roasted each morning." });
+    expect(await prisma.store.findUniqueOrThrow({ where: { id: storeId } })).toMatchObject({ maintenanceMode: false, status: "ACTIVE" });
   },
   30_000
   );

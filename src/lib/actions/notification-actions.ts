@@ -37,7 +37,7 @@ const textSchema = z.object({ subject: z.string().trim().min(3, "Write a subject
 });
 
 export async function updateNotificationSettingAction(storeId: string, eventType: string, enabled: boolean): Promise<NotificationResult> {
-  return guarded(storeId, "THEME_WRITE", async () => {
+  return guarded(storeId, "SETTINGS_WRITE", async () => {
     const type = known(eventType);
     if (!storeEmail(type).optional) throw new Refused("This email cannot be switched off.");
     const emailEnabled = enabled === true;
@@ -46,7 +46,7 @@ export async function updateNotificationSettingAction(storeId: string, eventType
 }
 
 export async function updateSenderAction(storeId: string, input: { senderName: string; replyTo: string; alertEmail: string }): Promise<NotificationResult> {
-  return guarded(storeId, "THEME_WRITE", async (user) => {
+  return guarded(storeId, "SETTINGS_WRITE", async (user) => {
     const mail = (label: string) => z.string().trim().toLowerCase().refine((v) => v === "" || z.email().safeParse(v).success, `Enter a valid ${label}.`);
     const notifications = z.object({ senderName: z.string().trim().max(60, "The name can have at most 60 letters."), replyTo: mail("address for answers"), alertEmail: mail("address for your alerts") }).parse(input);
     await prisma.$transaction(async (tx) => {
@@ -59,7 +59,7 @@ export async function updateSenderAction(storeId: string, input: { senderName: s
 }
 
 export async function saveNotificationTemplateAction(storeId: string, eventType: string, input: { subject: string; body: string }): Promise<NotificationResult> {
-  return guarded(storeId, "THEME_WRITE", async (user) => {
+  return guarded(storeId, "SETTINGS_WRITE", async (user) => {
     const type = known(eventType);
     if (storeEmail(type).audience !== "CUSTOMER") throw new Refused("Only the texts for customers can be changed.");
     const texts = textSchema.parse(input);
@@ -70,7 +70,7 @@ export async function saveNotificationTemplateAction(storeId: string, eventType:
 }
 
 export async function resetNotificationTemplateAction(storeId: string, eventType: string): Promise<NotificationResult> {
-  return guarded(storeId, "THEME_WRITE", async () => {
+  return guarded(storeId, "SETTINGS_WRITE", async () => {
     await prisma.notificationTemplate.deleteMany({ where: { storeId, eventType: known(eventType), channel: "EMAIL" } });
     return { message: "The first text is back." };
   });
@@ -78,7 +78,7 @@ export async function resetNotificationTemplateAction(storeId: string, eventType
 
 export async function previewNotificationAction(storeId: string, eventType: string, input: { subject: string; body: string }): Promise<NotificationResult & { subject?: string; html?: string }> {
   let shown = {};
-  const result = await guarded(storeId, "THEME_WRITE", async () => {
+  const result = await guarded(storeId, "SETTINGS_WRITE", async () => {
     const { subject, html } = await renderSample(storeId, known(eventType), textSchema.parse(input));
     shown = { subject, html };
   });
@@ -87,7 +87,7 @@ export async function previewNotificationAction(storeId: string, eventType: stri
 
 /** Only to the person who asks, so nobody can send mail to strangers with it. */
 export async function sendTestNotificationAction(storeId: string, eventType: string): Promise<NotificationResult> {
-  return guarded(storeId, "THEME_WRITE", async (user) => {
+  return guarded(storeId, "SETTINGS_WRITE", async (user) => {
     const type = known(eventType);
     const { email } = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { email: true } });
     if (!email) throw new Refused("Your account has no email address.");

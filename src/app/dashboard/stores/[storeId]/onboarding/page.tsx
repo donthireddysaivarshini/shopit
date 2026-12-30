@@ -2,8 +2,9 @@ import { checkPagePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
 import { getStorefrontUrl } from "@/lib/storefront-url";
 import { parseStoreTheme } from "@/lib/theme";
-import { countProductsWithoutGst } from "@/lib/gst/readiness";
-import { computeStoreReadiness } from "@/lib/onboarding";
+import { loadReadiness } from "@/lib/launch";
+import { getStoreCheckoutPaymentOptions } from "@/lib/payments/integrations";
+import { loadSellerDetails } from "@/lib/seller-form";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { OnboardingWizard } from "@/components/dashboard/onboarding-wizard";
 
@@ -22,7 +23,10 @@ export default async function OnboardingPage({
     return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="run store setup wizard" />;
   }
 
-  const [profile, owner, activeProductCount, sampleProductCount, policies, templates] = await Promise.all([
+  const [readiness, seller, methods, profile, owner, activeProductCount, sampleProductCount, policies, templates] = await Promise.all([
+    loadReadiness(storeId),
+    loadSellerDetails(ctx.store),
+    getStoreCheckoutPaymentOptions(storeId, 100_000),
     prisma.storeProfile.findUnique({ where: { storeId } }),
     prisma.user.findUnique({
       where: { id: ctx.store.ownerId },
@@ -40,17 +44,6 @@ export default async function OnboardingPage({
       select: { id: true, key: true, name: true, description: true },
     }),
   ]);
-
-  const checklist = (profile?.checklistState as Record<string, unknown> | null) ?? {};
-  const ownerVerified = Boolean(owner?.emailVerified || owner?.phoneVerifiedAt);
-  const readiness = computeStoreReadiness({
-    ownerVerified,
-    activeProductCount,
-    policyCount: policies.length,
-    hasSupportContact: Boolean(profile?.supportEmail || profile?.whatsappNumber),
-    hasShippingConfigured: Boolean(checklist.shipping),
-    productsWithoutGst: await countProductsWithoutGst(storeId),
-  });
 
   const requestedStep = Number(sp.step);
   const initialStep =
@@ -76,24 +69,9 @@ export default async function OnboardingPage({
       ownerPhone={owner?.phone ?? ""}
       emailVerified={Boolean(owner?.emailVerified)}
       phoneVerified={Boolean(owner?.phoneVerifiedAt)}
-      profile={{
-        businessLegalName: profile?.businessLegalName ?? "",
-        businessCategory: profile?.businessCategory ?? "General Retail",
-        gstin: profile?.gstin ?? "",
-        stateName: profile?.stateName ?? "",
-        supportEmail: profile?.supportEmail ?? owner?.email ?? "",
-        supportPhone: profile?.supportPhone ?? owner?.phone ?? "",
-        whatsappNumber: profile?.whatsappNumber ?? owner?.phone ?? "",
-        registeredAddress: (profile?.registeredAddress as {
-          addressLine?: string;
-          city?: string;
-          pincode?: string;
-        } | null) ?? { addressLine: "", city: "", pincode: "" },
-        checklistState: checklist as {
-          payments?: { codEnabled?: boolean; onlineEnabled?: boolean };
-          shipping?: { originPincode?: string; flatRateInPaise?: number; freeAboveInPaise?: number };
-        },
-      }}
+      seller={{ ...seller, supportEmail: seller.supportEmail || owner?.email || "", supportPhone: seller.supportPhone || owner?.phone || "" }}
+      paymentMethods={methods.map((m) => ({ label: m.label, description: m.description }))}
+      shipping={{ flatShippingInPaise: ctx.store.flatShippingInPaise, freeShippingThresholdInPaise: ctx.store.freeShippingThresholdInPaise }}
       activeProductCount={activeProductCount}
       sampleProductCount={sampleProductCount}
       policies={policies}

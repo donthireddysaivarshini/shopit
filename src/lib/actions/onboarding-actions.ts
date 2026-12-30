@@ -8,13 +8,13 @@ import { setProductPhotosFromUrlsTx } from "@/lib/media";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
-import { countProductsWithoutGst } from "@/lib/gst/readiness";
-import { validateGstin, normalizeIndianPhone } from "@/lib/gstin";
 import { themeSchema } from "@/lib/theme";
 import { syncLegacyLook, themeTag } from "@/lib/themes/store-themes";
 import { slugify } from "@/lib/store-resolution";
-import { getSampleProductsForCategory, computeStoreReadiness } from "@/lib/onboarding";
-import { generateDefaultPolicies } from "@/lib/policy-templates";
+import { loadReadiness } from "@/lib/launch";
+import { getSampleProductsForCategory } from "@/lib/onboarding";
+import { POLICY_TYPES } from "@/lib/policy-templates";
+import { refreshStandardPoliciesTx, rememberTx } from "@/lib/seller";
 import type { Prisma, ProductCardStyle } from "@/generated/prisma/client";
 
 export type OnboardingActionState = {
@@ -23,105 +23,6 @@ export type OnboardingActionState = {
 };
 
 const CARD_STYLES: ProductCardStyle[] = ["MINIMAL", "IMAGE_FOCUSED", "QUICK_ADD", "DETAILED"];
-
-async function getChecklistJson(storeId: string): Promise<Record<string, unknown>> {
-  const profile = await prisma.storeProfile.findUnique({
-    where: { storeId },
-    select: { checklistState: true },
-  });
-  if (profile?.checklistState && typeof profile.checklistState === "object" && !Array.isArray(profile.checklistState)) {
-    return profile.checklistState as Record<string, unknown>;
-  }
-  return {};
-}
-
-export async function saveOnboardingBusinessAction(
-  storeId: string,
-  _prevState: OnboardingActionState,
-  formData: FormData
-): Promise<OnboardingActionState> {
-  void _prevState;
-  let actorId: string;
-  let currentStep = 1;
-  try {
-    const ctx = await requireStorePermission(storeId, "THEME_WRITE");
-    actorId = ctx.user.id;
-  } catch (err) {
-    if (err instanceof ForbiddenError) return { error: err.message, success: null };
-    throw err;
-  }
-
-  const storeName = String(formData.get("storeName") ?? "").trim();
-  const businessLegalName = String(formData.get("businessLegalName") ?? "").trim() || null;
-  const businessCategory = String(formData.get("businessCategory") ?? "").trim() || "General Retail";
-  const rawGstin = String(formData.get("gstin") ?? "").trim();
-  const addressLine = String(formData.get("addressLine") ?? "").trim();
-  const city = String(formData.get("city") ?? "").trim();
-  const pincode = String(formData.get("pincode") ?? "").trim();
-
-  if (pincode && !/^\d{6}$/.test(pincode)) {
-    return { error: "Enter a valid 6-digit pincode.", success: null };
-  }
-
-  let gstin: string | null = null;
-  let stateCode: string | null = null;
-  let stateName: string | null = null;
-
-  if (rawGstin) {
-    const gstCheck = validateGstin(rawGstin);
-    if (!gstCheck.valid) {
-      return { error: gstCheck.error ?? "Invalid GSTIN.", success: null };
-    }
-    gstin = gstCheck.normalized;
-    stateCode = gstCheck.stateCode;
-    stateName = gstCheck.stateName;
-  }
-
-  const existingProfile = await prisma.storeProfile.findUnique({
-    where: { storeId },
-    select: { onboardingStep: true },
-  });
-  currentStep = Math.max(existingProfile?.onboardingStep ?? 1, 2);
-
-  await prisma.$transaction(async (tx) => {
-    if (storeName) {
-      await tx.store.update({ where: { id: storeId }, data: { name: storeName } });
-    }
-    await tx.storeProfile.upsert({
-      where: { storeId },
-      create: {
-        storeId,
-        businessLegalName,
-        businessCategory,
-        gstin,
-        stateCode,
-        stateName,
-        registeredAddress: { addressLine, city, pincode },
-        onboardingStep: currentStep,
-      },
-      update: {
-        businessLegalName,
-        businessCategory,
-        gstin,
-        stateCode,
-        stateName,
-        registeredAddress: { addressLine, city, pincode },
-        onboardingStep: currentStep,
-      },
-    });
-  });
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "ONBOARDING_BUSINESS_SAVED",
-    entityType: "StoreProfile",
-    metadata: { businessCategory, hasGstin: Boolean(gstin) },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/onboarding`);
-  return { error: null, success: "Business details saved." };
-}
 
 export async function saveOnboardingBrandAction(
   storeId: string,
@@ -318,193 +219,47 @@ export async function removeSampleProductsAction(storeId: string): Promise<Onboa
   return { error: null, success: "Sample products removed." };
 }
 
-export async function saveOnboardingPaymentsAction(
-  storeId: string,
-  _prevState: OnboardingActionState,
-  formData: FormData
-): Promise<OnboardingActionState> {
-  void _prevState;
-  let actorId: string;
+/** Writes the five standard policies from the details of the store. Texts of the merchant are not changed. */
+export async function generateOnboardingPoliciesAction(storeId: string): Promise<OnboardingActionState> {
   try {
-    const ctx = await requireStorePermission(storeId, "THEME_WRITE");
-    actorId = ctx.user.id;
-  } catch (err) {
-    if (err instanceof ForbiddenError) return { error: err.message, success: null };
-    throw err;
-  }
-
-  const codEnabled = formData.get("codEnabled") === "on";
-  const onlineEnabled = formData.get("onlineEnabled") === "on";
-  if (!codEnabled && !onlineEnabled) {
-    return { error: "Enable at least one checkout method (Online or COD).", success: null };
-  }
-
-  const prevChecklist = await getChecklistJson(storeId);
-  const existingProfile = await prisma.storeProfile.findUnique({
-    where: { storeId },
-    select: { onboardingStep: true },
-  });
-
-  const nextChecklist: Prisma.InputJsonObject = {
-    ...prevChecklist,
-    payments: { codEnabled, onlineEnabled },
-  } as Prisma.InputJsonObject;
-
-  await prisma.storeProfile.upsert({
-    where: { storeId },
-    create: { storeId, checklistState: nextChecklist, onboardingStep: 5 },
-    update: {
-      checklistState: nextChecklist,
-      onboardingStep: Math.max(existingProfile?.onboardingStep ?? 1, 5),
-    },
-  });
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "ONBOARDING_PAYMENTS_SAVED",
-    entityType: "StoreProfile",
-    metadata: { codEnabled, onlineEnabled },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/onboarding`);
-  return { error: null, success: "Payment preferences saved." };
-}
-
-export async function generateOnboardingPoliciesAction(
-  storeId: string,
-  _prevState: OnboardingActionState,
-  formData: FormData
-): Promise<OnboardingActionState> {
-  void _prevState;
-  let actorId: string;
-  let storeName = "";
-  try {
-    const ctx = await requireStorePermission(storeId, "THEME_WRITE");
-    actorId = ctx.user.id;
-    storeName = ctx.store.name;
-  } catch (err) {
-    if (err instanceof ForbiddenError) return { error: err.message, success: null };
-    throw err;
-  }
-
-  const supportEmail = String(formData.get("supportEmail") ?? "").trim();
-  const rawPhone = String(formData.get("supportPhone") ?? "").trim();
-  const rawWhatsapp = String(formData.get("whatsappNumber") ?? "").trim();
-
-  if (!supportEmail || !supportEmail.includes("@")) {
-    return { error: "Enter a valid support email address.", success: null };
-  }
-
-  const supportPhone = rawPhone ? (normalizeIndianPhone(rawPhone) ?? rawPhone) : null;
-  const whatsappNumber = rawWhatsapp ? (normalizeIndianPhone(rawWhatsapp) ?? rawWhatsapp) : null;
-
-  const profile = await prisma.storeProfile.findUnique({ where: { storeId } });
-  const generated = generateDefaultPolicies({
-    storeName,
-    businessLegalName: profile?.businessLegalName,
-    supportEmail,
-    supportPhone,
-    cityState: profile?.stateName,
-  });
-
-  await prisma.$transaction(async (tx) => {
-    await tx.storeProfile.upsert({
-      where: { storeId },
-      create: {
-        storeId,
-        supportEmail,
-        supportPhone,
-        whatsappNumber,
-        onboardingStep: 6,
-      },
-      update: {
-        supportEmail,
-        supportPhone,
-        whatsappNumber,
-        onboardingStep: Math.max(profile?.onboardingStep ?? 1, 6),
-      },
+    const { user } = await requireStorePermission(storeId, "SETTINGS_WRITE");
+    const count = await prisma.$transaction(async (tx) => {
+      const written = await refreshStandardPoliciesTx(tx, storeId, true);
+      await reachStepTx(tx, storeId, 5);
+      return written;
     });
-
-    const written = await tx.policyPage.findMany({ where: { storeId, isCustomised: true }, select: { slug: true } });
-    for (const { slug, type, title, contentMd } of generated.filter((g) => !written.some((w) => w.slug === g.slug))) {
-      const data = { policyType: type, title, contentMd, isPublished: true };
-      await tx.policyPage.upsert({ where: { storeId_slug: { storeId, slug } }, create: { ...data, storeId, slug }, update: data });
-    }
-  });
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "ONBOARDING_POLICIES_GENERATED",
-    entityType: "PolicyPage",
-    metadata: { count: generated.length },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/onboarding`);
-  return { error: null, success: "Support contact saved and your store policies published. Text you wrote yourself was not changed." };
-}
-
-export async function saveOnboardingShippingAction(
-  storeId: string,
-  _prevState: OnboardingActionState,
-  formData: FormData
-): Promise<OnboardingActionState> {
-  void _prevState;
-  let actorId: string;
-  try {
-    const ctx = await requireStorePermission(storeId, "THEME_WRITE");
-    actorId = ctx.user.id;
+    const total = await prisma.policyPage.count({ where: { storeId, isPublished: true } });
+    if (total === 0) return { error: "Fill in your store details in step 1 first. The policies need your contact email.", success: null };
+    await logActivity({ storeId, actorUserId: user.id, action: "ONBOARDING_POLICIES_GENERATED", entityType: "PolicyPage", metadata: { count } });
+    revalidatePath(`/dashboard/stores/${storeId}/onboarding`);
+    return { error: null, success: "Your store policies are published. Text you wrote yourself was not changed." };
   } catch (err) {
     if (err instanceof ForbiddenError) return { error: err.message, success: null };
     throw err;
   }
+}
 
-  const originPincode = String(formData.get("originPincode") ?? "").trim();
-  const flatRateRupees = Number(formData.get("flatRateRupees") ?? 0);
-  const freeAboveRupees = Number(formData.get("freeAboveRupees") ?? 0);
-
-  if (!/^\d{6}$/.test(originPincode)) {
-    return { error: "Enter a valid 6-digit dispatch pincode.", success: null };
+/** The merchant says that they have read the texts; nobody else can know. */
+export async function confirmPoliciesAction(storeId: string): Promise<OnboardingActionState> {
+  try {
+    const { user } = await requireStorePermission(storeId, "SETTINGS_WRITE");
+    if ((await prisma.policyPage.count({ where: { storeId, isPublished: true, slug: { in: POLICY_TYPES.map((p) => p.slug) } } })) < POLICY_TYPES.length) return { error: "Publish all five policies first.", success: null };
+    await prisma.$transaction(async (tx) => {
+      await rememberTx(tx, storeId, { policiesConfirmed: true });
+      await reachStepTx(tx, storeId, 6);
+    });
+    await logActivity({ storeId, actorUserId: user.id, action: "POLICIES_CONFIRMED", entityType: "PolicyPage" });
+    revalidatePath(`/dashboard/stores/${storeId}/onboarding`);
+    return { error: null, success: "Thank you, confirmed." };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message, success: null };
+    throw err;
   }
-  if (!Number.isFinite(flatRateRupees) || flatRateRupees < 0 || !Number.isFinite(freeAboveRupees) || freeAboveRupees < 0) {
-    return { error: "Shipping rates must be zero or positive numbers.", success: null };
-  }
+}
 
-  const prevChecklist = await getChecklistJson(storeId);
-  const existingProfile = await prisma.storeProfile.findUnique({
-    where: { storeId },
-    select: { onboardingStep: true },
-  });
-
-  const nextChecklist: Prisma.InputJsonObject = {
-    ...prevChecklist,
-    shipping: {
-      originPincode,
-      flatRateInPaise: Math.round(flatRateRupees * 100),
-      freeAboveInPaise: Math.round(freeAboveRupees * 100),
-    },
-  } as Prisma.InputJsonObject;
-
-  await prisma.storeProfile.upsert({
-    where: { storeId },
-    create: { storeId, checklistState: nextChecklist, onboardingStep: 7 },
-    update: {
-      checklistState: nextChecklist,
-      onboardingStep: Math.max(existingProfile?.onboardingStep ?? 1, 7),
-    },
-  });
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "ONBOARDING_SHIPPING_SAVED",
-    entityType: "StoreProfile",
-    metadata: { originPincode, flatRateRupees },
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/onboarding`);
-  return { error: null, success: "Shipping configuration saved." };
+/** Where the wizard opens next time. */
+async function reachStepTx(tx: Prisma.TransactionClient, storeId: string, step: number): Promise<void> {
+  await tx.storeProfile.updateMany({ where: { storeId, onboardingStep: { lt: step } }, data: { onboardingStep: step } });
 }
 
 export async function publishStoreAction(
@@ -513,11 +268,9 @@ export async function publishStoreAction(
 ): Promise<OnboardingActionState> {
   void _prevState;
   let actorId: string;
-  let ownerId: string;
   try {
     const ctx = await requireStorePermission(storeId, "BILLING_MANAGE");
     actorId = ctx.user.id;
-    ownerId = ctx.store.ownerId;
     // Only the platform lifts a suspension; a closed store is reopened in its settings.
     if (ctx.store.status === "SUSPENDED") {
       return {
@@ -532,41 +285,13 @@ export async function publishStoreAction(
     throw err;
   }
 
-  const [owner, activeProductCount, policyCount, profile] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: ownerId },
-      select: { emailVerified: true, phoneVerifiedAt: true },
-    }),
-    prisma.product.count({ where: { storeId, isActive: true, deletedAt: null } }),
-    prisma.policyPage.count({ where: { storeId, isPublished: true } }),
-    prisma.storeProfile.findUnique({ where: { storeId } }),
-  ]);
-
-  const checklist = (profile?.checklistState as Record<string, unknown> | null) ?? {};
-  const readiness = computeStoreReadiness({
-    ownerVerified: Boolean(owner?.emailVerified || owner?.phoneVerifiedAt),
-    activeProductCount,
-    policyCount,
-    hasSupportContact: Boolean(profile?.supportEmail || profile?.whatsappNumber),
-    hasShippingConfigured: Boolean(checklist.shipping),
-    productsWithoutGst: await countProductsWithoutGst(storeId),
-  });
-
-  if (!readiness.canGoLive) {
-    const blockers = readiness.checks
-      .filter((c) => c.requiredForLaunch && !c.passed)
-      .map((c) => c.label)
-      .join(" ");
-    return { error: `Cannot publish yet: ${blockers}`, success: null };
-  }
+  const { canGoLive, checks } = await loadReadiness(storeId);
+  if (!canGoLive) return { error: `Not possible yet: ${checks.filter((c) => c.requiredForLaunch && !c.passed).map((c) => c.label).join(". ")}.`, success: null };
 
   await prisma.$transaction(async (tx) => {
     await tx.store.updateMany({ where: { id: storeId, status: { not: "SUSPENDED" } }, data: { status: "ACTIVE" } });
-    await tx.storeProfile.upsert({
-      where: { storeId },
-      create: { storeId, onboardingStep: 8, onboardingCompletedAt: new Date() },
-      update: { onboardingStep: 8, onboardingCompletedAt: new Date() },
-    });
+    await tx.store.updateMany({ where: { id: storeId, publishedAt: null }, data: { publishedAt: new Date() } });
+    await tx.storeProfile.update({ where: { storeId }, data: { onboardingStep: 8, onboardingCompletedAt: new Date() } });
   });
 
   await logActivity({
@@ -580,4 +305,20 @@ export async function publishStoreAction(
   revalidatePath(`/dashboard/stores/${storeId}`);
   revalidatePath(`/dashboard/stores/${storeId}/onboarding`);
   return { error: null, success: "Your store is now LIVE!" };
+}
+
+/** The store becomes private again; orders and data stay. Going live again asks for the same checklist. */
+export async function unpublishStoreAction(storeId: string): Promise<OnboardingActionState> {
+  try {
+    const { user } = await requireStorePermission(storeId, "BILLING_MANAGE");
+    const { count } = await prisma.store.updateMany({ where: { id: storeId, status: "ACTIVE" }, data: { status: "DRAFT" } });
+    if (count === 0) return { error: "This store is not live.", success: null };
+    await logActivity({ storeId, actorUserId: user.id, action: "STORE_UNPUBLISHED", entityType: "Store", entityId: storeId });
+    revalidatePath(`/dashboard/stores/${storeId}`, "layout");
+    revalidatePath("/storefront", "layout");
+    return { error: null, success: "Your store is private now. Shoppers cannot open it." };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message, success: null };
+    throw err;
+  }
 }
