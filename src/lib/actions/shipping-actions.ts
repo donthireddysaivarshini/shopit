@@ -1,7 +1,11 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import type { Prisma } from "@/generated/prisma/client";
+import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
+import { encryptSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
@@ -10,92 +14,65 @@ import { OrderError, type Actor } from "@/lib/orders/service";
 import { createShipment, moveShipment } from "@/lib/orders/shipments";
 import { RefundError } from "@/lib/payments/refunds";
 import type { StorePermission } from "@/lib/rbac";
+import { getWebhookOrigin } from "@/lib/request-origin";
+import { ShiprocketShippingProvider } from "@/lib/shipping/shiprocket";
+import { syncShipment, TRACKED_PROVIDERS } from "@/lib/shipping/tracking";
 import { validateTrackingUrl } from "@/lib/shipping/guards";
 import {
   buildShippingAdapter,
+  courierSecretContext,
   decryptShippingCredentials,
   encryptShippingCredentials,
   maskShippingCredentials,
-  SUPPORTED_SHIPPING_PROVIDERS,
 } from "@/lib/shipping/registry";
 import type { ShippingProviderKey } from "@/lib/shipping/types";
 
-export async function saveShippingIntegrationAction(
-  storeId: string,
-  providerRaw: string,
-  _prev: { error: string | null; success: string | null },
-  formData: FormData
-): Promise<{ error: string | null; success: string | null }> {
-  let actorId: string;
+export type CourierFormState = { error: string | null; success: string | null; /** Shown once. */ webhook?: { url: string; key: string } };
+
+/** Delhivery comes later (blueprint Phase 18), so it cannot be switched on. */
+const OFFERED: ShippingProviderKey[] = ["SHIPROCKET", "SELF_SHIP", "MOCK"];
+
+export async function saveShippingIntegrationAction(storeId: string, providerRaw: string, _prev: CourierFormState, formData: FormData): Promise<CourierFormState> {
+  void _prev;
+  const bad = (error: string): CourierFormState => ({ error, success: null });
+  let actorUserId: string;
   try {
-    const ctx = await requireStorePermission(storeId, "INTEGRATIONS_WRITE");
-    actorId = ctx.user.id;
+    actorUserId = (await requireStorePermission(storeId, "INTEGRATIONS_WRITE")).user.id;
   } catch (err) {
-    if (err instanceof ForbiddenError) return { error: err.message, success: null };
+    if (err instanceof ForbiddenError) return bad(err.message);
     throw err;
   }
-
   const provider = providerRaw.toUpperCase() as ShippingProviderKey;
-  if (
-    !SUPPORTED_SHIPPING_PROVIDERS.includes(provider) ||
-    (provider === "MOCK" && process.env.NODE_ENV === "production")
-  ) {
-    return { error: "Unsupported shipping provider.", success: null };
+  if (!OFFERED.includes(provider) || (provider === "MOCK" && process.env.NODE_ENV === "production")) return bad("Unsupported shipping provider.");
+  const isEnabled = ["on", "true"].includes(String(formData.get("isEnabled")));
+  const key = { storeId_provider: { storeId, provider } };
+  const known = await prisma.merchantIntegration.findUnique({ where: key });
+  let more: Prisma.MerchantIntegrationUncheckedUpdateInput = { credentialMask: maskShippingCredentials(provider, {}) };
+  let state: CourierFormState = { error: null, success: "Saved." };
+
+  if (provider === "SHIPROCKET") {
+    const old = known?.credentialsEnc ? decryptShippingCredentials(storeId, provider, known.credentialsEnc) : {};
+    const field = (name: string, max: number) => String(formData.get(name) ?? "").trim().slice(0, max) || String(old[name] ?? "");
+    const creds = { email: field("email", 254), password: field("password", 200), pickupLocation: field("pickupLocation", 100) };
+    if (!creds.email || !creds.password) return bad("Enter the email and password of your Shiprocket API user.");
+    // Keys that do not work are not saved (SH-02).
+    const adapter = new ShiprocketShippingProvider(creds);
+    const test = await adapter.testConnection();
+    if (!test.ok) return bad(test.message);
+    const pickups = await adapter.pickupNames().catch((): string[] => []);
+    if (creds.pickupLocation && pickups.length > 0 && !pickups.includes(creds.pickupLocation)) return bad("Shiprocket does not know this pickup address any more. Choose another one.");
+    const newKey = !known?.webhookSecretEnc || formData.get("renewWebhook") === "on" ? randomBytes(24).toString("hex") : null;
+    const webhookToken = known?.webhookToken ?? randomBytes(16).toString("hex");
+    more = {
+      credentialsEnc: encryptShippingCredentials(storeId, provider, creds), credentialMask: creds.email.replace(/^(.).*(@.*)$/, "$1***$2"), publicConfig: { pickups, pickupLocation: creds.pickupLocation }, webhookToken,
+      ...(newKey ? { webhookSecretEnc: encryptSecret(newKey, courierSecretContext(storeId, provider)) } : {}), isTestMode: false, lastTestedAt: new Date(), lastTestStatus: "OK", lastTestError: null, consecutiveFailures: 0,
+    };
+    state = { error: null, success: test.message, ...(newKey ? { webhook: { url: `${getWebhookOrigin()}/api/webhooks/courier/${webhookToken}`, key: newKey } } : {}) };
   }
-
-  const isEnabled = formData.get("isEnabled") === "on" || formData.get("isEnabled") === "true";
-  const isTestMode = formData.get("isTestMode") !== "false";
-  const existing = await prisma.merchantIntegration.findUnique({
-    where: { storeId_provider: { storeId, provider } },
-  });
-
-  let creds: Record<string, unknown> = {};
-  if (provider === "DELHIVERY") {
-    const prev = existing?.credentialsEnc ? decryptShippingCredentials(storeId, provider, existing.credentialsEnc) : {};
-    const apiToken = String(formData.get("apiToken") ?? "").trim() || String(prev.apiToken ?? "");
-    const warehouseName = String(formData.get("warehouseName") ?? "").trim() || String(prev.warehouseName ?? "");
-    if (!apiToken || !warehouseName) {
-      return { error: "Delhivery API Token and Warehouse Name are required.", success: null };
-    }
-    creds = { apiToken, warehouseName, pickupPincode: String(formData.get("pickupPincode") ?? prev.pickupPincode ?? "") };
-  } else if (provider === "SHIPROCKET") {
-    const prev = existing?.credentialsEnc ? decryptShippingCredentials(storeId, provider, existing.credentialsEnc) : {};
-    const email = String(formData.get("email") ?? "").trim() || String(prev.email ?? "");
-    const password = String(formData.get("password") ?? "").trim() || String(prev.password ?? "");
-    if (!email || !password) {
-      return { error: "Shiprocket API email and password are required.", success: null };
-    }
-    creds = { email, password, pickupLocation: String(formData.get("pickupLocation") ?? prev.pickupLocation ?? "Primary") };
-  }
-
-  const credentialsEnc =
-    provider === "SELF_SHIP" || provider === "MOCK" ? "" : encryptShippingCredentials(storeId, provider, creds);
-  const credentialMask = maskShippingCredentials(provider, creds);
-
-  await prisma.merchantIntegration.upsert({
-    where: { storeId_provider: { storeId, provider } },
-    create: {
-      storeId,
-      provider,
-      category: "SHIPPING",
-      isEnabled,
-      isTestMode,
-      credentialsEnc,
-      credentialMask,
-    },
-    update: { isEnabled, isTestMode, credentialsEnc, credentialMask },
-  });
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: "SHIPPING_INTEGRATION_SAVED",
-    entityType: "MerchantIntegration",
-    metadata: { provider, isEnabled, isTestMode },
-  });
-
+  await prisma.merchantIntegration.upsert({ where: key, create: { ...(more as Prisma.MerchantIntegrationUncheckedCreateInput), storeId, provider, category: "SHIPPING", isEnabled }, update: { ...more, isEnabled } });
+  await logActivity({ storeId, actorUserId, action: "SHIPPING_INTEGRATION_SAVED", entityType: "MerchantIntegration", metadata: { provider, isEnabled } });
   revalidatePath(`/dashboard/stores/${storeId}/integrations`);
-  return { error: null, success: `${provider} shipping settings saved.` };
+  return state;
 }
 
 export async function testShippingIntegrationAction(
@@ -153,8 +130,21 @@ export async function createOrderShipmentAction(storeId: string, orderId: string
 /** Steps staff report for a parcel. */
 export async function updateShipmentStatusAction(storeId: string, shipmentId: string, to: string): Promise<{ ok: boolean; error?: string }> {
   return asStaff(storeId, "ORDERS_FULFILL", true, async (actor) => {
+    const parcel = await prisma.shipment.findFirst({ where: { id: shipmentId, storeId }, select: { provider: true } });
+    // The courier reports its own steps; a guess of ours would be wrong news to the shopper.
+    if (to !== "CANCELLED" && parcel && TRACKED_PROVIDERS.includes(parcel.provider)) throw new OrderError("This courier reports the steps itself. Use \"Ask for news\".");
     await moveShipment({ storeId, shipmentId, to: z.enum(["PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "UNDELIVERED", "RTO_INITIATED", "RTO_DELIVERED", "CANCELLED", "LOST"]).parse(to), actor });
     return {};
+  });
+}
+
+export async function refreshShipmentTrackingAction(storeId: string, shipmentId: string): Promise<{ ok: boolean; error?: string; message?: string }> {
+  return asStaff(storeId, "ORDERS_READ", true, async () => {
+    const parcel = await prisma.shipment.findFirst({ where: { id: shipmentId, storeId }, select: { id: true } });
+    if (!parcel) throw new OrderError("Parcel not found.");
+    if (!(await allowAttempt("tracking", null, { key: shipmentId, limit: 6, windowSeconds: 600 }))) throw new OrderError(TOO_MANY);
+    if (!(await syncShipment(shipmentId))) throw new OrderError("The courier did not answer. We ask again by ourselves.");
+    return { message: "The news of the courier is up to date." };
   });
 }
 

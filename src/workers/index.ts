@@ -7,6 +7,7 @@ import { releaseAbandonedCheckouts } from "../lib/orders/abandoned";
 import { finishWaitingShipments } from "../lib/orders/shipments";
 import { findLatePayments, settlePendingOrders, settlePendingRefunds } from "../lib/payments/reconcile";
 import { processWebhookEvent, sweepWebhookEvents } from "../lib/payments/webhooks";
+import { syncDueShipments, syncShipment } from "../lib/shipping/tracking";
 import { refreshAllCollections } from "../lib/catalog/collections";
 import { runProductImport } from "../lib/catalog/product-import";
 import { getQueue, SHOPIT_QUEUES, WORKER_HEARTBEAT_KEY, type NotificationJobData, type SystemPingJobData } from "../lib/queues";
@@ -54,6 +55,8 @@ async function startWorker() {
     SHOPIT_QUEUES.MAINTENANCE,
     async (job: Job) => {
       if (job.name === "inventory.releaseExpired") return { ...(await releaseAbandonedCheckouts()), parcels: await finishWaitingShipments() };
+      if (job.name === "shipment.syncDue") return syncDueShipments();
+      if (job.name === "shipment.syncTracking") return syncShipment(String((job.data as { shipmentId?: string }).shipmentId));
       if (job.name === "collection.refresh") return refreshAllCollections();
       return null;
     },
@@ -70,6 +73,7 @@ async function startWorker() {
     { every: 60 * 60_000 },
     { name: "collection.refresh", data: {} }
   );
+  await getQueue(SHOPIT_QUEUES.MAINTENANCE)?.upsertJobScheduler("shipment.syncDue", { every: 60 * 60_000 }, { name: "shipment.syncDue", data: {} });
 
   // Imports can take minutes, so they have their own lane and do not delay stock releases.
   const importWorker = new Worker<{ jobId: string }>(

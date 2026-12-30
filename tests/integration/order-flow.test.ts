@@ -29,7 +29,6 @@ import { GET as creditNotePdf } from "@/app/api/stores/[storeId]/credit-notes/[c
 import { GET as invoiceFile } from "@/app/api/stores/[storeId]/invoices/[orderId]/pdf/route";
 import { GET as shopperInvoice } from "@/app/api/storefront/[subdomain]/orders/[orderId]/invoice/route";
 import { POST as returnPhoto } from "@/app/storefront/[subdomain]/order/[orderId]/return-photo/route";
-import { POST as courierWebhook } from "@/app/api/webhooks/shipping/[provider]/[storeId]/route";
 import { getGuestCart } from "@/lib/cart";
 import { findStockDrift, moveStockTx, recordOpeningStockTx, reserveOrDeductStockTx } from "@/lib/inventory";
 import { grantOrderAccess } from "@/lib/order-access";
@@ -206,8 +205,6 @@ describe("Orders from the payment to the return", () => {
       const packed = await o.row();
       expect(packed.invoice).not.toBeNull();
       expect(packed.shipments[0]).toMatchObject({ provider: "MOCK", codAmountInPaise: 220500 });
-      const answer = await courierWebhook(new Request("http://x.test", { method: "POST", body: JSON.stringify({ awbNumber: packed.shipments[0].awbNumber, status: "DELIVERED" }) }), { params: Promise.resolve({ provider: "mock", storeId }) });
-      expect(answer.status).toBe(410); // not open before Phase 11: anybody could send it
       await move(packed.shipments[0].id, "PICKED_UP", "DELIVERED");
       expect(await o.row()).toMatchObject({ status: "DELIVERED", paymentStatus: "COD_COLLECTED", paidAt: expect.any(Date) });
       expect((await markCodRemittedAction(storeId, packed.shipments[0].id, "UTR123456")).ok).toBe(true);

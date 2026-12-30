@@ -74,6 +74,11 @@ export class ShiprocketShippingProvider implements ShippingProvider {
     }
   }
 
+  /** Names as Shiprocket knows them; one of them is chosen, never typed (§4). */
+  async pickupNames(): Promise<string[]> {
+    return list(obj((await this.call("/settings/company/pickup")).data).shipping_address).map((a) => text(a.pickup_location)).filter(Boolean);
+  }
+
   private async pickup(timeoutMs?: number): Promise<{ name: string; pincode: string }> {
     const all = list(obj((await this.call("/settings/company/pickup", undefined, timeoutMs)).data).shipping_address);
     const wanted = this.creds.pickupLocation;
@@ -153,7 +158,7 @@ export class ShiprocketShippingProvider implements ShippingProvider {
     if (Number(data.track_status) !== 1) return { status: null, events: [] };
     const events = list(data.shipment_track_activities).flatMap((a) => {
       const at = new Date(`${text(a.date).replace(" ", "T")}+05:30`);
-      return Number.isNaN(at.getTime()) ? [] : [{ status: shiprocketStatus(a["sr-status"]), message: (text(a.activity) || text(a["sr-status-label"]) || "Update").slice(0, 300), location: text(a.location).slice(0, 200) || null, at }];
+      return Number.isNaN(at.getTime()) ? [] : [{ status: shiprocketStatus(a["sr-status"]), message: (text(a.activity) || text(a["sr-status-label"]) || "Update").slice(0, 300), location: text(a.location).slice(0, 200) || null, at, code: text(a["sr-status"]) || null }];
     });
     return { status: shiprocketStatus(data.shipment_status), events: events.sort((a, b) => a.at.getTime() - b.at.getTime()) };
   }

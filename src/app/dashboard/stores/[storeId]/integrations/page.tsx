@@ -80,44 +80,19 @@ webhookUrl: row?.webhookToken ? `${webhookOrigin}/api/webhooks/payments/${d.prov
       <ShippingIntegrationsPanel
         storeId={storeId}
         canEdit={canEdit}
-        items={[
-          {
-            provider: "DELHIVERY",
-            title: "Delhivery B2C",
-            description: "Automated AWB generation, packing slips, pincode serviceability & tracking.",
-            isEnabled: byProvider.get("DELHIVERY")?.isEnabled ?? false,
-            isTestMode: byProvider.get("DELHIVERY")?.isTestMode ?? true,
-            credentialMask: byProvider.get("DELHIVERY")?.credentialMask ?? "",
-          },
-          {
-            provider: "SHIPROCKET",
-            title: "Shiprocket",
-            description: "Multi-courier aggregator with automated pickup and tracking.",
-            isEnabled: byProvider.get("SHIPROCKET")?.isEnabled ?? false,
-            isTestMode: byProvider.get("SHIPROCKET")?.isTestMode ?? true,
-            credentialMask: byProvider.get("SHIPROCKET")?.credentialMask ?? "",
-          },
-          {
-            provider: "SELF_SHIP",
-            title: "Self-ship",
-            description: "Print labels and ship using your own local courier.",
-            isEnabled: byProvider.get("SELF_SHIP")?.isEnabled ?? false,
-            isTestMode: false,
-            credentialMask: "Self-ship",
-          },
-          ...(process.env.NODE_ENV !== "production"
-            ? [
-                {
-                  provider: "MOCK" as const,
-                  title: "Mock Shipping (Dev)",
-                  description: "Simulated courier AWB & EDD for local testing.",
-                  isEnabled: byProvider.get("MOCK")?.isEnabled ?? false,
-                  isTestMode: true,
-                  credentialMask: "Mock Shipping",
-                },
-              ]
-            : []),
-        ] satisfies ShippingIntegrationItem[]}
+        items={([
+          ["SHIPROCKET", "Shiprocket", "Many couriers in one account: booking, labels, pickup and tracking."],
+          ["SELF_SHIP", "Self-ship", "Print labels and send parcels yourself or with a local courier."],
+          ...(process.env.NODE_ENV !== "production" ? [["MOCK", "Mock Shipping (Dev)", "Pretend courier for local testing."] as const] : []),
+        ] as const).map(([provider, title, description]): ShippingIntegrationItem => {
+          const row = byProvider.get(provider);
+          const config = (row?.publicConfig ?? {}) as { pickups?: string[]; pickupLocation?: string };
+          return {
+            provider, title, description, isEnabled: row?.isEnabled ?? false, isTestMode: false, credentialMask: row?.credentialMask ?? "", pickups: config.pickups ?? [], pickupLocation: config.pickupLocation ?? "",
+            webhookUrl: provider === "SHIPROCKET" && row?.webhookToken ? `${webhookOrigin}/api/webhooks/courier/${row.webhookToken}` : null,
+            lastWebhookAt: row?.lastWebhookAt?.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) ?? null,
+          };
+        })}
       />
     </div>
   );

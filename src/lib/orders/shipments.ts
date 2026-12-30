@@ -112,21 +112,21 @@ const WORDS: Partial<Record<ShipmentStatus, string>> = {
 };
 
 /** What the courier or the store says about a parcel. The order follows. */
-export async function moveShipment(input: { storeId: string; shipmentId: string; to: ShipmentStatus; actor: Actor; message?: string; location?: string }): Promise<void> {
+export async function moveShipment(input: { storeId: string; shipmentId: string; to: ShipmentStatus; actor: Actor; /** When the courier saw it; its own steps are saved by the tracking. */ at?: Date }): Promise<void> {
   const { storeId, shipmentId, to, actor } = input;
   const found = await prisma.shipment.findFirst({ where: { id: shipmentId, storeId } });
   if (!found) throw new OrderError("Parcel not found.");
   if (found.status === "PENDING") throw new OrderError("This parcel is still being booked. Please wait a few minutes.");
-  if (to === "CANCELLED" && NOT_PICKED_UP.includes(found.status)) await cancelWithCourier(found);
+  if (to === "CANCELLED" && !input.at && NOT_PICKED_UP.includes(found.status)) await cancelWithCourier(found);
   await prisma.$transaction(async (tx) => {
     const order = await lockOrderTx(tx, storeId, found.orderId);
     const now = await tx.shipment.findUniqueOrThrow({ where: { id: shipmentId } });
     if (now.status === to) return; // the same news twice
     if (!canTransitionShipmentStatus(now.status, to)) throw new OrderError("This step is not possible for the parcel any more. Please reload the page.");
-    const at = new Date();
+    const at = input.at ?? new Date();
     await tx.shipment.update({ where: { id: shipmentId }, data: { status: to, ...(!NOT_PICKED_UP.includes(to) && to !== "CANCELLED" && !now.shippedAt ? { shippedAt: at } : {}), ...(to === "DELIVERED" ? { deliveredAt: at } : {}) } });
-    const message = input.message ?? WORDS[to] ?? to;
-    await tx.shipmentEvent.create({ data: { shipmentId, status: to, message, location: input.location ?? null } });
+    const message = WORDS[to] ?? to;
+    if (!input.at) await tx.shipmentEvent.create({ data: { shipmentId, status: to, message } });
     await addOrderEventTx(tx, order, { type: to === "CANCELLED" ? "SHIPMENT_CANCELLED" : "TRACKING_UPDATED", message, actor, visible: to !== "CANCELLED", metadata: { shipmentId, status: to } });
     await refreshFulfillmentTx(tx, order.id, actor);
   }, ORDER_TX);

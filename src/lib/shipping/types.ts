@@ -41,7 +41,7 @@ export type CreateShipmentResult = {
   raw?: unknown;
 };
 
-export type TrackingEvent = { status: ShipmentStatus | null; message: string; location: string | null; at: Date };
+export type TrackingEvent = { status: ShipmentStatus | null; message: string; location: string | null; at: Date; code: string | null };
 export type TrackingResult = {
   /** Null: the courier has no news or an unknown code. The parcel keeps its status. */
   status: ShipmentStatus | null;

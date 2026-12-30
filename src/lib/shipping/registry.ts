@@ -17,6 +17,9 @@ function shippingAad(storeId: string, provider: string): string {
   return `${storeId}:${provider.toUpperCase()}`;
 }
 
+/** Ties the key of the courier's messages to this store. */
+export const courierSecretContext = (storeId: string, provider: string) => `${shippingAad(storeId, provider)}:webhook`;
+
 export function encryptShippingCredentials(
   storeId: string,
   provider: ShippingProviderKey,

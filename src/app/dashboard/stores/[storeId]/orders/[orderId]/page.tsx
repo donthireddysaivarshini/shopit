@@ -11,6 +11,7 @@ import { StatusBadge } from "@/components/dashboard/status-badge";
 import { isOnline } from "@/lib/payments/attempts";
 import { refundablePayments } from "@/lib/payments/refunds";
 import { refundableLines } from "@/lib/gst/invoices";
+import { TRACKED_PROVIDERS } from "@/lib/shipping/tracking";
 import { isLiveShipment, piecesSent } from "@/lib/orders/states";
 import { OrderDetailControls } from "@/components/dashboard/order-detail-controls";
 
@@ -188,8 +189,8 @@ export default async function OrderDetailPage({
         toPack={order.items.map((i) => ({ orderItemId: i.id, name: itemName(i), quantity: i.quantity - piecesSent(order, i.id) })).filter((i) => i.quantity > 0)}
         oneParcel={order.paymentStatus === "COD_PENDING"}
         parcels={order.shipments.filter((s) => s.status !== "CANCELLED").map((s) => ({
-          id: s.id, name: [s.courierName, s.awbNumber].filter(Boolean).join(" "), status: s.status, trackingUrl: s.trackingUrl,
-          labelUrl: s.awbNumber ? `/api/stores/${storeId}/shipments/label?awb=${encodeURIComponent(s.awbNumber)}` : null,
+          id: s.id, name: [s.courierName, s.awbNumber].filter(Boolean).join(" "), status: s.status, trackingUrl: s.trackingUrl, tracked: TRACKED_PROVIDERS.includes(s.provider),
+          labelUrl: s.labelUrl?.startsWith("https://") ? s.labelUrl : s.awbNumber ? `/api/stores/${storeId}/shipments/label?awb=${encodeURIComponent(s.awbNumber)}` : null,
           items: s.items.map((p) => `${p.quantity} × ${itemName(order.items.find((i) => i.id === p.orderItemId)!)}`).join(", "),
         }))}
         refund={{ maxInPaise: largest, byGateway: refundable.some((p) => p.provider && isOnline(p.provider)), lines: refundable.some((p) => p.isSurplus) ? [] : lines.map((l) => ({ orderItemId: l.orderItemId, quantity: l.quantity, netInPaise: l.netInPaise, refundedInPaise: l.refundedInPaise, name: l.description })) }}

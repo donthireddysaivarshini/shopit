@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { processOrderRefundAction, recordPaymentAction } from "@/lib/actions/integration-actions";
 import { addOrderNoteAction, cancelOrderAction, confirmOrderAction, editOrderContactAction, issueInvoiceAction } from "@/lib/actions/order-actions";
-import { createOrderShipmentAction, updateShipmentStatusAction } from "@/lib/actions/shipping-actions";
+import { createOrderShipmentAction, refreshShipmentTrackingAction, updateShipmentStatusAction } from "@/lib/actions/shipping-actions";
 import { DELIVERY_STATES } from "@/lib/gstin";
 import { formatPaise } from "@/lib/money";
 import { itemsValue, type RefundableLine } from "@/lib/orders/refund-lines";
@@ -19,7 +19,7 @@ export type OrderControlsProps = {
   /** Pieces that are not packed yet. */
   toPack: { orderItemId: string; name: string; quantity: number }[];
   oneParcel: boolean;
-  parcels: { id: string; name: string; status: string; items: string; labelUrl: string | null; trackingUrl: string | null }[];
+  parcels: { id: string; name: string; status: string; items: string; labelUrl: string | null; trackingUrl: string | null; /** The courier reports the steps. */ tracked: boolean }[];
   refund: { maxInPaise: number; byGateway: boolean; lines: (RefundableLine & { name: string })[] };
   openPayment: "COD" | "MANUAL" | null;
   paid: boolean;
@@ -88,9 +88,10 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
                 <p className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   {p.labelUrl && <a href={p.labelUrl} target="_blank" rel="noreferrer" className="underline">Print label</a>}
                   {p.trackingUrl && <a href={p.trackingUrl} target="_blank" rel="noreferrer" className="underline">Track</a>}
-                  {canFulfill && PARCEL_STEPS.filter(([to]) => canTransitionShipmentStatus(p.status, to)).map(([to, label]) => (
+                  {canFulfill && PARCEL_STEPS.filter(([to]) => (!p.tracked || to === "CANCELLED") && canTransitionShipmentStatus(p.status, to)).map(([to, label]) => (
                     <button key={to} type="button" disabled={pending} className="rounded-lg border border-neutral-300 px-3 py-1.5 font-semibold hover:bg-neutral-50 disabled:opacity-50" onClick={() => run(() => updateShipmentStatusAction(storeId, p.id, to), "Parcel updated.")}>{label}</button>
                   ))}
+                  {p.tracked && <button type="button" disabled={pending} className="underline disabled:opacity-50" onClick={() => run(() => refreshShipmentTrackingAction(storeId, p.id))}>Ask for news</button>}
                 </p>
               </li>
             ))}
