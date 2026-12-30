@@ -33,7 +33,6 @@ export function CommandPalette({ storeId, role }: { storeId: string; role: Store
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="Open quick navigation"
         className="fixed right-5 bottom-20 z-30 hidden rounded-full border border-neutral-200 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-700 shadow-lift hover:bg-neutral-50 md:inline-flex"
       >
         Quick jump (Ctrl+K)
