@@ -64,7 +64,7 @@ test("change, preview, publish, go back, and share a private link", async ({ pag
   await expect(preview.getByRole("heading", { name: "Dyed in small vats" })).toBeVisible();
 
   // A private link for a person without an account; the store itself is not open yet.
-  await page.getByLabel("More").selectOption("share");
+  await page.getByLabel("More", { exact: true }).selectOption("share");
   await page.getByRole("button", { name: "Create link" }).click();
   const link = await page.getByLabel("Private link").inputValue({ timeout: 20_000 });
   const friend = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
@@ -81,7 +81,7 @@ test("change, preview, publish, go back, and share a private link", async ({ pag
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await page.getByRole("button", { name: "Publish now" }).click();
   await expect(page.getByText(/Published\. Shoppers see/)).toBeVisible({ timeout: 25_000 });
-  await page.getByLabel("More").selectOption("versions");
+  await page.getByLabel("More", { exact: true }).selectOption("versions");
   await page.getByRole("button", { name: /^Go back to/ }).first().click();
   await expect(page.getByText(/earlier design is in your draft/)).toBeVisible({ timeout: 25_000 });
   await expect(preview.getByRole("heading", { name: "The new season." })).toBeVisible({ timeout: 25_000 });
