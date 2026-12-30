@@ -86,7 +86,7 @@ export default async function OrdersPage({ params, searchParams }: { params: Pro
 
       <section className="grid gap-6 border-t border-neutral-200 pt-5 text-sm sm:grid-cols-2">
         <div>
-          <h2 className="font-semibold">Download these orders</h2>
+          <h2 className="font-semibold">Download as a spreadsheet</h2>
           <p className="mb-3 text-neutral-600">With the filter above, all {total} of them.</p>
           <div className="flex flex-wrap gap-2">
             <a href={`/api/stores/${storeId}/orders/export?${query}`} className={button}>One row per order</a>

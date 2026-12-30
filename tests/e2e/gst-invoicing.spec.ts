@@ -19,6 +19,9 @@ test.describe("Phase 14 GST Settings & Invoice PDF", () => {
     await expect(page.getByText(/GST & tax settings saved/i)).toBeVisible({ timeout: 15000 });
 
     await page.getByRole("navigation", { name: "Store navigation" }).getByRole("link", { name: "Orders" }).click();
-    await expect(page.getByRole("link", { name: "GSTR-1 CSV" })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("heading", { name: "GST report for your accountant" })).toBeVisible({ timeout: 15000 });
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download", exact: true }).click();
+    expect((await download).suggestedFilename()).toMatch(/^demo-gst-\d{4}-\d\d-01-.*\.csv$/);
   });
 });
