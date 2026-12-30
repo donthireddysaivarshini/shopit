@@ -36,7 +36,7 @@ test("a visitor explores the fashion demo from the home page up to the last step
   await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible({ timeout: 25_000 });
   await page.goto(storeUrl("demo-fashion", "/checkout"));
   await fillCheckout(page, "Curious Visitor");
-  await page.getByRole("button", { name: /Place order|Pay/ }).first().click();
+  await page.getByRole("button", { name: /^(Place|Pay)/ }).click();
   await expect(page.getByText(/This is a demo shop, so no order was placed/)).toBeVisible({ timeout: 30_000 });
 
   await page.setViewportSize({ width: 390, height: 844 });

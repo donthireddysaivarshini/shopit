@@ -13,8 +13,8 @@ export GNUPGHOME; GNUPGHOME="$(mktemp -d)"
 trap 'rm -rf "$GNUPGHOME" "$FILE.part"' EXIT
 
 pg_dump -Fc --no-owner --no-privileges "$URL" | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 -o "$FILE.part" 3<<<"$BACKUP_PASSPHRASE"
-# A file that cannot be opened again is not a backup.
-gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --decrypt "$FILE.part" 3<<<"$BACKUP_PASSPHRASE" | pg_restore --list | grep 'TABLE DATA public Order ' >/dev/null
+# A file that cannot be opened again is not a backup. It is read to its end: stopping early would also make gpg fail.
+gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --decrypt "$FILE.part" 3<<<"$BACKUP_PASSPHRASE" | pg_restore -f - | grep -c '^COPY public."Order" ' >/dev/null
 mv "$FILE.part" "$FILE"
 [ "$(date -u +%d)" = "01" ] && cp "$FILE" "$DIR/monthly/"
 if [ -n "${BACKUP_REMOTE:-}" ]; then
