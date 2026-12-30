@@ -2,6 +2,7 @@ import "dotenv/config";
 import { Worker, type Job } from "bullmq";
 import { createRedisWorkerConnection } from "../lib/redis";
 import { exitOnEnvProblems } from "../lib/env-check";
+import { queueLowStockEmails } from "../lib/notifications/low-stock";
 import { deliverNotification, sweepNotifications } from "../lib/notifications/outbox";
 import { releaseAbandonedCheckouts } from "../lib/orders/abandoned";
 import { finishWaitingShipments } from "../lib/orders/shipments";
@@ -37,6 +38,7 @@ async function startWorker() {
     SHOPIT_QUEUES.NOTIFICATIONS,
     async (job: Job<NotificationJobData>) => {
       if (job.name === "notification.sweep") return sweepNotifications();
+      if (job.name === "notification.lowStock") return queueLowStockEmails();
       return job.data.logId ? deliverNotification(job.data.logId) : null;
     },
     { connection: createRedisWorkerConnection(), concurrency: 5 }
@@ -50,6 +52,8 @@ async function startWorker() {
     { every: 2 * 60_000 },
     { name: "notification.sweep", data: {} }
   );
+  // 9 in the morning in India.
+  await getQueue(SHOPIT_QUEUES.NOTIFICATIONS)?.upsertJobScheduler("notification.lowStock", { pattern: "30 3 * * *" }, { name: "notification.lowStock", data: {} });
 
   const maintenanceWorker = new Worker(
     SHOPIT_QUEUES.MAINTENANCE,

@@ -14,7 +14,7 @@ import { checkoutAction } from "@/lib/actions/checkout-actions";
 import { submitReviewAction } from "@/lib/actions/review-actions";
 import { requestShopperEmailCodeAction } from "@/lib/actions/shopper-auth-actions";
 import { submitContactMessageAction } from "@/lib/actions/storefront-content-actions";
-import { dispatchStoreNotification } from "@/lib/notifications/channels";
+import { deliverNotification } from "@/lib/notifications/outbox";
 import { toPreviewParam } from "@/lib/preview";
 import { getActionStore } from "@/lib/request-store";
 import { buildShippingAdapter, getStoreShippingAdapter } from "@/lib/shipping/registry";
@@ -86,11 +86,12 @@ describe("Public actions take the store from the host", () => {
 
   it("mocks never report success in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DEV_EXPOSE_TOKENS", "");
+    vi.stubEnv("RESEND_API_KEY", "");
     try {
-      const res = await dispatchStoreNotification({ storeId: fx.storeA.id, eventType: "ORDER_CONFIRMED", email: "b@example.com", vars: {} });
-      expect(res.sentCount).toBe(0);
-      const log = await prisma.notificationLog.findFirstOrThrow({ where: { storeId: fx.storeA.id } });
-      expect(log).toMatchObject({ status: "FAILED", sentAt: null, errorMessage: "No message provider is connected." });
+      const { id } = await prisma.notificationLog.create({ data: { storeId: fx.storeA.id, eventType: "ORDER_CONFIRMED", channel: "EMAIL", recipient: "b@example.com", status: "QUEUED", attempts: 0, payload: { test: true } } });
+      expect(await deliverNotification(id)).toBe("FAILED");
+      expect(await prisma.notificationLog.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "FAILED", sentAt: null, errorMessage: "Email provider is not configured in production." });
 
       expect(() => buildShippingAdapter("MOCK", {})).toThrow(/disabled in production/);
       await prisma.merchantIntegration.create({

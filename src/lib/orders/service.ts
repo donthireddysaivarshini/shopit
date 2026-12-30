@@ -1,6 +1,7 @@
 import type { Order, OrderStatus, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { convertReservationsAndDeductStockTx } from "@/lib/inventory";
+import { queueOrderEmailsTx } from "@/lib/notifications/queue";
 import { refreshPaymentStatusTx } from "@/lib/orders/payment-status";
 import { canTransitionOrderStatus, deriveFulfillment, isOpenReturn, piecesSent, statusFromShipments, type OrderStatusKey } from "@/lib/orders/states";
 
@@ -27,6 +28,7 @@ export async function lockOrderTx(tx: Tx, storeId: string, orderId: string): Pro
 export async function addOrderEventTx(tx: Tx, order: { id: string; storeId: string }, event: { type: string; message: string; actor?: Actor; visible?: boolean; fromStatus?: string; toStatus?: string; metadata?: Prisma.InputJsonValue }): Promise<void> {
   const { actor = SYSTEM, visible = false, ...rest } = event;
   await tx.orderEvent.create({ data: { orderId: order.id, storeId: order.storeId, ...rest, actorType: actor.type, actorUserId: actor.userId ?? null, isCustomerVisible: visible } });
+  await queueOrderEmailsTx(tx, order, { ...rest, actorType: actor.type });
 }
 
 /** Call with the order row locked, or let the condition on the old status decide a race. */

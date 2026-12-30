@@ -6,6 +6,7 @@ import { checkDiscountTx, recordDiscountUseTx } from "@/lib/discounts/redemption
 import { findOrCreateCustomerTx } from "@/lib/customers/identity";
 import { tryIssueInvoiceTx } from "@/lib/gst/invoices";
 import { reserveOrDeductStockTx } from "@/lib/inventory";
+import { queueOrderEmailsTx } from "@/lib/notifications/queue";
 import { nextOrderNumberTx } from "@/lib/orders/numbers";
 import { refreshPaymentStatusTx } from "@/lib/orders/payment-status";
 import { newAttemptId } from "@/lib/payments/attempts";
@@ -80,6 +81,7 @@ export async function placeOrderTx(
     });
   if (discount) await recordDiscountUseTx(tx, { storeId, discount, orderId: id, customerId: customer.id, email: buyer.email });
   await refreshPaymentStatusTx(tx, id);
+  await queueOrderEmailsTx(tx, { id, storeId }, { type: "CREATED", toStatus: input.status });
   if (input.paid) await tryIssueInvoiceTx(tx, storeId, id, input.actorUserId ? { type: "STAFF", userId: input.actorUserId } : undefined);
   const { id: paymentId } = await tx.payment.findFirstOrThrow({ where: { orderId: id }, select: { id: true } });
   return { id, orderNumber, customerId: customer.id, paymentId };

@@ -29,3 +29,9 @@ export const readReturnSettings = (settings: unknown): ReturnSettings => returnS
 
 const cancelSettings = z.object({ customerCanCancelUntil: z.enum(["NEVER", "BEFORE_SHIPMENT"]).catch("BEFORE_SHIPMENT") });
 export const readCancelSettings = (settings: unknown) => cancelSettings.parse(group(settings, "cancellation"));
+
+const mail = z.union([z.literal(""), z.email().max(254)]).catch("");
+/** Empty: name of the store, support email, address of the owner. */
+const notificationSettings = z.object({ senderName: z.string().max(60).catch(""), replyTo: mail, alertEmail: mail });
+export type NotificationSettings = z.infer<typeof notificationSettings>;
+export const readNotificationSettings = (settings: unknown): NotificationSettings => notificationSettings.parse(group(settings, "notifications"));

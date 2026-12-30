@@ -179,7 +179,7 @@ export async function moveShipment(input: { storeId: string; shipmentId: string;
     await tx.shipment.update({ where: { id: shipmentId }, data: { status: to, ...(!NOT_PICKED_UP.includes(to) && to !== "CANCELLED" && !now.shippedAt ? { shippedAt: at } : {}), ...(to === "DELIVERED" ? { deliveredAt: at } : {}) } });
     const message = now.direction === "REVERSE" ? `Return parcel: ${(WORDS[to] ?? to).replace(/^The parcel (was |left |is )/, "$1").replace("left the shop", "collected from the customer")}` : (WORDS[to] ?? to);
     if (!input.at) await tx.shipmentEvent.create({ data: { shipmentId, status: to, message } });
-    await addOrderEventTx(tx, order, { type: to === "CANCELLED" ? "SHIPMENT_CANCELLED" : "TRACKING_UPDATED", message, actor, visible: to !== "CANCELLED", metadata: { shipmentId, status: to } });
+    await addOrderEventTx(tx, order, { type: to === "CANCELLED" ? "SHIPMENT_CANCELLED" : "TRACKING_UPDATED", message, actor, visible: to !== "CANCELLED", metadata: { shipmentId, status: to, direction: now.direction } });
     await refreshFulfillmentTx(tx, order.id, actor);
   }, ORDER_TX);
   // The pickup did not happen: the merchant can arrange a new one (§2.6).

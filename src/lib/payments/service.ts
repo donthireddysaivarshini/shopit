@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { restoreRedemptionTx } from "@/lib/discounts/redemptions";
 import { convertReservationsAndDeductStockTx } from "@/lib/inventory";
+import { queueOrderEmailsTx } from "@/lib/notifications/queue";
 import { tryIssueInvoiceTx } from "@/lib/gst/invoices";
 import { refreshPaymentStatusTx } from "@/lib/orders/payment-status";
 import { addOrderEventTx, setOrderStatusTx, type Actor } from "@/lib/orders/service";
@@ -88,6 +89,7 @@ async function confirmPaidOrderTx(tx: Tx, order: { id: string; storeId: string; 
   await restoreRedemptionTx(tx, order.id);
   // With enough stock the order is accepted at once; otherwise it waits in "Paid" for the merchant (PO-STK-02).
   if (missing.length === 0) await setOrderStatusTx(tx, { ...order, status: "PAID" }, "CONFIRMED", { actor, message: "Order confirmed." });
+  else await queueOrderEmailsTx(tx, order, { type: "STOCK_SHORTFALL" });
   await refreshPaymentStatusTx(tx, order.id);
   await tryIssueInvoiceTx(tx, order.storeId, order.id);
 }

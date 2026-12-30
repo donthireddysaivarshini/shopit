@@ -2,6 +2,7 @@
 
 import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
+import { merchantAddressTx, queueStoreEmailTx } from "@/lib/notifications/queue";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
@@ -186,14 +187,11 @@ export async function submitContactMessageAction(
     return { error: "Too many messages sent recently. Please try again later.", success: null };
   }
 
-  await prisma.contactSubmission.create({
-    data: {
-      storeId: store.id,
-      name: parsed.data.name,
-      email: parsed.data.email,
-      phone: parsed.data.phone || null,
-      message: parsed.data.message,
-    },
+  const { name, email, phone, message } = parsed.data;
+  await prisma.$transaction(async (tx) => {
+    const { id } = await tx.contactSubmission.create({ data: { storeId: store.id, name, email, phone: phone || null, message } });
+    const to = await merchantAddressTx(tx, store.id);
+    if (to) await queueStoreEmailTx(tx, { storeId: store.id, type: "MERCHANT_CONTACT", key: id, to, payload: { reason: `${name} (${[email, phone].filter(Boolean).join(", ")}) wrote:\n\n${message}` } });
   });
 
   return { error: null, success: "Message sent! The merchant will reply to your email shortly." };

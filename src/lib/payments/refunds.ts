@@ -59,7 +59,7 @@ export async function refundOrder(input: RefundInput): Promise<RefundView> {
       },
     });
     const actor: Actor = input.actorUserId ? { type: "STAFF", userId: input.actorUserId } : { type: "CUSTOMER" };
-    await addOrderEventTx(tx, { id: orderId, storeId }, { type: "REFUND_INITIATED", message: `Refund of ${formatPaise(amountInPaise)} started.`, actor, visible: method === "GATEWAY", metadata: { refundId: row.id, items: input.items ?? [] } });
+    await addOrderEventTx(tx, { id: orderId, storeId }, { type: "REFUND_INITIATED", message: `Refund of ${formatPaise(amountInPaise)} started.`, actor, visible: method === "GATEWAY", metadata: { refundId: row.id, method, items: input.items ?? [] } });
     if (method === "MANUAL") await finishRefundTx(tx, row, `Refund of ${formatPaise(amountInPaise)} sent, reference ${input.manualReference}.`, actor);
     return row;
   }, { maxWait: 15_000, timeout: 30_000 });

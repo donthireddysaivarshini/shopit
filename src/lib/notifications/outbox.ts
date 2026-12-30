@@ -3,6 +3,7 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 import { getPlatformEmailProvider } from "@/lib/email/provider";
 import { renderPlatformEmail, type PlatformEmail } from "@/lib/email/templates";
+import { isStoreEmail } from "@/lib/notifications/events";
 import { getQueue, SHOPIT_QUEUES, type NotificationJobData } from "@/lib/queues";
 
 /**
@@ -87,11 +88,21 @@ export async function deliverNotification(logId: string, now = new Date()): Prom
   const provider = getPlatformEmailProvider();
   let result: Awaited<ReturnType<typeof provider.send>>;
   try {
+    if (isStoreEmail(row.eventType)) {
+      const { renderStoreEmail } = await import("@/lib/notifications/render");
+      const email = await renderStoreEmail(row);
+      if ("skip" in email) {
+        await finish({ status: "SKIPPED", errorMessage: email.skip });
+        return "SKIPPED";
+      }
+      result = await provider.send({ to: row.recipient, ...email, idempotencyKey: row.id });
+    } else {
     const secrets = row.secretEnc
       ? (JSON.parse(decryptSecret(row.secretEnc, secretContext(row.dedupeKey ?? ""))) as Record<string, string>)
       : {};
     const message = renderPlatformEmail(row.eventType, { ...(row.payload as Record<string, string> | null), ...secrets });
     result = await provider.send({ to: row.recipient, ...message, idempotencyKey: row.id });
+    }
   } catch (err) {
     result = { ok: false, provider: provider.name, error: err instanceof Error ? err.name : "Error", retryable: false };
   }

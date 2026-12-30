@@ -1,59 +1,39 @@
-import { checkPagePermission } from "@/lib/dal";
 import { AccessDenied } from "@/components/dashboard/access-denied";
+import { NotificationsManager } from "@/components/dashboard/notifications-manager";
+import { checkPagePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
-import {
-  NotificationsManager,
-  type NotificationSettingRow,
-} from "@/components/dashboard/notifications-manager";
-import type { NotificationEventType } from "@/lib/notifications/channels";
-
-const EVENTS: Array<{ eventType: NotificationEventType; label: string }> = [
-  { eventType: "ORDER_CONFIRMED", label: "Order confirmed" },
-  { eventType: "ORDER_SHIPPED", label: "Order shipped" },
-  { eventType: "ORDER_DELIVERED", label: "Order delivered" },
-  { eventType: "ABANDONED_CART", label: "Abandoned cart recovery" },
-];
+import { isPlatformEmailConfigured } from "@/lib/email/provider";
+import { isStoreEmail, STORE_EMAILS, storeEmail, type StoreEmailType } from "@/lib/notifications/events";
+import { readNotificationSettings } from "@/lib/store-settings";
 
 export default async function NotificationsPage({ params }: { params: Promise<{ storeId: string }> }) {
   const { storeId } = await params;
   const ctx = await checkPagePermission(storeId, "THEME_WRITE");
-  if (!ctx.allowed) {
-    return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="manage notifications" />;
-  }
-
-  const [rows, logs] = await Promise.all([
-    prisma.notificationSetting.findMany({ where: { storeId } }),
+  if (!ctx.allowed) return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="manage notifications" />;
+  const [store, off, own, logs] = await Promise.all([
+    prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { name: true, settings: true, profile: { select: { supportEmail: true } }, owner: { select: { email: true } } } }),
+    prisma.notificationSetting.findMany({ where: { storeId, emailEnabled: false } }),
+    prisma.notificationTemplate.findMany({ where: { storeId, channel: "EMAIL" } }),
     prisma.notificationLog.findMany({ where: { storeId }, orderBy: { createdAt: "desc" }, take: 50 }),
   ]);
-  const byType = new Map(rows.map((r) => [r.eventType, r]));
-
-  const settings: NotificationSettingRow[] = EVENTS.map((e) => {
-    const existing = byType.get(e.eventType);
-    return {
-      eventType: e.eventType,
-      label: e.label,
-      emailEnabled: existing?.emailEnabled ?? true,
-      smsEnabled: existing?.smsEnabled ?? false,
-      whatsappEnabled: existing?.whatsappEnabled ?? false,
-    };
-  });
-
   return (
     <div className="max-w-4xl space-y-6">
       <div>
         <h1 className="text-3xl font-extrabold text-neutral-900">Notifications</h1>
-        <p className="mt-1 text-sm text-neutral-500">Configure Email, SMS (MSG91/DLT), and WhatsApp alerts.</p>
+        <p className="mt-1 text-sm text-neutral-600">Emails to your customers and to you. Your store name is the sender.</p>
       </div>
+      {!isPlatformEmailConfigured() && <p role="alert" className="rounded-xl border-2 border-neutral-900 p-4 text-sm">Emails are not being sent: no email service is connected to Shopit yet.</p>}
       <NotificationsManager
         storeId={storeId}
-        settings={settings}
+        sender={{ ...readNotificationSettings(store.settings), defaults: { senderName: store.name, replyTo: store.profile?.supportEmail ?? "none", alertEmail: store.owner.email ?? "" } }}
+        emails={(Object.keys(STORE_EMAILS) as StoreEmailType[]).map((type) => {
+          const { label, audience, optional, subject, body } = storeEmail(type);
+          const text = own.find((t) => t.eventType === type);
+          return { type, label, audience, optional: optional === true, enabled: !off.some((o) => o.eventType === type), subject: text?.subject ?? subject, body: text?.body ?? body, isOwn: Boolean(text) };
+        })}
         logs={logs.map((l) => ({
-          id: l.id,
-          eventType: l.eventType,
-          channel: l.channel,
-          recipient: l.recipient,
-          status: l.status,
-          createdAt: l.createdAt.toISOString(),
+          id: l.id, label: isStoreEmail(l.eventType) ? storeEmail(l.eventType).label : l.eventType.toLowerCase().replace(/_/g, " "), recipient: l.recipient, status: l.status, note: l.errorMessage, canRepeat: isStoreEmail(l.eventType) && !["QUEUED", "SENDING"].includes(l.status),
+          at: l.createdAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }),
         }))}
       />
     </div>
