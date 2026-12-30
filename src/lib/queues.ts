@@ -6,6 +6,7 @@ export const SHOPIT_QUEUES = {
   NOTIFICATIONS: "shopit-notifications",
   MAINTENANCE: "shopit-maintenance",
   IMPORTS: "shopit-imports",
+  PAYMENTS: "shopit-payments",
 } as const;
 
 export const WORKER_HEARTBEAT_KEY = "shopit:worker:heartbeat";

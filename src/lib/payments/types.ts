@@ -56,7 +56,11 @@ export type VerifiedWebhookEvent = {
   providerOrderId?: string;
   providerPaymentId?: string;
   amountInPaise?: number;
+  currency?: string;
+  method?: string;
   status: "COMPLETED" | "FAILED" | "PENDING";
+  /** Set when the event is about a refund and not about a payment. */
+  refund?: { providerRefundId: string; idempotencyKey?: string; status: "PROCESSED" | "PENDING" | "FAILED" };
   raw: unknown;
 };
 

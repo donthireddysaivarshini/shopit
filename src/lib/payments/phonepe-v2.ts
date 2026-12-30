@@ -99,28 +99,14 @@ export class PhonePeV2PaymentProvider implements PaymentProvider {
       return null;
     }
 
-    const eventType = typeof parsed.event === "string" ? parsed.event : "checkout.order.updated";
-    const payload = (parsed.payload ?? {}) as {
-      orderId?: string;
-      merchantOrderId?: string;
-      state?: string;
-      amount?: number;
-      paymentDetails?: Array<{ transactionId?: string }>;
-    };
-    const merchantTransactionId = payload.merchantOrderId ?? "";
-    if (!merchantTransactionId) return null;
-
-    const status: VerifiedWebhookEvent["status"] =
-      payload.state === "COMPLETED" ? "COMPLETED" : payload.state === "FAILED" ? "FAILED" : "PENDING";
-
+    const eventType = typeof parsed.event === "string" ? parsed.event : "";
+    const p = (parsed.payload ?? {}) as { orderId?: string; merchantOrderId?: string; originalMerchantOrderId?: string; merchantRefundId?: string; refundId?: string; state?: string; amount?: number; paymentDetails?: { transactionId?: string }[] };
+    const isRefund = eventType.startsWith("pg.refund.") && p.refundId;
     return {
-      eventId: `${eventType}:${payload.orderId ?? merchantTransactionId}:${payload.state ?? "UNKNOWN"}`,
-      eventType,
-      merchantTransactionId,
-      providerOrderId: payload.orderId,
-      providerPaymentId: payload.paymentDetails?.[0]?.transactionId,
-      amountInPaise: payload.amount,
-      status,
+      eventId: `${eventType}:${p.refundId ?? p.orderId ?? p.merchantOrderId ?? "unknown"}:${p.state ?? "UNKNOWN"}`,
+      eventType, merchantTransactionId: p.merchantOrderId ?? "", providerOrderId: p.orderId, providerPaymentId: p.paymentDetails?.[0]?.transactionId, amountInPaise: p.amount, currency: "INR",
+      status: p.state === "COMPLETED" ? "COMPLETED" : p.state === "FAILED" ? "FAILED" : "PENDING",
+      ...(isRefund ? { refund: { providerRefundId: p.refundId!, idempotencyKey: p.merchantRefundId, status: p.state === "COMPLETED" ? "PROCESSED" as const : p.state === "FAILED" ? "FAILED" as const : "PENDING" as const } } : {}),
       raw: parsed,
     };
   }

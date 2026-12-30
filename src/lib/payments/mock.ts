@@ -68,6 +68,7 @@ export class MockPaymentProvider implements PaymentProvider {
       providerOrderId: typeof parsed.providerOrderId === "string" ? parsed.providerOrderId : undefined,
       providerPaymentId: typeof parsed.providerPaymentId === "string" ? parsed.providerPaymentId : `MOCKPAY_${Date.now()}`,
       amountInPaise: typeof parsed.amountInPaise === "number" ? parsed.amountInPaise : undefined,
+      currency: "INR",
       status,
       raw: parsed,
     };

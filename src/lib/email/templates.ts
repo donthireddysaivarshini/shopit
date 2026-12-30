@@ -14,6 +14,8 @@ export type PlatformEmail =
   | { type: "EMAIL_CHANGED"; vars: { newEmail: string }; secrets?: undefined }
   | { type: "STAFF_INVITE"; vars: { storeName: string; role: string }; secrets: { inviteUrl: string } }
   | { type: "STORE_CLOSED"; vars: { storeName: string; purgeOn: string }; secrets?: undefined }
+  | { type: "MERCHANT_KEYS_REFUSED"; vars: { storeName: string; provider: string; url: string }; secrets?: undefined }
+  | { type: "MERCHANT_SURPLUS_PAYMENT"; vars: { storeName: string; orderNumber: string; url: string }; secrets?: undefined }
   // To shoppers, in the name of the store.
   | { type: "SHOPPER_CODE"; vars: { storeName: string; reason: "register" | "login" | "reset" | "delete" }; secrets: { code: string } }
   | { type: "SHOPPER_HAS_ACCOUNT"; vars: { storeName: string; loginUrl: string; resetUrl: string }; secrets?: undefined }
@@ -116,6 +118,16 @@ export function renderPlatformEmail(type: string, data: Record<string, string>):
         fromName: data.storeName,
         subject: `You already have an account at ${data.storeName}`,
         text: lines(`Someone tried to create an account at ${data.storeName} with this email address, which already has one.`, "", `Sign in: ${data.loginUrl}`, `Forgot your password? ${data.resetUrl}`, "", IGNORE),
+      };
+    case "MERCHANT_KEYS_REFUSED":
+      return {
+        subject: `${data.storeName}: ${data.provider} refused your keys`,
+        text: lines(`${data.provider} refused the keys of ${data.storeName}. Shoppers cannot choose this way to pay until it works again.`, "", `Check the keys: ${data.url}`),
+      };
+    case "MERCHANT_SURPLUS_PAYMENT":
+      return {
+        subject: `${data.storeName}: send back a payment for order ${data.orderNumber}`,
+        text: lines(`A payment arrived for order ${data.orderNumber} after the order was closed or paid already.`, "The order did not change. Please send this money back to the customer.", "", `Open the order: ${data.url}`),
       };
     case "SHOPPER_LOCKED":
       return {

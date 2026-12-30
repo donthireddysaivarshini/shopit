@@ -72,38 +72,18 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     }
 
     const eventType = typeof parsed.event === "string" ? parsed.event : "";
-    const payload = parsed.payload as {
-      payment?: { entity?: { id?: string; order_id?: string; amount?: number; notes?: Record<string, string> } };
-      order?: { entity?: { id?: string; receipt?: string; amount?: number } };
-    } | undefined;
-    const payEntity = payload?.payment?.entity;
-    const ordEntity = payload?.order?.entity;
-    const eventId =
-      input.headers.get("x-razorpay-event-id") ||
-      `${eventType}:${payEntity?.id ?? ordEntity?.id ?? "unknown"}`;
-
-    const status: VerifiedWebhookEvent["status"] =
-      eventType === "payment.captured" || eventType === "order.paid"
-        ? "COMPLETED"
-        : eventType === "payment.failed"
-          ? "FAILED"
-          : "PENDING";
-
-    const merchantTransactionId =
-      ordEntity?.receipt ||
-      (payEntity?.notes?.orderId ? `ord_${payEntity.notes.orderId}` : "") ||
-      payEntity?.order_id ||
-      "";
-    if (!merchantTransactionId) return null;
-
+    type Pay = { id?: string; order_id?: string; amount?: number; currency?: string; status?: string; method?: string };
+    const payload = parsed.payload as { payment?: { entity?: Pay }; refund?: { entity?: { id?: string; status?: string } }; order?: { entity?: { id?: string; receipt?: string } } } | undefined;
+    const pay = payload?.payment?.entity;
+    const refund = payload?.refund?.entity;
+    const providerOrderId = pay?.order_id ?? payload?.order?.entity?.id;
+    const isRefund = eventType.startsWith("refund.") && refund?.id;
     return {
-      eventId,
-      eventType,
-      merchantTransactionId,
-      providerOrderId: payEntity?.order_id ?? ordEntity?.id,
-      providerPaymentId: payEntity?.id,
-      amountInPaise: typeof payEntity?.amount === "number" ? payEntity.amount : ordEntity?.amount,
-      status,
+      eventId: input.headers.get("x-razorpay-event-id") || `${eventType}:${refund?.id ?? pay?.id ?? providerOrderId ?? "unknown"}`,
+      eventType, merchantTransactionId: payload?.order?.entity?.receipt ?? "", providerOrderId, providerPaymentId: pay?.id, amountInPaise: pay?.amount, currency: pay?.currency, method: pay?.method,
+      // The state of the payment decides, not the name of the event.
+      status: pay?.status === "captured" ? "COMPLETED" : pay?.status === "failed" ? "FAILED" : "PENDING",
+      ...(isRefund ? { refund: { providerRefundId: refund.id!, status: refund.status === "processed" ? "PROCESSED" as const : refund.status === "failed" ? "FAILED" as const : "PENDING" as const } } : {}),
       raw: parsed,
     };
   }
