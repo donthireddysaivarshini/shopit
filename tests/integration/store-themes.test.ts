@@ -9,7 +9,7 @@ const session = vi.hoisted(() => ({ id: "", email: "", name: "Owner", sessionVer
 const updateTag = vi.hoisted(() => vi.fn());
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag, unstable_cache: (load: () => unknown) => load }));
-vi.mock("next/font/google", async () => (await import("../lib/fonts-mock")).default);
+vi.mock("next/font/local", async () => ({ default: (await import("../lib/fonts-mock")).default }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
   useRouter: () => ({}),

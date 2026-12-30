@@ -14,7 +14,7 @@ import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-sto
 const session = vi.hoisted(() => ({ id: "" }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn(), unstable_cache: (load: () => unknown) => load }));
 vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
-vi.mock("next/font/google", async () => (await import("../lib/fonts-mock")).default);
+vi.mock("next/font/local", async () => ({ default: (await import("../lib/fonts-mock")).default }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({}), redirect: vi.fn((url: string) => { throw new Error(`REDIRECT:${url}`); }), notFound: vi.fn(() => { throw new Error("NOT_FOUND"); }) }));
 vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session } : null) }));
 

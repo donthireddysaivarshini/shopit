@@ -1,24 +1,14 @@
 import type { Metadata } from "next";
-import { Geist_Mono, Instrument_Serif, Plus_Jakarta_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const plusJakarta = Plus_Jakarta_Sans({
-  variable: "--font-sans-jakarta",
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
+// Files of the project, so a build never depends on a download (src/fonts, open licences).
+const plusJakarta = localFont({ src: "../fonts/plus-jakarta-sans.woff2", weight: "200 800", variable: "--font-sans-jakarta" });
+const instrumentSerif = localFont({
+  src: [{ path: "../fonts/instrument-serif-400.woff2", weight: "400", style: "normal" }, { path: "../fonts/instrument-serif-400-italic.woff2", weight: "400", style: "italic" }],
+  adjustFontFallback: "Times New Roman", variable: "--font-serif-editorial",
 });
-
-const instrumentSerif = Instrument_Serif({
-  variable: "--font-serif-editorial",
-  subsets: ["latin"],
-  weight: ["400"],
-  style: ["normal", "italic"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+const geistMono = localFont({ src: "../fonts/geist-mono.woff2", weight: "100 900", variable: "--font-geist-mono" });
 
 export const metadata: Metadata = {
   title: "Shopit — Luxury Commerce Infrastructure for Indian D2C Brands",
