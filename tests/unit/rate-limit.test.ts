@@ -28,4 +28,14 @@ describe("rate-limit helper (Phase 2)", () => {
     expect(blockedA.allowed).toBe(false);
     expect(allowedB.allowed).toBe(true);
   });
+
+  it("without Redis in production it still counts and never throws, so shops go on selling (P4)", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("REDIS_URL", "redis://127.0.0.1:1");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const ask = () => checkRateLimit({ key: "checkout:ip9", limit: 2, windowSeconds: 60 });
+    expect([(await ask()).allowed, (await ask()).allowed, (await ask()).allowed]).toEqual([true, true, false]);
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  }, 15_000);
 });

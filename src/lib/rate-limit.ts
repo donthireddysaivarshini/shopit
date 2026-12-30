@@ -14,6 +14,10 @@ export type RateLimitResult = {
 
 const MEMORY_BUCKETS = new Map<string, { count: number; expiresAtMs: number }>();
 
+const REDIS_PATIENCE_MS = 1_000;
+const MAX_BUCKETS = 10_000;
+let lastWarning = 0;
+
 const SLIDING_INCR_SCRIPT = `
 local current = redis.call("INCR", KEYS[1])
 if current == 1 then
@@ -28,6 +32,7 @@ function checkMemoryRateLimit({ key, limit, windowSeconds }: RateLimitInput): Ra
   const existing = MEMORY_BUCKETS.get(key);
 
   if (!existing || existing.expiresAtMs <= now) {
+    if (MEMORY_BUCKETS.size >= MAX_BUCKETS) for (const [old, bucket] of MEMORY_BUCKETS) if (bucket.expiresAtMs <= now) MEMORY_BUCKETS.delete(old);
     const expiresAtMs = now + windowSeconds * 1000;
     MEMORY_BUCKETS.set(key, { count: 1, expiresAtMs });
     return {
@@ -53,10 +58,10 @@ export async function checkRateLimit(input: RateLimitInput): Promise<RateLimitRe
 
   try {
     const namespacedKey = `shopit:rl:${input.key}`;
-    const raw = (await redis.eval(SLIDING_INCR_SCRIPT, 1, namespacedKey, String(input.windowSeconds))) as [
-      number,
-      number,
-    ];
+    const raw = await Promise.race([
+      redis.eval(SLIDING_INCR_SCRIPT, 1, namespacedKey, String(input.windowSeconds)) as Promise<[number, number]>,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("no answer in time")), REDIS_PATIENCE_MS).unref?.()),
+    ]);
     const count = Number(raw[0]);
     const ttlSeconds = Math.max(1, Number(raw[1]) || input.windowSeconds);
     return {
@@ -65,8 +70,10 @@ export async function checkRateLimit(input: RateLimitInput): Promise<RateLimitRe
       resetAt: new Date(Date.now() + ttlSeconds * 1000),
     };
   } catch (err) {
-    if (process.env.NODE_ENV === "production") {
-      throw err;
+    // Without Redis each server counts for itself: still a limit, and shops go on selling (§11).
+    if (Date.now() - lastWarning > 60_000) {
+      lastWarning = Date.now();
+      console.error("[rate-limit] Redis is not available, counting in this process:", err instanceof Error ? err.message : "unknown error");
     }
     return checkMemoryRateLimit(input);
   }
