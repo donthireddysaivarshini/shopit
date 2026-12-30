@@ -147,7 +147,6 @@ export default async function StorefrontLayout({
           href={`https://wa.me/${whatsappDigits}`}
           target="_blank"
           rel="noreferrer"
-          aria-label="Chat on WhatsApp"
           className="fixed right-5 bottom-5 z-40 inline-flex items-center gap-2 rounded-full bg-black px-4 py-2.5 text-xs font-bold text-white shadow-lg transition-transform hover:scale-105 hover:bg-black"
         >
           WhatsApp Support
