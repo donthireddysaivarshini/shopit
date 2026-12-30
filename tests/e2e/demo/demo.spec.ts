@@ -123,9 +123,14 @@ test("04 Configure branding", async ({ browser }) => {
   await settings.getByLabel("Main colour", { exact: true }).locator("xpath=following-sibling::input").fill("#7a1f3d");
   await settings.getByLabel("Accent", { exact: true }).locator("xpath=following-sibling::input").fill("#b00020");
   await expect(preview.locator('[data-template="fashion"]').first()).toHaveCSS("--c-primary", "#7a1f3d", { timeout: 5_000 });
-  await expect(page.locator("header [role=status]").first()).toHaveText("Saved", { timeout: 25_000 });
+  // Black text on the new accent is hard to read: the editor says so, and the merchant changes it.
+  const warning = page.getByText(/Text on the accent/).filter({ hasText: /hard to read/ });
+  await expect(warning.first()).toBeVisible();
+  await settings.getByLabel("Text on the accent", { exact: true }).locator("xpath=following-sibling::input").fill("#ffffff");
+  await expect(warning).toHaveCount(0);
+  await expect.poll(() => store().storeThemes.find((t: { role: string }) => t.role === "DRAFT").document.settings.colors.accentText, { timeout: 25_000 }).toBe("#ffffff");
   const themes = store().storeThemes as { role: string; document: { settings: { colors: Record<string, string> } } }[];
-  expect(themes.find((t) => t.role === "DRAFT")!.document.settings.colors).toMatchObject({ primary: "#7a1f3d", accent: "#b00020" });
+  expect(themes.find((t) => t.role === "DRAFT")!.document.settings.colors).toMatchObject({ primary: "#7a1f3d", accent: "#b00020", accentText: "#ffffff" });
   expect(JSON.stringify(themes.find((t) => t.role === "PUBLISHED")!.document)).toBe(published);
   notTested("uploading a logo and changing fonts here (covered by theme-editor and two-shops)");
 });
@@ -206,12 +211,12 @@ test("07 Add product variants", async ({ browser }) => {
   keep({ variantIds: ids });
   // Another price and one more size: the six variants stay the same ones.
   await page.goto(dash(`/products/${first.id}`));
-  await page.getByLabel("Price of S / Black").fill("1599");
+  await page.getByLabel("Price (₹) of S / Black").fill("1599");
   const sizes = page.getByLabel("Values of Size, separated by commas");
   await sizes.fill("S, M, L, XL");
   await sizes.blur();
   await expect(page.getByText("XL / Black")).toBeVisible();
-  await page.getByRole("button", { name: /^Save/ }).first().click();
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(() => kurta().variants.length, { timeout: 30_000 }).toBe(8);
   const after = kurta().variants as { id: string; title: string; priceInPaise: number; inventory: number }[];
   expect(after.map((v) => v.id)).toEqual(expect.arrayContaining(ids));
@@ -231,7 +236,7 @@ test("08 Upload product images", async ({ browser }) => {
   await page.getByLabel("Photo 1 is shown for").selectOption({ label: "Maroon" });
   await page.getByLabel("Description of photo 2").fill("Kurta in black", { timeout: 40_000 });
   await page.getByLabel("Photo 2 is shown for").selectOption({ label: "Black" });
-  await page.getByRole("button", { name: /^Save/ }).first().click();
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(() => productOf(store(), "Demo Cotton Kurta").media.map((m: { position: number }) => m.position).sort(), { timeout: 30_000 }).toEqual([0, 1]);
   notTested("changing the order by dragging; a photo in use cannot be deleted (covered by catalog-v2)");
 });
