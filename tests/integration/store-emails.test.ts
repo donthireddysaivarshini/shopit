@@ -5,7 +5,7 @@ import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-sto
 
 /** Phase 12: AC-NOT-01, 02, 04 and the settings page. */
 const session = vi.hoisted(() => ({ id: "" }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn(), unstable_cache: (load: unknown) => load }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn(), unstable_cache: () => () => Promise.reject(new Error("incrementalCache missing")) })); // as in the worker, which sends the emails
 vi.mock("next/navigation", () => ({
   redirect: () => {
     throw new Error("NEXT_REDIRECT");
@@ -23,6 +23,7 @@ import { clearCapturedEmails, getCapturedEmails } from "@/lib/email/provider";
 import { moveStockTx, recordOpeningStockTx } from "@/lib/inventory";
 import { queueLowStockEmails } from "@/lib/notifications/low-stock";
 import { deliverNotification, sweepNotifications } from "@/lib/notifications/outbox";
+import { ensureStoreThemeTx } from "@/lib/themes/store-themes";
 import { verifyOrderAccessToken } from "@/lib/order-access";
 import { cancelOrder } from "@/lib/orders/cancel";
 import { moveReturn, refundReturn, requestReturn } from "@/lib/orders/returns";
@@ -84,7 +85,9 @@ describe("Store emails", () => {
     const o = await order();
     await Promise.all([o.pay(), o.pay(), o.pay()]);
     expect((await o.types()).sort()).toEqual(["MERCHANT_NEW_ORDER", "ORDER_CONFIRMED"]);
-    await Promise.all([sweepNotifications(LATER()), sweepNotifications(LATER()), sweepNotifications(LATER())]);
+    // Late enough to be found, too early to count as stuck (10 minutes).
+    const soon = new Date(Date.now() + 5 * 60_000);
+    await Promise.all([sweepNotifications(soon), sweepNotifications(soon), sweepNotifications(soon)]);
     const [mail, ...more] = mailsTo(o.customerEmail);
     expect(more).toEqual([]);
     expect(mail).toMatchObject({ subject: `Order ${o.orderNumber} is confirmed`, replyTo: "help@vana.test", fromName: expect.stringContaining("Fixture Store A") });
@@ -96,6 +99,22 @@ describe("Store emails", () => {
     expect(JSON.stringify(await o.logs())).not.toContain(token);
     expect(mailsTo(owner)).toMatchObject([{ subject: `New order ${o.orderNumber}: ₹1,000`, fromName: "Shopit" }]);
     expect((await o.logs()).every((l) => l.status === "SENT" && l.sentAt)).toBe(true);
+  });
+
+  it("a fashion shop writes with its own colour, logo and name", async () => {
+    const template = await prisma.template.findUniqueOrThrow({ where: { key: "fashion" } });
+    const before = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+    await prisma.store.update({ where: { id: storeId }, data: { templateId: template.id } });
+    await prisma.$transaction((tx) => ensureStoreThemeTx(tx, storeId, "fashion"));
+    const theme = await prisma.storeTheme.findUniqueOrThrow({ where: { storeId_templateKey_role: { storeId, templateKey: "fashion", role: "PUBLISHED" } } });
+    const document = theme.document as unknown as { settings: { colors: Record<string, string> } };
+    document.settings.colors = { ...document.settings.colors, primary: "#7a1f3d" };
+    await prisma.storeTheme.update({ where: { id: theme.id }, data: { document: document as object } });
+    const o = await paid();
+    await sweepNotifications(LATER());
+    expect((await o.logs()).map((l) => [l.status, l.errorMessage])).toEqual([["SENT", null], ["SENT", null]]);
+    expect(mailsTo(o.customerEmail)[0].html).toContain("background:#7a1f3d;color:#ffffff");
+    await prisma.store.update({ where: { id: storeId }, data: { templateId: before.templateId } });
   });
 
   it("when the change is undone there is no email", async () => {

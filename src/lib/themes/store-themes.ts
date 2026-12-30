@@ -138,11 +138,14 @@ const loadPublished = (storeId: string, templateKey: string) =>
     { tags: [themeTag(storeId)], revalidate: 300 }
   )();
 
-/** The document to render, always complete and valid. Drafts are never cached. */
-export async function getThemeDocument(storeId: string, templateKey: string, role: "DRAFT" | "PUBLISHED"): Promise<ThemeDocument> {
+/**
+ * The document to render, always complete and valid. Drafts are never cached. The worker has no page
+ * cache (the call would throw there), so it reads with `cached: false`.
+ */
+export async function getThemeDocument(storeId: string, templateKey: string, role: "DRAFT" | "PUBLISHED", { cached = true } = {}): Promise<ThemeDocument> {
   const manifest = manifestOrFail(templateKey);
   const stored =
-    role === "PUBLISHED"
+    role === "PUBLISHED" && cached
       ? await loadPublished(storeId, templateKey)
       : (await prisma.storeTheme.findUnique({ where: { storeId_templateKey_role: { storeId, templateKey, role } }, select: { document: true } }))?.document;
   if (stored) return readDocument(manifest, stored);

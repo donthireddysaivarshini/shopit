@@ -27,7 +27,7 @@ async function loadLook(storeId: string): Promise<Look> {
   const origin = getStorefrontUrl(store.subdomain, store.domains[0]?.hostname);
   let { primaryColor: colour, logoUrl: logo } = parseStoreTheme(store.theme) as { primaryColor: string; logoUrl: string | null };
   if (getManifest(store.template.key)) {
-    const { settings } = await getThemeDocument(store.id, store.template.key, "PUBLISHED");
+    const { settings } = await getThemeDocument(store.id, store.template.key, "PUBLISHED", { cached: false });
     const all = settings as unknown as { colors?: { primary?: string }; brand?: { logo?: { mediaId?: string } | string | null } };
     colour = all.colors?.primary ?? "#000000";
     const id = typeof all.brand?.logo === "string" ? all.brand.logo : all.brand?.logo?.mediaId;
