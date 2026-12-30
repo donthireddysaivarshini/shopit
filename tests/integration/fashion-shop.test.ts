@@ -7,7 +7,7 @@ import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-sto
 /** Phase 5: AC-PLP-01, AC-PLP-02, AC-PDP-01, AC-PDP-03, AC-SEARCH-01, AC-SEO-02, AC-SEO-04, SF-HOME-08. */
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn(), unstable_cache: (load: () => unknown) => load }));
 vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
-vi.mock("next/font/google", async () => (await import("../lib/fonts-mock")).default);
+vi.mock("next/font/local", async () => ({ default: (await import("../lib/fonts-mock")).default }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/", useRouter: () => ({}),
   redirect: vi.fn((url: string) => { throw new Error(`REDIRECT:${url}`); }),
