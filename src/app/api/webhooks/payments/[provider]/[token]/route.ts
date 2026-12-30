@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { countBadSignature } from "@/lib/bad-signatures";
 import { prisma } from "@/lib/db";
 import { loadGateway } from "@/lib/payments/attempts";
 import { processWebhookSoon, saveWebhookEvent } from "@/lib/payments/webhooks";
@@ -21,7 +22,10 @@ export async function POST(request: Request, context: { params: Promise<{ provid
   const rawBody = await request.text();
   if (Buffer.byteLength(rawBody) > MAX_BYTES) return NextResponse.json({ error: "Too large" }, { status: 413 });
   const event = await gateway.adapter.verifyWebhook({ rawBody, headers: request.headers, webhookSecret: gateway.webhookSecret });
-  if (!event) return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+  if (!event) {
+    await countBadSignature();
+    return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+  }
 
   await prisma.merchantIntegration.update({ where: { id: row.id }, data: { lastWebhookAt: new Date() } });
   const logId = await saveWebhookEvent(row.storeId, provider, event);

@@ -13,9 +13,9 @@
    - Run `npx prisma migrate deploy` and `npx prisma generate`.
    - After the first deploy with migration `c0_schema_agreement`, run `npm run stores:sync-hostnames` (shows what it would change), then again with `-- --apply`.
    - Confirm `/api/health` returns `200 OK` with PostgreSQL and Redis healthy.
-3. **Production Build & Process Topology**
-   - Build via `npm run build` (or `npx next build --webpack` on Windows).
-   - Start web (`npm run start`), BullMQ worker (`npm run worker`), Redis, and Caddy (`Caddyfile`); `docker compose -f docker-compose.prod.yml up -d --build` does all of it, migrations included.
+3. **Releases**
+   - `scripts/ops/release.sh <tag>` starts everything, migrations included, and replaces a version without an interruption. The exact commands are in `docs/RUNBOOKS.md`.
+   - Set `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` once and keep it.
 4. **Backups & Monitoring**
-   - Schedule `scripts/backup-postgres.sh` nightly via cron and verify restore drill.
-   - Configure error tracking and uptime alerts on `/api/health`.
+   - Start the `backup` service, set `BACKUP_PASSPHRASE` and `BACKUP_REMOTE` (another provider), and do the restore of `docs/RUNBOOKS.md` once before the first real order.
+   - Set `ALERT_EMAIL` and `WATCH_PING_URL`.

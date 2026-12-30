@@ -19,3 +19,6 @@ playwright/.cache/
 /public/uploads/
 /two-shops-screenshots/
 demo-results/
+
+# Which version is in service on this server
+/.release/

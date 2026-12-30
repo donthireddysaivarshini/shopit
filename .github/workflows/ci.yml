@@ -121,12 +121,12 @@ jobs:
         # The reason of a failure becomes an annotation, readable without opening the log.
         run: |
           set -o pipefail
-          docker build --progress=plain --build-arg NEXT_PUBLIC_ROOT_DOMAIN=shopit.test -t shopit-app . 2>&1 | tee build.log || {
+          docker build --progress=plain --build-arg NEXT_PUBLIC_ROOT_DOMAIN=shopit.test --build-arg DEPLOYMENT_VERSION=one --build-arg NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=$(openssl rand -base64 32) -t shopit-app:one . 2>&1 | tee build.log || {
             echo "::error title=Image build::$(grep -iE 'error|failed|fetch' build.log | tail -12 | cut -c1-200 | tr '\n' '|')"; exit 1; }
       - name: Refuses to start without settings, and names them (AC-OPS-07)
         run: |
           set +e
-          out=$(timeout 60 docker run --rm shopit-app 2>&1); code=$?
+          out=$(timeout 60 docker run --rm shopit-app:one 2>&1); code=$?
           echo "$out"
           test "$code" -ne 0 -a "$code" -ne 124 && echo "$out" | grep -q "REDIS_URL is missing"
       - name: Start the real Compose file
@@ -143,6 +143,8 @@ jobs:
           ADMIN_AUTH_SECRET=$(s)
           INTEGRATION_ENCRYPTION_KEY=$(s)
           ACME_EMAIL=ops@shopit.test
+          BACKUP_PASSPHRASE=$(s)
+          WATCH_INTERVAL_SECONDS=10
           ENV
           cat > compose.ci.yml <<'YML'
           services:
@@ -150,13 +152,18 @@ jobs:
               image: postgres:16-alpine
               environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: shopit }
               healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 3s, retries: 20 }
-            migrate:
-              depends_on: { postgres: { condition: service_healthy } }
-            web:
-              ports: ["3000:3000"]
+            caddy:
+              ports: ["3000:8080"]
+              volumes: ["./Caddyfile.ci:/etc/caddy/Caddyfile:ro"]
           YML
-          docker compose -f docker-compose.prod.yml -f compose.ci.yml up -d --wait --wait-timeout 180 web worker redis postgres
-          docker compose -f docker-compose.prod.yml -f compose.ci.yml run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile
+          # The same rules on a plain port, because no certificate can be made for these names.
+          { cat Caddyfile; printf '\n:8080 {\n\timport app\n}\n'; } > Caddyfile.ci
+          echo "COMPOSE_FILES=-f docker-compose.prod.yml -f compose.ci.yml" >> "$GITHUB_ENV"; echo "SHOPIT_TAG=one" >> "$GITHUB_ENV"
+          export SHOPIT_TAG=one COMPOSE_FILES="-f docker-compose.prod.yml -f compose.ci.yml"
+          docker compose $COMPOSE_FILES up -d --wait postgres
+          docker compose $COMPOSE_FILES run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile
+          bash scripts/ops/release.sh one
+          for i in $(seq 30); do curl -sf -H 'Host: shopit.test' http://127.0.0.1:3000/api/health && break; sleep 2; done
       - name: Hosts answer as specified in a production build (AC-HOST-02 to 04)
         run: |
           expect() { got=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $2" "http://127.0.0.1:3000$3"); echo "$2$3 -> $got (want $1)"; test "$got" = "$1"; }
@@ -175,7 +182,7 @@ jobs:
           expect 404 unknown.stores.test /dashboard
           expect 404 shopit.test /storefront/demo
           expect 404 shop.example.com /
-          dc() { docker compose -f docker-compose.prod.yml -f compose.ci.yml "$@"; }
+          dc() { docker compose $COMPOSE_FILES "$@"; }
           sql() { dc exec -T postgres psql -U postgres shopit -c "$1"; }
           # Demo data in this throwaway database only; the seed refuses to run with NODE_ENV=production.
           dc run --rm --no-deps -e NODE_ENV=test migrate npx prisma db seed
@@ -187,5 +194,38 @@ jobs:
           sql "DELETE FROM \"Domain\" WHERE id = 'own'"; expect 200 demo.stores.test /cart
           sql "UPDATE \"Store\" SET \"maintenanceMode\" = true"; expect 503 demo.stores.test /
           sql "UPDATE \"Store\" SET \"maintenanceMode\" = false, status = 'SUSPENDED'"; expect 404 demo.stores.test /
+      - name: Release without an interruption, a bad version, and the way back (AC-OPS-01)
+        run: |
+          dc() { docker compose $COMPOSE_FILES "$@"; }
+          dc exec -T postgres psql -U postgres shopit -c "UPDATE \"Store\" SET status = 'ACTIVE'"
+          docker tag shopit-app:one shopit-app:two
+          printf 'FROM shopit-app:one\nCMD ["node", "-e", "process.exit(1)"]\n' | docker build -t shopit-app:bad -
+          : > codes; touch run
+          ( while [ -e run ]; do curl -s -m 15 -o /dev/null -w '%{http_code}\n' -H 'Host: demo.stores.test' http://127.0.0.1:3000/cart >> codes; sleep 0.1; done ) & visitors=$!
+          bash scripts/ops/release.sh two; test "$(cat .release/live)" = web-b; test "$(cat .release/tag)" = two
+          if bash scripts/ops/release.sh bad; then echo "::error::a bad version went into service"; exit 1; fi
+          test "$(cat .release/tag)" = two
+          bash scripts/ops/release.sh --back; test "$(cat .release/tag)" = one; test "$(cat .release/live)" = web-a
+          rm run; wait $visitors
+          sort codes | uniq -c; echo "::notice title=Release::$(wc -l < codes) visits during two releases and a bad version: $(sort codes | uniq -c | tr '\n' ' ')"
+          test "$(wc -l < codes)" -gt 50; ! grep -vq '^200$' codes
+      - name: A backup is made, encrypted and restored (AC-OPS-01)
+        run: |
+          dc() { docker compose $COMPOSE_FILES "$@"; }
+          dc build -q backup; dc run --rm --no-deps -T backup backup.sh
+          dc exec -T postgres createdb -U postgres drill
+          dc run --rm --no-deps -T backup bash -c 'f=$(ls /backups/daily/*.gpg); head -c 5 $f | grep -q PGDMP && exit 1; restore.sh $f postgresql://postgres:postgres@postgres:5432/drill' | tee restored
+          count() { dc exec -T postgres psql -U postgres "$1" -Atc 'SELECT (SELECT count(*) FROM "Product"), (SELECT count(*) FROM "Store")'; }
+          test "$(count drill)" = "$(count shopit)"; echo "::notice title=Restore::$(tr '\n' ' ' < restored)"
+          if dc run --rm --no-deps -T backup bash -c 'restore.sh $(ls /backups/daily/*.gpg) postgresql://postgres:postgres@postgres:5432/shopit'; then echo "::error::wrote over a full database"; exit 1; fi
+      - name: A stopped worker is noticed within 5 minutes, and shops stay open (AC-OPS-06)
+        run: |
+          dc() { docker compose $COMPOSE_FILES "$@"; }
+          code() { curl -s -o /dev/null -w '%{http_code}' -H "Host: $1" "http://127.0.0.1:3000$2"; }
+          dc stop worker; start=$(date +%s)
+          until dc logs watch 2>&1 | grep -q "ALERT worker"; do [ $(( $(date +%s) - start )) -lt 290 ] || { dc logs --tail 30 watch; exit 1; }; sleep 5; done
+          echo "::notice title=Alert::noticed after $(( $(date +%s) - start )) seconds"
+          test "$(code shopit.test /api/health)" = 503; test "$(code demo.stores.test /cart)" = 200
+          dc start worker; until dc logs watch 2>&1 | grep -q "OVER worker"; do [ $(( $(date +%s) - start )) -lt 400 ] || exit 1; sleep 5; done
       - if: failure()
-        run: docker compose -f docker-compose.prod.yml -f compose.ci.yml logs --tail 80
+        run: docker compose $COMPOSE_FILES logs --tail 80

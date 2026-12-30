@@ -1,0 +1,8 @@
+# pg_dump has to be as new as the database server: change both together.
+FROM postgres:16-alpine
+RUN apk add --no-cache gnupg rclone redis bash
+COPY scripts/ops/backup.sh scripts/ops/restore.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/backup.sh /usr/local/bin/restore.sh && echo "30 20 * * * /usr/local/bin/backup.sh" > /etc/crontabs/root
+# 20:30 UTC is 2 in the night in India.
+ENTRYPOINT []
+CMD ["crond", "-f", "-l", "8"]

@@ -12,6 +12,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  ...(process.env.DEPLOYMENT_VERSION ? { deploymentId: process.env.DEPLOYMENT_VERSION } : {}),
   poweredByHeader: false,
   serverExternalPackages: ["sharp"],
   // Product spreadsheets can have 5 MB (the default limit is 1 MB).

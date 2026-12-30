@@ -1,41 +1,56 @@
 # Settings come from .env next to this file; .env.example describes every variable.
+# Do not start this file by hand: scripts/ops/release.sh <tag> does it without an interruption.
 x-app: &app
-  image: shopit-app
+  image: shopit-app:${SHOPIT_TAG:?use scripts/ops/release.sh}
   restart: unless-stopped
   env_file: .env
+
+# Two places for the website. One serves; a release starts the other one and then stops the first.
+x-web: &web
+  <<: *app
+  networks:
+    default:
+      aliases: [web]
+  stop_grace_period: 30s
+  healthcheck:
+    test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/ready || exit 1"]
+    interval: 5s
+    timeout: 5s
+    retries: 12
+    start_period: 20s
 
 services:
   migrate:
     <<: *app
-    build:
-      context: .
-      args:
-        NEXT_PUBLIC_ROOT_DOMAIN: ${NEXT_PUBLIC_ROOT_DOMAIN:?set it in .env}
     restart: "no"
     command: ["npx", "prisma", "migrate", "deploy"]
 
-  web:
-    <<: *app
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      redis:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health || exit 1"]
-      interval: 15s
-      timeout: 10s
-      retries: 5
-      start_period: 30s
+  web-a: *web
+  web-b: *web
 
   worker:
     <<: *app
     command: ["npm", "run", "worker"]
+    stop_grace_period: 60s
     depends_on:
-      migrate:
-        condition: service_completed_successfully
       redis:
         condition: service_healthy
+
+  # Looks at everything once a minute and writes to ALERT_EMAIL when something is wrong.
+  watch:
+    <<: *app
+    command: ["npx", "tsx", "src/ops/watch.ts"]
+
+  # Every night an encrypted copy of the database: scripts/ops/backup.sh.
+  backup:
+    build:
+      context: .
+      dockerfile: Dockerfile.ops
+    image: shopit-ops
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - backups:/backups
 
   redis:
     image: redis:7-alpine
@@ -60,11 +75,9 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    depends_on:
-      web:
-        condition: service_healthy
 
 volumes:
+  backups:
   redis_data:
   caddy_data:
   caddy_config:

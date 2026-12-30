@@ -17,6 +17,11 @@ COPY . .
 # Fixed into the browser code when the image is built, so it needs one image per environment.
 ARG NEXT_PUBLIC_ROOT_DOMAIN
 ENV NEXT_PUBLIC_ROOT_DOMAIN=$NEXT_PUBLIC_ROOT_DOMAIN
+# Names this version, and lets forms in open browser tabs work after a release. Same key for every image.
+ARG DEPLOYMENT_VERSION=dev
+ENV DEPLOYMENT_VERSION=$DEPLOYMENT_VERSION
+ARG NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
+ENV NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=$NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
 # Not a real database: nothing connects during the build.
 ENV DATABASE_URL=postgresql://build:build@localhost:5432/build
 RUN test -n "$NEXT_PUBLIC_ROOT_DOMAIN" || (echo "Pass --build-arg NEXT_PUBLIC_ROOT_DOMAIN=..." && exit 1)
