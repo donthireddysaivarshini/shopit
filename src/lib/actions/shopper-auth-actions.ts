@@ -13,6 +13,7 @@ import { prisma } from "@/lib/db";
 import { clearFlowCookie, readFlowCookie, setFlowCookie } from "@/lib/flow-cookies";
 import { deliverSoon, queueEmail } from "@/lib/notifications/outbox";
 import { issueOtpChallenge, verifyOtpChallenge } from "@/lib/otp";
+import { isDemoStore } from "@/lib/demo-stores";
 import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 import { clearShopperSessionCookie, getAuthenticatedShopper, setShopperSessionCookie } from "@/lib/shopper-auth";
 import { getCanonicalOrigin } from "@/lib/storefront-seo";
@@ -49,7 +50,8 @@ const emailField = z.string().transform((raw, ctx) => {
 
 async function currentStore(param: string) {
   const target = await getActionStore(param);
-  return target && !target.isPreview ? target.store : null;
+  // Visitors of a demo shop leave no personal data and receive no mail.
+  return target && !target.isPreview && !isDemoStore(target.store.subdomain) ? target.store : null;
 }
 type Store = NonNullable<Awaited<ReturnType<typeof currentStore>>>;
 

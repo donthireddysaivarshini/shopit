@@ -15,6 +15,8 @@ vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session }
 
 import { checkoutAction } from "@/lib/actions/checkout-actions";
 import { loadSampleProductsAction, removeSampleProductsAction } from "@/lib/actions/onboarding-actions";
+import { registerShopperAction } from "@/lib/actions/shopper-auth-actions";
+import { submitContactMessageAction } from "@/lib/actions/storefront-content-actions";
 import { createStoreAction } from "@/lib/actions/store-actions";
 import { loadDemoUrls } from "@/lib/demo-links";
 import { loadMenus } from "@/lib/navigation";
@@ -148,6 +150,10 @@ describe("Starter kit and demo shops", () => {
     expect((await createStoreAction({ error: null }, form({ name: "X", subdomain: "demo-fashion", templateId: template.id }))).error).toMatch(/reserved/);
     visitStore("demo-fashion");
     expect((await checkoutAction("demo-fashion", { error: null }, form({}))).error).toMatch(/demo shop/);
+    const before = await prisma.customer.count();
+    expect((await submitContactMessageAction("demo-fashion", { error: null, success: null }, form({ name: "A", email: "a@test.local", message: "Hello there" }))).error).toMatch(/demo shop/);
+    expect((await registerShopperAction("demo-fashion", { error: null }, form({ email: "a@test.local", password: "long-enough-1", firstName: "A" }))).error).toBeTruthy();
+    expect(await prisma.customer.count()).toBe(before);
   });
 
   it("only demo shops may be shown in a frame on our own pages", () => {

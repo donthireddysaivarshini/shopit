@@ -9,6 +9,7 @@ import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { themeSchema } from "@/lib/theme";
 import { syncLegacyLook, themeTag } from "@/lib/themes/store-themes";
+import { isDemoStore } from "@/lib/demo-stores";
 import { isCardStyle, type SimpleExtras } from "@/lib/themes/simple-draft";
 import { isSafeHttpUrl } from "@/lib/validation";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -145,6 +146,7 @@ export async function submitContactMessageAction(
     return { error: STORE_UNAVAILABLE, success: null };
   }
   const { store } = target;
+  if (isDemoStore(store.subdomain)) return { error: "This is a demo shop, so nobody reads messages here.", success: null };
 
   const parsed = contactSchema.safeParse({
     name: formData.get("name") ?? "",

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
 import { findProductCards } from "@/lib/catalog/product-cards";
 import { prisma } from "@/lib/db";
+import { isDemoStore } from "@/lib/demo-stores";
 import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 import type { ProductCardData } from "@/templates/core/settings";
 
@@ -21,6 +22,7 @@ const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email("Enter
 /** The answer is the same for a new and a known address, so nobody can find out who signed up (SF-HOME-06). */
 export async function subscribeNewsletterAction(param: string, rawEmail: string): Promise<{ error: string | null }> {
   const target = await getActionStore(param);
+  if (target && isDemoStore(target.store.subdomain)) return { error: "This is a demo shop, so your address was not saved." };
   if (!target || target.isPreview) return { error: STORE_UNAVAILABLE };
   const email = emailSchema.safeParse(rawEmail);
   if (!email.success) return { error: email.error.issues[0].message };
