@@ -661,9 +661,10 @@ test("24 Review with photo, approval and answer", async ({ browser }) => {
 
 test("24 Reports, customers and the to-do list agree with the orders", async ({ browser }) => {
   const page = await as(browser, "owner");
+  const problems: string[] = [];
   const clean = async (where: string) => {
     const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-    expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${where} ${v.id}: ${v.nodes[0].target}`)).toEqual([]);
+    problems.push(...violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${where} ${v.id}: ${v.nodes.map((n) => n.target).join(" ; ")}`));
   };
   // 3,148.20 paid online and 3,999.00 in cash, minus 1,799.10 paid back; the order nobody paid is not in it.
   await page.goto(dash("/analytics"));
@@ -691,4 +692,5 @@ test("24 Reports, customers and the to-do list agree with the orders", async ({ 
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 25_000 });
     await clean(path);
   }
+  expect(problems).toEqual([]);
 });

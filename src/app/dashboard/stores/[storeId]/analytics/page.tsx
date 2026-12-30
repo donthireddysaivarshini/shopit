@@ -27,7 +27,7 @@ export default async function AnalyticsPage({ params, searchParams }: { params: 
   const file = (report: string) => `/api/stores/${storeId}/reports/${report}?from=${p.from}&to=${p.to}`;
   const panel = (title: string, body: ReactNode, report?: string) => (
     <section className="rounded-xl border border-neutral-200 bg-white p-5 text-sm">
-      <div className="mb-4 flex items-baseline justify-between gap-3"><h2 className="text-base font-bold">{title}</h2>{report && <a href={file(report)} className="text-xs underline" aria-label={`Download ${title.toLowerCase()} as CSV`}>Download CSV</a>}</div>
+      <div className="mb-4 flex items-baseline justify-between gap-3"><h2 className="text-base font-bold">{title}</h2>{report && <a href={file(report)} className="text-xs underline" aria-label={`Download CSV: ${title}`}>Download CSV</a>}</div>
       {body}
     </section>
   );
