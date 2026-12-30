@@ -115,7 +115,7 @@ export const config = {
   matcher: [
     "/sitemap.xml",
     "/robots.txt",
-    "/feed.xml",
+    "/feeds/google.xml",
     "/order/:path*",
     "/api/orders/:path*",
     "/api/search/:path*",

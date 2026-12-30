@@ -10,7 +10,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn() }));
 import { subscribeNewsletterAction } from "@/lib/actions/shop-actions";
 import { visitStore } from "../lib/request-context";
 import { GET as sitemapGet } from "@/app/api/storefront/[subdomain]/sitemap.xml/route";
-import { GET as feedGet } from "@/app/api/storefront/[subdomain]/feed.xml/route";
+import { GET as feedGet } from "@/app/api/storefront/[subdomain]/feeds/google.xml/route";
 
 describe("Phase 15 SEO Sitemap, Product Feed & Newsletter (Integration)", () => {
   const suffix = `p15_${Date.now()}`;
@@ -64,11 +64,10 @@ describe("Phase 15 SEO Sitemap, Product Feed & Newsletter (Integration)", () => 
     expect(smRes.status).toBe(200);
     expect(await smRes.text()).toContain(`p15-espresso-${suffix}`);
 
-    const feedRes = await feedGet(new Request(`http://localhost:3000/api/storefront/${suffix}/feed.xml`), {
+    const feedRes = await feedGet(new Request(`http://localhost:3000/api/storefront/${suffix}/feeds/google.xml`), {
       params: Promise.resolve({ subdomain: suffix }),
     });
-    expect(feedRes.status).toBe(200);
-    expect(await feedRes.text()).toContain("350.00 INR");
+    expect(feedRes.status).toBe(404); // off until the merchant switches it on; the contents: product-feed.test.ts
 
     visitStore(suffix);
     // The store comes from the address the shopper is on, whatever the page sends.

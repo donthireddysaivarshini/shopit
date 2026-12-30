@@ -18,7 +18,7 @@ const underAny = (path: string, prefixes: string[]) => prefixes.some((p) => unde
 /** Internal addresses. The proxy rewrites to them; nobody may ask for them directly. */
 const INTERNAL = ["/storefront", "/api/storefront"];
 const APP_PATHS = ["/dashboard", "/login", "/signup", "/forgot-password", "/reset-password", "/preview"];
-const SEO_FILES = new Set(["/sitemap.xml", "/robots.txt", "/feed.xml"]);
+const SEO_FILES = new Set(["/sitemap.xml", "/robots.txt", "/feeds/google.xml"]);
 
 function storePath(param: string, pathname: string): string {
   if (SEO_FILES.has(pathname)) return `/api/storefront/${param}${pathname}`;

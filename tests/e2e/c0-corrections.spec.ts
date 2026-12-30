@@ -32,7 +32,7 @@ test("a variant the merchant removes disappears from the shop and from an open b
 });
 
 test("one store host never shows another store, the dashboard or an internal address", async ({ page }) => {
-  for (const path of ["/storefront/demo", "/storefront/other", "/api/storefront/demo/feed.xml", "/dashboard", "/admin", "/login"]) {
+  for (const path of ["/storefront/demo", "/storefront/other", "/api/storefront/demo/feeds/google.xml", "/dashboard", "/admin", "/login"]) {
     const res = await page.goto(storeUrl("demo", path));
     expect(res?.status(), path).toBe(404);
   }

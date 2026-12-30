@@ -54,7 +54,7 @@ test("outside services wait for consent, stay out of checkout and hear of an ord
   await fillCheckout(page, "Asha Rao", `track_${Date.now()}@test.local`);
   await page.getByRole("radio", { name: /Cash on Delivery/ }).check();
   await page.getByRole("button", { name: "Place COD order" }).click();
-  await expect(page.getByText(/Order placed/)).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByRole("heading", { name: /Order placed/ })).toBeVisible({ timeout: 40_000 });
   await expect.poll(() => events(page), { timeout: 25_000 }).toEqual(["purchase"]);
   const meta = await page.evaluate(() => (window as Win).fbq!.queue.map((x) => x[1]));
   expect(meta).toEqual(["123456789012345", "PageView", "Purchase"]);
@@ -63,7 +63,7 @@ test("outside services wait for consent, stay out of checkout and hear of an ord
 
   asked.length = 0;
   await page.reload();
-  await expect(page.getByText(/Order placed/)).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole("heading", { name: /Order placed/ })).toBeVisible({ timeout: 25_000 });
   await page.waitForTimeout(2000);
   expect(asked).toEqual([]);
 });

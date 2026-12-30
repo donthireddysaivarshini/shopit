@@ -5,6 +5,7 @@ import { z } from "zod";
 import { logActivity } from "@/lib/audit";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
+import { FEED_PROVIDER, feedSettingsSchema, type FeedSettings } from "@/lib/feed/google";
 import { canAccessOrder } from "@/lib/order-access";
 import { getActionStore } from "@/lib/request-store";
 import type { TrackEvent } from "@/lib/tracking/events";
@@ -56,6 +57,23 @@ export async function updatePrivacySettingsAction(storeId: string, askFirst: boo
     await logActivity({ storeId, actorUserId: user.id, action: "PRIVACY_SETTINGS_UPDATED", entityType: "Store", entityId: storeId, metadata: privacy });
     revalidatePath(`/dashboard/stores/${storeId}/integrations`);
     revalidatePath("/storefront", "layout");
+    return { error: null, success: "Saved." };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message };
+    throw err;
+  }
+}
+
+const feedInput = z.object({ isEnabled: z.boolean() });
+export async function saveProductFeedAction(storeId: string, input: { isEnabled: boolean } & FeedSettings): Promise<TrackingState> {
+  try {
+    const { user } = await requireStorePermission(storeId, "INTEGRATIONS_WRITE");
+    const parsed = feedInput.safeParse(input);
+    if (!parsed.success) return { error: "Please try again." };
+    const data = { category: "ANALYTICS", isTestMode: false, isEnabled: parsed.data.isEnabled, settings: feedSettingsSchema.parse(input) };
+    await prisma.merchantIntegration.upsert({ where: { storeId_provider: { storeId, provider: FEED_PROVIDER } }, create: { storeId, provider: FEED_PROVIDER, ...data }, update: data });
+    await logActivity({ storeId, actorUserId: user.id, action: "PRODUCT_FEED_SAVED", entityType: "MerchantIntegration", metadata: { isEnabled: data.isEnabled } });
+    revalidatePath(`/dashboard/stores/${storeId}/integrations`);
     return { error: null, success: "Saved." };
   } catch (err) {
     if (err instanceof ForbiddenError) return { error: err.message };

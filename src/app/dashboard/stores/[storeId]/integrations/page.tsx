@@ -4,6 +4,9 @@ import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
 import { getWebhookOrigin } from "@/lib/request-origin";
 import { readPrivacySettings } from "@/lib/store-settings";
+import { FeedPanel } from "@/components/dashboard/feed-panel";
+import { FEED_PROVIDER, feedHealth, feedSettingsSchema } from "@/lib/feed/google";
+import { getCanonicalOrigin } from "@/lib/storefront-seo";
 import { TrackingPanel } from "@/components/dashboard/tracking-panel";
 import { IntegrationsHub, type IntegrationCardData } from "@/components/dashboard/integrations-hub";
 import {
@@ -22,6 +25,10 @@ export default async function IntegrationsPage({ params }: { params: Promise<{ s
   const rows = await prisma.merchantIntegration.findMany({ where: { storeId } });
   const byProvider = new Map(rows.map((r) => [r.provider, r]));
   const webhookOrigin = getWebhookOrigin();
+  const feed = byProvider.get(FEED_PROVIDER);
+  const feedSettings = feedSettingsSchema.parse(feed?.settings ?? {});
+  const shopOrigin = await getCanonicalOrigin(ctx.store);
+  const health = feed?.isEnabled ? await feedHealth({ id: storeId, name: ctx.store.name, origin: shopOrigin }, feedSettings) : null;
 
   const defs: Array<{
     provider: IntegrationCardData["provider"];
@@ -100,6 +107,7 @@ webhookUrl: row?.webhookToken ? `${webhookOrigin}/api/webhooks/payments/${d.prov
         storeId={storeId} canEdit={canEdit} askFirst={readPrivacySettings(ctx.store.settings).cookieConsent === "REQUIRED"}
         saved={Object.fromEntries(rows.filter((r) => r.category === "ANALYTICS").map((r) => [r.provider, { id: String((r.publicConfig as { id?: string } | null)?.id ?? ""), isEnabled: r.isEnabled }]))}
       />
+      <FeedPanel storeId={storeId} canEdit={canEdit} url={`${shopOrigin}/feeds/google.xml`} isEnabled={feed?.isEnabled ?? false} settings={feedSettings} health={health} />
     </div>
   );
 }
