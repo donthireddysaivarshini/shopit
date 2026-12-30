@@ -13,7 +13,7 @@ export function RecentlyViewed({ section, globals, exclude }: { section: Section
       limit={s.limit}
       exclude={exclude}
       render={(products) => (
-        <Band id={section.id} settings={{ ...s, animate: false }} label={s.heading}>
+        <Band id={section.id} settings={s} label={s.heading}>
           <Heading className="mb-6">{s.heading}</Heading>
           <ProductGrid products={products} globals={globals} />
         </Band>

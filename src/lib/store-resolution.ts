@@ -2,6 +2,7 @@ import { cache } from "react";
 import { prisma } from "@/lib/db";
 import { cacheVerifiedDomainMapping, getCachedDomainSubdomain } from "@/lib/domains";
 import { isDemoStore } from "@/lib/demo-stores";
+import { readSimpleDraft } from "@/lib/themes/simple-draft";
 import { isPreviewParam, isSharedPreviewParam, previewStoreId } from "@/lib/preview";
 import { isValidPreviewKey, PREVIEW_COOKIE } from "@/lib/preview-key";
 
@@ -35,7 +36,10 @@ async function getPreviewStore(param: string) {
     store.draftTemplateId && store.draftTemplateId !== store.templateId
       ? await prisma.template.findUnique({ where: { id: store.draftTemplateId } })
       : null;
-  return { ...store, theme: store.draftTheme ?? store.theme, template: draftTemplate ?? store.template };
+  // Maintenance is not a matter of design: the notice of the preview tells what shoppers really see.
+  const { theme, extras } = readSimpleDraft(store);
+  const { productCardStyle, announcementEnabled, announcementText, announcementLink } = extras;
+  return { ...store, theme: store.draftTheme ? theme : store.theme, productCardStyle, announcementEnabled, announcementText, announcementLink, template: draftTemplate ?? store.template };
 }
 
 // Deduped per-request: layout.tsx and page.tsx both resolve the same store param.

@@ -9,7 +9,7 @@ import type { FashionGlobals } from "../manifest";
 import type * as defs from "../sections";
 import { Band, ButtonLink, Container, Heading, Photo, PhotoPlaceholder, ProductCard, ProductGrid, RichText, SectionTitle, SmartLink, Stars } from "../ui";
 import { NewsletterForm } from "../shop-client";
-import { Slides, TimelineTrack } from "./client";
+import { Slides, TimelineTrack, VideoFrame } from "./client";
 
 type Props<D> = { section: SectionOf<D>; globals: FashionGlobals; preview: boolean; promises: string[] };
 
@@ -387,15 +387,7 @@ export function VideoSection({ section }: Props<typeof defs.video>) {
   return (
     <Band id={section.id} settings={s} label={s.heading}>
       <SectionTitle heading={s.heading} subheading={s.subheading} />
-      <iframe
-        src={`https://www.youtube-nocookie.com/embed/${s.video.videoId}`}
-        title={s.heading || "Video"}
-        loading="lazy"
-        allow="encrypted-media; picture-in-picture"
-        allowFullScreen
-        referrerPolicy="strict-origin-when-cross-origin"
-        className="aspect-video w-full border-0"
-      />
+      <VideoFrame videoId={s.video.videoId} title={s.heading || "Video"} poster={s.poster && <Photo image={s.poster} alt="" sizes="100vw" className="h-full w-full" />} />
     </Band>
   );
 }

@@ -3,19 +3,18 @@
 import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
 import { merchantAddressTx, queueStoreEmailTx } from "@/lib/notifications/queue";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { themeSchema } from "@/lib/theme";
 import { syncLegacyLook, themeTag } from "@/lib/themes/store-themes";
+import { isCardStyle, type SimpleExtras } from "@/lib/themes/simple-draft";
 import { isSafeHttpUrl } from "@/lib/validation";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
-import type { ProductCardStyle } from "@/generated/prisma/client";
 
 export type ContentActionState = { error: string | null; success: string | null };
-
-const CARD_STYLES: ProductCardStyle[] = ["MINIMAL", "IMAGE_FOCUSED", "QUICK_ADD", "DETAILED"];
 
 export async function saveCustomiserDraftAction(
   storeId: string,
@@ -46,8 +45,8 @@ export async function saveCustomiserDraftAction(
   }
 
   const draftTemplateId = String(formData.get("templateId") ?? "").trim() || null;
-  const rawCardStyle = String(formData.get("productCardStyle") ?? "MINIMAL") as ProductCardStyle;
-  const productCardStyle = CARD_STYLES.includes(rawCardStyle) ? rawCardStyle : "MINIMAL";
+  const rawCardStyle = String(formData.get("productCardStyle") ?? "");
+  const productCardStyle = isCardStyle(rawCardStyle) ? rawCardStyle : "MINIMAL";
   const announcementEnabled = formData.get("announcementEnabled") === "on";
   const announcementText = String(formData.get("announcementText") ?? "").trim().slice(0, 140) || null;
   const rawAnnLink = String(formData.get("announcementLink") ?? "").trim();
@@ -65,18 +64,13 @@ export async function saveCustomiserDraftAction(
     if (!tpl) return { error: "Selected template does not exist.", success: null };
   }
 
+  const extras: SimpleExtras = { productCardStyle, announcementEnabled, announcementText, announcementLink, maintenanceMode, maintenanceMessage };
   await prisma.store.update({
     where: { id: storeId },
     data: {
-      draftTheme: parsed.data,
-      draftTemplateId,
-      ...(publishNow ? { theme: parsed.data, ...(draftTemplateId ? { templateId: draftTemplateId } : {}) } : {}),
-      productCardStyle,
-      announcementEnabled,
-      announcementText,
-      announcementLink,
-      maintenanceMode,
-      maintenanceMessage,
+      ...(publishNow
+        ? { theme: parsed.data, ...extras, ...(draftTemplateId ? { templateId: draftTemplateId } : {}), draftTheme: Prisma.DbNull, draftTemplateId: null }
+        : { draftTheme: { ...parsed.data, ...extras }, draftTemplateId }),
     },
   });
 
@@ -94,7 +88,7 @@ export async function saveCustomiserDraftAction(
   revalidatePath(`/dashboard/stores/${storeId}/customize`);
   return {
     error: null,
-    success: publishNow ? "Theme & storefront settings published live!" : "Draft saved (preview updated).",
+    success: publishNow ? "Published. Shoppers see the new design now." : "Saved. Only you see it until you publish.",
   };
 }
 

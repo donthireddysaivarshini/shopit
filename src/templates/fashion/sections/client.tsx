@@ -267,3 +267,27 @@ export function TimelineTrack({ children }: { children: ReactNode }) {
     </ol>
   );
 }
+
+/** With a photo, nothing is loaded from the video service before the shopper presses play. */
+export function VideoFrame({ videoId, title, poster }: { videoId: string; title: string; poster: ReactNode }) {
+  const [playing, setPlaying] = useState(!poster);
+  if (!playing) {
+    return (
+      <button type="button" aria-label={`Play video: ${title}`} onClick={() => setPlaying(true)} className="group relative block aspect-video w-full overflow-hidden">
+        {poster}
+        <span aria-hidden className="absolute top-1/2 left-1/2 flex h-16 w-16 -translate-1/2 items-center justify-center rounded-full bg-black/70 text-white transition-transform group-hover:scale-110"><Play className="h-7 w-7" /></span>
+      </button>
+    );
+  }
+  return (
+    <iframe
+      src={`https://www.youtube-nocookie.com/embed/${videoId}${poster ? "?autoplay=1" : ""}`}
+      title={title}
+      loading="lazy"
+      allow="autoplay; encrypted-media; picture-in-picture"
+      allowFullScreen
+      referrerPolicy="strict-origin-when-cross-origin"
+      className="aspect-video w-full border-0"
+    />
+  );
+}

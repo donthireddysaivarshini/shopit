@@ -1,7 +1,10 @@
 import { checkPagePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
 import { getStorefrontUrl } from "@/lib/storefront-url";
-import { parseStoreTheme } from "@/lib/theme";
+import { loadEditorData } from "@/lib/themes/editor-data";
+import { getManifest } from "@/templates/registry";
+import { SimpleDesign } from "@/components/dashboard/simple-design";
+import { BrandStep } from "@/components/dashboard/theme-editor/brand-step";
 import { loadReadiness } from "@/lib/launch";
 import { getStoreCheckoutPaymentOptions } from "@/lib/payments/integrations";
 import { loadSellerDetails } from "@/lib/seller-form";
@@ -23,7 +26,7 @@ export default async function OnboardingPage({
     return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="run store setup wizard" />;
   }
 
-  const [readiness, seller, methods, profile, owner, activeProductCount, sampleProductCount, policies, templates] = await Promise.all([
+  const [readiness, seller, methods, profile, owner, activeProductCount, sampleProductCount, policies] = await Promise.all([
     loadReadiness(storeId),
     loadSellerDetails(ctx.store),
     getStoreCheckoutPaymentOptions(storeId, 100_000),
@@ -39,11 +42,10 @@ export default async function OnboardingPage({
       orderBy: { slug: "asc" },
       select: { slug: true, title: true },
     }),
-    prisma.template.findMany({
-      orderBy: { createdAt: "asc" },
-      select: { id: true, key: true, name: true, description: true },
-    }),
   ]);
+
+  const templateKey = ctx.store.template.key;
+  const editor = getManifest(templateKey) ? await loadEditorData(storeId, templateKey) : null;
 
   const requestedStep = Number(sp.step);
   const initialStep =
@@ -58,10 +60,12 @@ export default async function OnboardingPage({
       smsEnabled={Boolean(process.env.MSG91_AUTH_KEY && process.env.MSG91_TEMPLATE_ID)}
       liveUrl={getStorefrontUrl(ctx.store.subdomain)}
       storeStatus={ctx.store.status}
-      productCardStyle={ctx.store.productCardStyle}
-      currentTemplateId={ctx.store.templateId}
-      templates={templates}
-      theme={parseStoreTheme(ctx.store.theme)}
+      brandStep={editor ? (
+        <BrandStep
+          key={templateKey} storeId={storeId} templateKey={templateKey} document={editor.theme.document} revision={editor.theme.revision} hasChanges={editor.theme.hasChanges}
+          isLive={ctx.store.status === "ACTIVE"} choices={editor.choices} library={editor.library}
+        />
+      ) : <SimpleDesign store={ctx.store} />}
       subscriptionStatus={ctx.store.subscription?.status ?? null}
       subscriptionPlanName={ctx.store.subscription?.plan?.name ?? null}
       isOwner={ctx.role === "OWNER"}

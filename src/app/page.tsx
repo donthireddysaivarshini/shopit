@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getStorefrontUrl, storefrontHostLabel } from "@/lib/storefront-url";
+import { storefrontHostLabel } from "@/lib/storefront-url";
 import clsx from "clsx";
 import {
   BarChart3,

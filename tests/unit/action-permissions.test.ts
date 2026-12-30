@@ -59,7 +59,7 @@ const MERCHANT: Record<string, string> = {
   STAFF_MANAGE: "inviteStaff revokeInvite updateStaffRole revokeStaff",
   STORE_DELETE: "anonymiseCustomer requestStoreDeletion cancelStoreDeletion",
   THEME_WRITE:
-    "createMenu deleteMenu addMenuItem updateMenuItem deleteMenuItem reorderMenuItems saveOnboardingBrand upsertPage deletePage createPreviewLink revokePreviewLinks updateProductCardStyle saveCustomiserDraft addThemeSection toggleThemeSection deleteThemeSection markMessageRead saveThemeDraft publishTheme discardThemeDraft saveThemeVersion restoreThemeVersion deleteThemeVersion changeStoreTemplate",
+    "createMenu deleteMenu addMenuItem updateMenuItem deleteMenuItem reorderMenuItems upsertPage deletePage createPreviewLink revokePreviewLinks updateProductCardStyle saveCustomiserDraft addThemeSection toggleThemeSection deleteThemeSection markMessageRead saveThemeDraft publishTheme discardThemeDraft saveThemeVersion restoreThemeVersion deleteThemeVersion changeStoreTemplate",
 };
 /** For any signed-in user, or for the Shopit team. */
 const SIGNED_IN = "toggleStoreSuspension extendStoreTrial createPlatformAnnouncement addMerchantSupportNote sendVerificationOtp confirmVerificationOtp changePassword requestEmailChange confirmEmailChange signOutEverywhere acceptInvite createStore".split(" ");

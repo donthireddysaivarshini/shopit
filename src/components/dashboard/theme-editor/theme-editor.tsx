@@ -4,13 +4,13 @@ import clsx from "clsx";
 import { Eye, EyeOff, Monitor, Redo2, Smartphone, Tablet, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import type { LibraryPhoto } from "@/components/dashboard/media-picker";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { createPreviewLinkAction, revokePreviewLinksAction } from "@/lib/actions/preview-actions";
 import {
-  changeStoreTemplateAction, deleteThemeVersionAction, discardThemeDraftAction, publishThemeAction, restoreThemeVersionAction, saveThemeDraftAction, saveThemeVersionAction,
+  changeStoreTemplateAction, deleteThemeVersionAction, discardThemeDraftAction, publishThemeAction, restoreThemeVersionAction, saveThemeVersionAction,
 } from "@/lib/actions/theme-actions";
 import { previewPath } from "@/lib/preview";
 import type { ThemeVersionInfo } from "@/lib/themes/store-themes";
@@ -18,17 +18,13 @@ import { contrastRatio } from "@/templates/core/colors";
 import type { BlockDef, PageTemplateKey, PlaceKey, ThemeDocument } from "@/templates/core/define";
 import { placeList, type ThemeProblem } from "@/templates/core/document";
 import * as edit from "@/templates/core/edit";
-import { isMessage, type ToEditor, type ToPreview } from "@/templates/core/preview-messages";
+import { isMessage, type ToEditor } from "@/templates/core/preview-messages";
 import type { SettingDef } from "@/templates/core/settings";
-import { globalStyle } from "@/templates/fashion/css";
-import type { FashionGlobals } from "@/templates/fashion/manifest";
 import { getManifest } from "@/templates/registry";
+import { SAVE_TEXT, useThemeDraft } from "./use-theme-draft";
 import { SettingField, type EditorChoices, type FieldContext } from "./setting-field";
 
 type Selected = { kind: "section"; place: PlaceKey; id: string; blockId: string | null } | { kind: "global"; group: string } | null;
-type SaveState = "saved" | "waiting" | "saving" | "failed" | "conflict";
-const AUTOSAVE_MS = 1000;
-
 const PAGES: { key: PageTemplateKey; label: string }[] = [
   { key: "home", label: "Home page" }, { key: "collection", label: "Product lists" }, { key: "product", label: "Product page" }, { key: "search", label: "Search results" },
   { key: "cart", label: "Bag" }, { key: "page", label: "Pages" }, { key: "policy", label: "Policies" }, { key: "notFound", label: "Page not found" },
@@ -68,7 +64,6 @@ export function ThemeEditor({
   const [selected, setSelected] = useState<Selected>(null);
   const [view, setView] = useState<(typeof VIEWS)[number][0]>("desktop");
   const [showPreview, setShowPreview] = useState(false); // small screens show one side at a time
-  const [save, setSave] = useState<SaveState>("saved");
   const [changed, setChanged] = useState(hasChanges);
   const [problems, setProblems] = useState<ThemeProblem[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -76,77 +71,27 @@ export function ThemeEditor({
   const [busy, setBusy] = useState(false);
   const [library, setLibrary] = useState(firstPhotos);
   const [adding, setAdding] = useState<PlaceKey | null>(null);
-  const frame = useRef<HTMLIFrameElement>(null);
 
-  // What the server has, and what is on its way. Refs, because a save can end after the next change.
-  const revision = useRef(savedRevision);
-  const stored = useRef(savedDocument);
-  const latest = useRef(doc);
-  const running = useRef<Promise<boolean> | null>(null);
 
-  const tell = useCallback((m: ToPreview) => frame.current?.contentWindow?.postMessage(m, window.location.origin), []);
+  const { frame, save, flush, tell, adopt, keepMine, giveUp } = useThemeDraft({
+    storeId, doc, savedDocument, savedRevision,
+    onChanged: () => setChanged(true),
+    onProblems: (found, text) => {
+      setProblems(found);
+      if (text) setMessage(text);
+    },
+  });
 
-  /** Saves the newest state; saves never overlap. True when the server has everything. */
-  const flush = useCallback(async (): Promise<boolean> => {
-    if (running.current) await running.current;
-    if (stored.current === latest.current) return true;
-    const work = (async () => {
-      const sending = latest.current;
-      setSave("saving");
-      const result = await saveThemeDraftAction(storeId, sending, revision.current).catch(() => null);
-      if (result?.ok) {
-        revision.current = result.revision;
-        stored.current = sending;
-        setSave(latest.current === sending ? "saved" : "waiting");
-        setProblems([]);
-        tell({ type: "design:refresh" });
-        return true;
-      }
-      if (result && result.code === "CONFLICT") {
-        setSave("conflict");
-        return false;
-      }
-      setProblems(result?.problems ?? []);
-      setMessage(result ? result.error : "Not saved. Check your connection.");
-      setSave("failed");
-      return false;
-    })();
-    running.current = work;
-    const done = await work;
-    if (running.current === work) running.current = null;
-    return done;
-  }, [storeId, tell]);
-
-  useEffect(() => {
-    latest.current = doc;
-    // Colours, fonts and corners change at once in the preview, without asking the server (TC-05).
-    tell({ type: "design:css", css: globalStyle(doc.settings as unknown as FashionGlobals) as Record<string, string> });
-    if (doc === stored.current || save === "conflict") return;
-    setSave("waiting");
-    setChanged(true);
-    const timer = setTimeout(() => void flush(), AUTOSAVE_MS);
-    return () => clearTimeout(timer);
-    // "save" is left out on purpose: its change must not plan another save.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, flush, tell]);
-
-  useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => stored.current !== latest.current && e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, []);
-
-  const findSection = useCallback((id: string): PlaceKey | null => (["header", page, "footer"] as PlaceKey[]).find((place) => placeList(latest.current, place).sections[id]) ?? null, [page]);
+  const findSection = useCallback((id: string): PlaceKey | null => (["header", page, "footer"] as PlaceKey[]).find((place) => placeList(doc, place).sections[id]) ?? null, [page, doc]);
   useEffect(() => {
     const listen = (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow || !isMessage<ToEditor>(event, ["design:select", "design:ready"])) return;
-      if (event.data.type === "design:ready") return tell({ type: "design:css", css: globalStyle(latest.current.settings as unknown as FashionGlobals) as Record<string, string> });
+      if (event.source !== frame.current?.contentWindow || !isMessage<ToEditor>(event, ["design:select"]) || event.data.type !== "design:select") return;
       const place = findSection(event.data.sectionId);
       if (place) setSelected({ kind: "section", place, id: event.data.sectionId, blockId: null });
     };
     window.addEventListener("message", listen);
     return () => window.removeEventListener("message", listen);
-  }, [findSection, tell]);
+  }, [findSection, frame]);
 
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
@@ -161,12 +106,9 @@ export function ThemeEditor({
 
   const set = (next: ThemeDocument, topic: string | null = null) => dispatch({ type: "change", next, topic });
   const load = (document: ThemeDocument, newRevision: number) => {
-    stored.current = document;
-    latest.current = document;
-    revision.current = newRevision;
+    adopt(document, newRevision);
     setSelected(null);
     setProblems([]);
-    setSave("saved");
     dispatch({ type: "load", document });
     tell({ type: "design:refresh" });
   };
@@ -198,19 +140,13 @@ export function ThemeEditor({
     setMessage(done);
     router.refresh();
   }
-  async function resolveConflict(keepMine: boolean) {
-    if (!keepMine) {
+  async function resolveConflict(mine: boolean) {
+    if (!mine) {
       window.location.reload();
-      stored.current = latest.current;
+      giveUp();
       return;
     }
-    // The refusal names the state that is saved now; the next save then replaces exactly that state.
-    const probe = await saveThemeDraftAction(storeId, latest.current, revision.current).catch(() => null);
-    if (!probe) return setMessage("Not saved. Check your connection.");
-    if (probe.revision !== undefined) revision.current = probe.revision;
-    if (probe.ok) stored.current = latest.current;
-    setSave(probe.ok ? "saved" : "waiting");
-    await flush();
+    if (!(await keepMine())) setMessage("Not saved. Check your connection.");
   }
 
   const context: FieldContext = useMemo(
@@ -338,7 +274,6 @@ export function ThemeEditor({
     );
   }
 
-  const saveText = { saved: "Saved", waiting: "Not saved yet", saving: "Saving...", failed: "Not saved", conflict: "Not saved" }[save];
   const path = samplePaths[page];
 
   return (
@@ -361,7 +296,7 @@ export function ThemeEditor({
         <button type="button" aria-label="Redo" disabled={history.future.length === 0} className="flex h-10 w-10 items-center justify-center disabled:opacity-30" onClick={() => dispatch({ type: "redo" })}><Redo2 className="h-4 w-4" aria-hidden /></button>
         <button type="button" className="min-h-10 rounded-lg border border-neutral-300 px-3 text-sm lg:hidden" onClick={() => setShowPreview(!showPreview)}>{showPreview ? "Edit" : "Preview"}</button>
         <span className="flex-1" />
-        <p role="status" className="text-xs text-neutral-500">{saveText}</p>
+        <p role="status" className="text-xs text-neutral-500">{SAVE_TEXT[save]}</p>
         {save === "failed" && <button type="button" className="text-xs underline" onClick={() => void flush()}>Try again</button>}
         <select aria-label="More" value="" className="min-h-10 rounded-lg border border-neutral-300 px-2 text-sm" onChange={(e) => {
           const choice = e.target.value;

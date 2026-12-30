@@ -1,24 +1,26 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
-import clsx from "clsx";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
   addThemeSectionAction,
   deleteThemeSectionAction,
   saveCustomiserDraftAction,
   toggleThemeSectionAction,
-  type ContentActionState,
 } from "@/lib/actions/storefront-content-actions";
-import type { StoreTheme } from "@/lib/theme";
+import { themeCssVars, themeSchema, type StoreTheme } from "@/lib/theme";
+import { uploadPhoto } from "@/components/dashboard/media-picker";
+import { PreviewFrame } from "@/components/dashboard/theme-editor/preview-frame";
+import type { ToPreview } from "@/templates/core/preview-messages";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { previewPath } from "@/lib/preview";
 
-const initialState: ContentActionState = { error: null, success: null };
+const AUTOSAVE_MS = 900;
 
 export function CustomizerStudio({
   storeId,
+  isLive,
   initialTheme,
   templateId,
   productCardStyle,
@@ -31,6 +33,7 @@ export function CustomizerStudio({
   sections,
 }: {
   storeId: string;
+  isLive: boolean;
   initialTheme: StoreTheme;
   templateId: string;
   productCardStyle: string;
@@ -42,19 +45,63 @@ export function CustomizerStudio({
   maintenanceMessage: string;
   sections: { id: string; type: string; title: string | null; isEnabled: boolean }[];
 }) {
-  const [state, formAction, pending] = useActionState(
-    saveCustomiserDraftAction.bind(null, storeId),
-    initialState
-  );
-  const [viewport, setViewport] = useState<"desktop" | "mobile">("desktop");
-  const [previewKey, setPreviewKey] = useState(0);
+  const [state, setState] = useState<{ error: string | null; success: string | null }>({ error: null, success: null });
+  const [logoUrl, setLogoUrl] = useState(initialTheme.logoUrl);
+  const [uploading, setUploading] = useState(false);
   const [busy, startTransition] = useTransition();
+  const form = useRef<HTMLFormElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+
+  const tell = (m: ToPreview) => frame.current?.contentWindow?.postMessage(m, window.location.origin);
+  const refresh = () => tell({ type: "design:refresh" });
+
+  /** The form is saved as a draft by itself; the preview is the shop with that draft. Saves never overtake each other. */
+  const save = useCallback((publishNow: boolean) => {
+    clearTimeout(timer.current);
+    const next = queue.current.then(async () => {
+      if (!form.current) return;
+      const data = new FormData(form.current);
+      data.set("publishNow", String(publishNow));
+      setState(await saveCustomiserDraftAction(storeId, { error: null, success: null }, data).catch(() => ({ error: "Not saved. Check your connection.", success: null })));
+      frame.current?.contentWindow?.postMessage({ type: "design:refresh" } satisfies ToPreview, window.location.origin);
+    });
+    queue.current = next;
+    return next;
+  }, [storeId]);
+  const changed = () => {
+    const colours = themeSchema.pick({ primaryColor: true, secondaryColor: true }).safeParse(Object.fromEntries(new FormData(form.current!)));
+    if (colours.success) tell({ type: "design:css", css: themeCssVars({ ...initialTheme, ...colours.data }) as Record<string, string> });
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void save(false), AUTOSAVE_MS);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  async function changeLogo(file: File | undefined) {
+    if (!file) return;
+    setUploading(true);
+    try {
+      setLogoUrl((await uploadPhoto(storeId, file, "theme")).url);
+      timer.current = setTimeout(() => void save(false), 50); // after the hidden field has the new address
+    } catch (err) {
+      setState({ error: err instanceof Error ? err.message : "The upload failed.", success: null });
+    }
+    setUploading(false);
+  }
 
   return (
     <div className="grid gap-6 xl:grid-cols-12">
       {/* Left Editor Panel */}
       <div className="space-y-6 xl:col-span-6">
-        <form action={formAction} className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
+        <form
+          ref={form}
+          onChange={(e) => (e.target as HTMLElement).getAttribute("type") !== "file" && changed()}
+          onSubmit={(e) => {
+            e.preventDefault();
+            startTransition(() => save(true));
+          }}
+          className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
           <h2 className="text-base font-bold text-neutral-900">Theme, Template &amp; Announcement</h2>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -96,8 +143,17 @@ export function CustomizerStudio({
           </div>
 
           <div>
-            <Label htmlFor="logoUrl">Logo URL (optional)</Label>
-            <Input id="logoUrl" name="logoUrl" defaultValue={initialTheme.logoUrl ?? ""} placeholder="https://..." />
+            <p className="mb-1.5 text-sm font-medium text-neutral-700">Logo</p>
+            <input type="hidden" name="logoUrl" value={logoUrl} />
+            <div className="flex items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element -- store photos come from any configured CDN host */}
+              {logoUrl && <img src={logoUrl} alt="Your logo" className="h-10 max-w-32 object-contain" />}
+              <label className="inline-flex min-h-10 cursor-pointer items-center rounded-lg border border-neutral-300 px-3 text-sm focus-within:ring-2 hover:border-black">
+                {uploading ? "Uploading..." : logoUrl ? "Change logo" : "Upload logo"}
+                <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" disabled={uploading} className="sr-only" onChange={(e) => void changeLogo(e.target.files?.[0])} />
+              </label>
+              {logoUrl && <button type="button" className="text-xs underline" onClick={() => { setLogoUrl(""); timer.current = setTimeout(() => void save(false), 50); }}>Remove logo</button>}
+            </div>
           </div>
 
           <div>
@@ -125,7 +181,7 @@ export function CustomizerStudio({
           <div className="space-y-2 rounded-xl border border-neutral-200 bg-neutral-50 p-3">
             <label className="flex items-center gap-2 text-xs font-semibold text-neutral-800">
               <input type="checkbox" name="maintenanceMode" defaultChecked={maintenanceMode} />
-              Maintenance mode (shows 503 screen to shoppers)
+              Close the shop for maintenance (shoppers see a notice)
             </label>
             <Input
               name="maintenanceMessage"
@@ -134,29 +190,10 @@ export function CustomizerStudio({
             />
           </div>
 
-          {state.error && <p className="text-sm text-neutral-900">{state.error}</p>}
-          {state.success && <p className="text-sm font-medium text-neutral-900">{state.success}</p>}
-
-          <div className="flex flex-wrap gap-3 pt-1">
-            <Button
-              type="submit"
-              name="publishNow"
-              value="false"
-              variant="secondary"
-              disabled={pending}
-              onClick={() => setTimeout(() => setPreviewKey((k) => k + 1), 600)}
-            >
-              Save draft
-            </Button>
-            <Button
-              type="submit"
-              name="publishNow"
-              value="true"
-              disabled={pending}
-              onClick={() => setTimeout(() => setPreviewKey((k) => k + 1), 600)}
-            >
-              {pending ? "Publishing..." : "Publish live"}
-            </Button>
+          {state.error && <p role="alert" className="text-sm text-neutral-900">{state.error}</p>}
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Button type="submit" disabled={busy}>{busy ? "Publishing..." : isLive ? "Publish" : "Use this design"}</Button>
+            <p role="status" className="text-xs text-neutral-600">{state.success ?? "Changes are saved by themselves. Shoppers see them after you publish."}</p>
           </div>
         </form>
 
@@ -180,7 +217,7 @@ export function CustomizerStudio({
                     onClick={() =>
                       startTransition(async () => {
                         await toggleThemeSectionAction(storeId, sec.id, !sec.isEnabled);
-                        setPreviewKey((k) => k + 1);
+                        refresh();
                       })
                     }
                     className="font-semibold text-brand-700 hover:underline"
@@ -193,7 +230,7 @@ export function CustomizerStudio({
                     onClick={() =>
                       startTransition(async () => {
                         await deleteThemeSectionAction(storeId, sec.id);
-                        setPreviewKey((k) => k + 1);
+                        refresh();
                       })
                     }
                     className="font-semibold text-neutral-900 hover:underline"
@@ -218,48 +255,9 @@ export function CustomizerStudio({
         </div>
       </div>
 
-      {/* Right Split-Screen Live Preview */}
-      <div className="space-y-3 xl:col-span-6">
-        <div className="flex items-center justify-between rounded-2xl border border-neutral-200 bg-white px-4 py-3 shadow-lift">
-          <p className="text-xs font-bold uppercase tracking-wide text-neutral-500">Live Storefront Preview</p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setViewport("desktop")}
-              className={clsx(
-                "rounded-lg px-2.5 py-1 text-xs font-semibold",
-                viewport === "desktop" ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-600"
-              )}
-            >
-              Desktop
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewport("mobile")}
-              className={clsx(
-                "rounded-lg px-2.5 py-1 text-xs font-semibold",
-                viewport === "mobile" ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-600"
-              )}
-            >
-              Mobile (360px)
-            </button>
-            <Button type="button" variant="ghost" onClick={() => setPreviewKey((k) => k + 1)} className="px-2 py-1 text-xs">
-              Refresh
-            </Button>
-          </div>
-        </div>
-
-        <div className="flex justify-center rounded-2xl border border-neutral-200 bg-neutral-100 p-4">
-          <iframe
-            key={previewKey}
-            title="Live storefront preview"
-            src={previewPath(storeId)}
-            className={clsx(
-              "h-[640px] rounded-xl border border-neutral-300 bg-white shadow-sm transition-all",
-              viewport === "mobile" ? "w-[360px]" : "w-full"
-            )}
-          />
-        </div>
+      {/* The real shop with the draft */}
+      <div className="xl:sticky xl:top-6 xl:col-span-6 xl:self-start">
+        <PreviewFrame frame={frame} src={previewPath(storeId)} title="Live storefront preview" />
       </div>
     </div>
   );

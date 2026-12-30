@@ -10,6 +10,7 @@ import { parseStoreTheme, themeCssVars } from "@/lib/theme";
 import { FashionShell } from "@/components/storefront/fashion-shell";
 import { DemoNotice } from "@/components/storefront/demo-notice";
 import { isDemoStore } from "@/lib/demo-stores";
+import { PreviewBridge } from "@/components/storefront/preview-bridge";
 import { Tags } from "@/components/storefront/tags";
 import { VisitCounter } from "@/components/storefront/visit-counter";
 import { loadTags } from "@/lib/tracking/load";
@@ -87,7 +88,8 @@ export default async function StorefrontLayout({
   const whatsappDigits = profile?.whatsappNumber?.replace(/\D/g, "") ?? "";
 
   return (
-    <div style={themeCssVars(theme)}>
+    <div data-template={store.template.key} style={themeCssVars(theme)}>
+      {isPreview && !isSharedPreviewParam(subdomain) && <PreviewBridge />}
       {store.announcementEnabled && store.announcementText && (
         <div
           className="px-4 py-2 text-center text-xs font-semibold text-white"
