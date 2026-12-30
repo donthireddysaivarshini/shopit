@@ -141,6 +141,7 @@ test("search suggestions work with the keyboard; the phone menu opens and closes
 
   const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
   await phone.goto(storeUrl(one.subdomain));
+  await phone.waitForLoadState("networkidle"); // the button works once the page is ready
   await phone.getByRole("button", { name: "Open menu" }).click();
   const menu = phone.getByRole("dialog", { name: "Menu" });
   await expect(menu.getByRole("link", { name: "Kurtas" })).toBeVisible();
