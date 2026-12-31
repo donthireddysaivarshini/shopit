@@ -19,9 +19,10 @@ const accountOf = (frame: FrameData) => ({ href: frame.paths.account, label: fra
 /** A symbol with its word below, so nobody has to guess. */
 function Named({ href, label, count = 0, children }: { href: string; label: string; count?: number; children: ReactNode }) {
   return (
-    <Link href={href} aria-label={count > 0 ? `${label}, ${count} item${count === 1 ? "" : "s"}` : label} className="relative flex h-12 min-w-14 flex-col items-center justify-center gap-0.5 text-[11px]">
+    <Link href={href} className="relative flex h-12 min-w-14 flex-col items-center justify-center gap-0.5 text-[11px]">
       {children}
-      <span aria-hidden>{label}</span>
+      <span>{label}</span>
+      {count > 0 && <span className="sr-only">{count} {count === 1 ? "item" : "items"}</span>}
       {count > 0 && <span aria-hidden className="absolute top-0 right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-(--c-accent) px-1 text-[10px] font-semibold text-(--c-accent-text)">{count > 99 ? "99+" : count}</span>}
     </Link>
   );
@@ -173,8 +174,8 @@ function FoodHeader({ section, globals, frame }: Props<typeof foodHeader>) {
           <div className="ml-auto flex items-center gap-1">
             {s.showSearch && <SearchLink frame={frame} />}
             <Link href={frame.paths.account} aria-label={accountOf(frame).label} className="flex h-11 w-11 items-center justify-center max-lg:hidden"><User {...icon} /></Link>
-            <Link href={frame.paths.cart} aria-label={frame.cartCount > 0 ? `Your order, ${frame.cartCount} item${frame.cartCount === 1 ? "" : "s"}` : "Your order"} className="inline-flex min-h-11 items-center gap-2 rounded-(--r-button) bg-(--c-primary) px-4 text-[13px] font-semibold text-(--c-primary-text)">
-              <ShoppingBag {...icon} /> <span className="max-sm:hidden">Your order</span>{frame.cartCount > 0 && <span aria-hidden>{frame.cartCount}</span>}
+            <Link href={frame.paths.cart} className="inline-flex min-h-11 items-center gap-2 rounded-(--r-button) bg-(--c-primary) px-4 text-[13px] font-semibold text-(--c-primary-text)">
+              <ShoppingBag {...icon} /> <span className="max-sm:sr-only">Your order</span>{frame.cartCount > 0 && <span>{frame.cartCount}<span className="sr-only"> {frame.cartCount === 1 ? "item" : "items"}</span></span>}
             </Link>
           </div>
         </div>

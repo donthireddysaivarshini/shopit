@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { InstantCheckbox } from "@/components/dashboard/instant-checkbox";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { deleteChoiceGroupAction, saveChoiceGroupAction, setOptionAvailableAction } from "@/lib/actions/food-actions";
@@ -114,7 +115,7 @@ export function ChoiceGroups({ storeId, groups, dishes, canWrite }: { storeId: s
               {g.options.map((o) => (
                 <li key={o.id} className="flex min-h-10 items-center justify-between gap-3 border-t border-neutral-100 text-sm">
                   <span className={o.isAvailable ? "" : "line-through opacity-60"}>{o.name}{o.priceInPaise > 0 && `, + ${formatPaise(o.priceInPaise)}`}</span>
-                  <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={o.isAvailable} disabled={!canWrite || pending} onChange={(e) => run(() => setOptionAvailableAction(storeId, o.id, e.target.checked))} /> Available<span className="sr-only">: {o.name}</span></label>
+                  <InstantCheckbox checked={o.isAvailable} disabled={!canWrite} className="flex items-center gap-2 text-xs" save={(on) => setOptionAvailableAction(storeId, o.id, on)} onError={setError}>Available<span className="sr-only"> for {o.name}</span></InstantCheckbox>
                 </li>
               ))}
             </ul>

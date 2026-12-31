@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { InstantCheckbox } from "@/components/dashboard/instant-checkbox";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/input";
 import { addSpecSetAction, toggleHighlightAction } from "@/lib/actions/custom-field-actions";
@@ -39,18 +40,9 @@ export function SpecSets({ storeId, categories, first }: { storeId: string; cate
 }
 
 export function HighlightToggle({ storeId, id, label, on }: { storeId: string; id: string; label: string; on: boolean }) {
-  const router = useRouter();
-  const [pending, start] = useTransition();
   return (
-    <label className="flex min-h-9 items-center gap-2 text-xs">
-      <input type="checkbox" checked={on} disabled={pending} onChange={(e) => {
-        const next = e.target.checked;
-        start(async () => {
-          const { error } = await toggleHighlightAction(storeId, id, next);
-          if (error) alert(error);
-          router.refresh();
-        });
-      }} /> On cards<span className="sr-only">: {label}</span>
-    </label>
+    <InstantCheckbox checked={on} className="flex min-h-9 items-center gap-2 text-xs" save={(next) => toggleHighlightAction(storeId, id, next)} onError={(error) => error && alert(error)}>
+      On cards<span className="sr-only"> for {label}</span>
+    </InstantCheckbox>
   );
 }

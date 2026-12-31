@@ -40,7 +40,7 @@ test("classic: departments, offers, filters beside the products, and one click i
   await page.goto(storeUrl("demo-classic", "/category/toys"));
   await healthy(page, "classic list");
   await main(page).getByRole("button", { name: "Add to cart: Plush Octopus" }).click();
-  await expect(page.getByRole("link", { name: "Cart, 1 item" })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole("link", { name: /^Cart\s*1\s*item$/ })).toBeVisible({ timeout: 25_000 });
   await page.goto(storeUrl("demo-classic", "/products/floral-teapot"));
   await expect(main(page).getByRole("heading", { name: "Details" })).toBeVisible();
   await expect(main(page).getByRole("rowheader", { name: "Material" })).toBeVisible();
@@ -114,10 +114,10 @@ test("food: a pizza the way I like it, twice, for pickup", async ({ page }) => {
   await main(page).getByLabel(/A wish for the kitchen/).fill("no onions");
   await shot(page, "food-dish");
   await main(page).getByRole("button", { name: "Add to order, ₹858" }).first().click();
-  await expect(page.getByRole("link", { name: "Your order, 1 item" })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole("link", { name: /^Your order\s*1\s*item$/ })).toBeVisible({ timeout: 25_000 });
   await main(page).getByRole("checkbox", { name: /Olives/ }).uncheck();
   await main(page).getByRole("button", { name: "Add to order, ₹818" }).first().click();
-  await expect(page.getByRole("link", { name: "Your order, 2 items" })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole("link", { name: /^Your order\s*2\s*items$/ })).toBeVisible({ timeout: 25_000 });
   await page.goto(storeUrl("demo-food", "/cart"));
   await expect(main(page).getByText("Large, Cheese burst, Olives, Paneer")).toBeVisible();
   await expect(main(page).getByText("Large, Cheese burst, Paneer", { exact: true })).toBeVisible();
