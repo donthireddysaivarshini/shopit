@@ -22,7 +22,7 @@ export function AdminLoginForm() {
   );
 }
 
-export function EnrolForm({ secret, uri }: { secret: string; uri: string }) {
+export function EnrolForm({ secret, uri }: { /** Null: an app is connected already. */ secret: string | null; uri: string }) {
   const [state, send, busy] = useActionState(confirmAdminTotpAction, { error: null });
   if (state.codes) {
     return (
@@ -34,6 +34,7 @@ export function EnrolForm({ secret, uri }: { secret: string; uri: string }) {
       </div>
     );
   }
+  if (!secret) return <p className="text-sm">An app is connected already. <a href="/admin" className="font-semibold underline">Open the admin area</a></p>;
   return (
     <form action={send} className="space-y-4 text-sm">
       <ol className="list-decimal space-y-2 pl-5">

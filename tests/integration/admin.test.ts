@@ -20,6 +20,7 @@ import { endSupportViewAction } from "@/lib/actions/support-view-actions";
 import { ADMIN_COOKIE, generateTotpCode, readEnrolment } from "@/lib/admin-auth";
 import { checkPagePermission } from "@/lib/dal";
 import { resetMemoryRateLimitsForTests } from "@/lib/rate-limit";
+import { getRedisProducer } from "@/lib/redis";
 import { createOrEnsureAdmin } from "../../scripts/create-admin";
 
 const run = Date.now();
@@ -38,6 +39,13 @@ describe("Platform admin", () => {
   const mail = (who: string) => `${who}-${run}@admin.test`;
   const idOf = async (who: string) => (await prisma.adminUser.findUniqueOrThrow({ where: { email: mail(who) } })).id;
   const record = async (action: string) => prisma.adminAuditLog.findFirst({ where: { action, adminUser: { email: { endsWith: `-${run}@admin.test` } } }, orderBy: { createdAt: "desc" } });
+  /** Also where a real Redis keeps the limits. */
+  const forgetLimits = async () => {
+    resetMemoryRateLimitsForTests();
+    const redis = getRedisProducer();
+    const keys = (await redis?.keys("*admin-*")) ?? [];
+    if (keys.length > 0) await redis!.del(...keys);
+  };
   const signIn = (who: string, code = "", password = PASSWORD) => admin.adminLoginAction(none, form({ email: mail(who), password, totpCode: code }));
   /** Every sign-in needs a fresh code, so the clock moves on. */
   const freshCode = (who: string) => {
@@ -47,10 +55,11 @@ describe("Platform admin", () => {
   };
   const enter = async (who: string) => {
     cookieJar.clear();
-    resetMemoryRateLimitsForTests();
+    await forgetLimits();
     await expect(signIn(who, freshCode(who))).rejects.toThrow("REDIRECT:/admin");
   };
   async function join(who: string, role: "SUPER_ADMIN" | "SUPPORT" | "FINANCE") {
+    await forgetLimits();
     await createOrEnsureAdmin(prisma, { email: mail(who), password: PASSWORD, role, name: who });
     cookieJar.clear();
     await expect(signIn(who)).rejects.toThrow("REDIRECT:/admin/enrol");
@@ -63,9 +72,9 @@ describe("Platform admin", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: clock });
     fx = await createTwoStoreFixture("adm");
   });
-  beforeEach(() => {
+  beforeEach(async () => {
     session.id = "";
-    resetMemoryRateLimitsForTests();
+    await forgetLimits();
   });
   afterAll(async () => {
     vi.useRealTimers();
@@ -100,7 +109,7 @@ describe("Platform admin", () => {
     expect(failures.map((f) => (f.metadata as { why: string }).why).sort()).toEqual(["code", "code", "password"]);
 
     // A code works once; so does a recovery code.
-    resetMemoryRateLimitsForTests();
+    await forgetLimits();
     const code = freshCode("root");
     await expect(signIn("root", code)).rejects.toThrow("REDIRECT:/admin");
     expect(await signIn("root", code)).toEqual({ error: same });

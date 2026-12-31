@@ -37,7 +37,7 @@ test("a merchant chooses a plan, pays after the trial has ended, and cancels", a
   await page.getByRole("button", { name: "Pay now" }).click({ timeout: 25_000 });
   await expect(now).toContainText(/Paid until .* The next payment is/, { timeout: 25_000 });
   await expect(page.getByRole("region", { name: "Invoices" }).getByText(/SHP\/\d{4}\/\d{6}/)).toBeVisible();
-  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: /^Download invoice/ }).click()]);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: /^PDF of invoice/ }).click()]);
   expect(file.suggestedFilename()).toMatch(/^SHP-\d{4}-\d{6}\.pdf$/);
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes[0].target}`)).toEqual([]);

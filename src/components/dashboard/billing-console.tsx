@@ -132,7 +132,7 @@ export function BillingConsole({ storeId, plans, current, next, waiting, usage, 
                 <tr key={i.id}>
                   <td className="px-4 py-3 font-mono text-xs font-semibold">{i.number}</td><td className="px-4 py-3 text-sm">{i.date}</td><td className="px-4 py-3 text-sm capitalize">{i.plan}</td>
                   <td className="px-4 py-3">{formatPaise(i.gstInPaise)}</td><td className="px-4 py-3 font-semibold">{formatPaise(i.totalInPaise)}</td>
-                  <td className="px-4 py-3"><a href={`/api/stores/${storeId}/billing/invoices/${i.id}/pdf`} aria-label={`Download invoice ${i.number}`} className="text-sm underline">PDF</a></td>
+                  <td className="px-4 py-3"><a href={`/api/stores/${storeId}/billing/invoices/${i.id}/pdf`} aria-label={`PDF of invoice ${i.number}`} className="text-sm underline">PDF</a></td>
                 </tr>
               ))}
             </TableBody>
