@@ -23,7 +23,7 @@ import { getAppOrigin } from "@/lib/storefront-url";
 import { createAdminToken } from "@/lib/admin-auth";
 import { SUPPORT_VIEW_MINUTES } from "@/lib/support-view";
 
-export type AdminState = { error: string | null; success?: string; /** Shown once after connecting the authenticator app. */ codes?: string[] };
+export type AdminState = { error: string | null; success?: string; /** Shown once after connecting the authenticator app. */ codes?: string[]; /** The browser opens it itself: Next.js would look at a redirect first and use up a key that works once. */ open?: string };
 class AdminError extends Error {}
 
 /** One frame for all changes: the right first, then the input, then the work. */
@@ -188,8 +188,7 @@ export async function startSupportViewAction(storeId: string, _prev: AdminState,
     url = `${getAppOrigin()}/api/support-view?key=${encodeURIComponent(createAdminToken(session.id, "shopit_support_view", 60))}`;
     return "";
   });
-  if (url) redirect(url);
-  return result;
+  return url ? { error: null, open: url } : result;
 }
 
 // ---------- The whole platform ----------

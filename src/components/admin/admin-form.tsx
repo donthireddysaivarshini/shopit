@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useTransition, type ReactNode } from "react";
+import { useActionState, useEffect, useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { AdminState } from "@/lib/actions/admin-actions";
 
@@ -10,6 +10,9 @@ const Answer = ({ state }: { state: AdminState }) => (state.error || state.succe
 export function AdminForm({ action, label, confirm, children, className = "space-y-3" }: { action: (prev: AdminState, form: FormData) => Promise<AdminState>; label: string; confirm?: string; children?: ReactNode; className?: string }) {
   const [state, send, busy] = useActionState(action, { error: null });
   const [, start] = useTransition();
+  useEffect(() => {
+    if (state.open) window.location.assign(state.open);
+  }, [state.open]);
   return (
     <form className={className} onSubmit={(e) => {
       e.preventDefault();

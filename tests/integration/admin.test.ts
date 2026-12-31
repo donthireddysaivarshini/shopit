@@ -181,7 +181,7 @@ describe("Platform admin", () => {
     await enter("root");
     const a = fx.storeA.id;
     expect((await admin.startSupportViewAction(a, none, form({ reason: "" }))).error).toMatch(/reason/);
-    const url = await admin.startSupportViewAction(a, none, form({ reason: "Ticket 12" })).catch((e: Error) => e.message.replace("REDIRECT:", ""));
+    const { open: url } = await admin.startSupportViewAction(a, none, form({ reason: "Ticket 12" }));
     // On the merchant host: another browser session, without the admin cookie.
     cookieJar.clear();
     const request = () => new Request(String(url), { headers: { host: "localhost:3000" } });

@@ -66,7 +66,7 @@ export function BillingConsole({ storeId, plans, current, next, waiting, usage, 
           <div><dt className="text-neutral-600">Reports go back</dt><dd className="font-semibold">{usage.analyticsDays} days</dd></div>
         </dl>
         {canCancel && <button type="button" className="mt-4 min-h-10 text-sm underline" onClick={() => setAsking(true)}>Cancel my plan</button>}
-        {(cancelled.error || cancelled.success) && <p role={cancelled.error ? "alert" : "status"} className="mt-3 text-sm">{cancelled.error ?? cancelled.success}</p>}
+        {cancelled.error && <p role="alert" className="mt-3 text-sm">{cancelled.error}</p>}
       </section>
       <Modal open={asking} onClose={() => setAsking(false)} title="Cancel your plan?">
         <div className="space-y-4 text-sm">
