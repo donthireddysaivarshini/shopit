@@ -15,7 +15,7 @@ export function Spotlight({ section, globals }: SectionProps<typeof spotlight>) 
       <div className="grid items-center gap-8 md:grid-cols-2 md:gap-14">
         {photo && <Photo image={photo} sizes="(min-width: 768px) 50vw, 100vw" className={clsx("aspect-square w-full rounded-(--r-corner)", s.imageSide === "right" && "md:order-2")} />}
         <div className="space-y-6">
-          {s.eyebrow && <p className="text-xs font-medium text-(--mark)">{s.eyebrow}</p>}
+          {s.eyebrow && <p className="text-xs font-medium">{s.eyebrow}</p>}
           <Heading size="lg">{heading}</Heading>
           {(s.text || product.shortDescription) && <p className="max-w-lg text-(--quiet)">{s.text || product.shortDescription}</p>}
           {product.highlights.length > 0 && (

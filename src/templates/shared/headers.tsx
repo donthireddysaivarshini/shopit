@@ -150,16 +150,18 @@ function FoodHeader({ section, globals, frame }: Props<typeof foodHeader>) {
   const o = frame.ordering;
   const ways = o?.fresh ? [o.delivery && "Delivery", o.pickup && "Pickup"].filter(Boolean).join(" and ") : "";
   return (
-    <StickyShell sticky={s.sticky}>
-      <header data-section={section.id} style={schemeStyle(s.colorScheme)}>
-        {s.showHours && o?.fresh && (
-          <div className="border-b border-(--line) text-xs">
+    <>
+    {/* Scrolls away; on a phone every line counts. */}
+    {s.showHours && o?.fresh && (
+          <div data-section={section.id} style={schemeStyle(s.colorScheme)} className="border-b border-(--c-border) text-xs">
             <p className={clsx(wrap, "flex min-h-9 flex-wrap items-center justify-center gap-x-4 gap-y-1 py-1.5 sm:justify-between")}>
               <span className="inline-flex items-center gap-2"><Clock aria-hidden className="h-3.5 w-3.5" /><strong className="font-semibold">{o.open ? "Open" : "Closed"}</strong> {o.text}</span>
               {ways && <span>{ways}{o.open && `, about ${o.prepMinutes} minutes`}</span>}
             </p>
           </div>
         )}
+    <StickyShell sticky={s.sticky}>
+      <header data-section={section.id} style={schemeStyle(s.colorScheme)}>
         <div className={clsx(wrap, "flex items-center gap-3 py-2")}>
           <MobileMenu items={s.menu} account={accountOf(frame)} />
           <Logo globals={globals} frame={frame} dot={false} />
@@ -178,6 +180,7 @@ function FoodHeader({ section, globals, frame }: Props<typeof foodHeader>) {
         </div>
       </header>
     </StickyShell>
+    </>
   );
 }
 

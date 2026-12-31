@@ -8,6 +8,15 @@ export function MenuFrame({ categories, navigation, dietFilter, children }: { ca
   const [current, setCurrent] = useState(categories[0]?.id);
   const [vegOnly, setVegOnly] = useState(false);
   const list = useRef<HTMLUListElement>(null);
+  /** Below the header, however high the logo makes it; at the top when the header scrolls away. */
+  const [top, setTop] = useState(0);
+  useEffect(() => {
+    const header = document.querySelector<HTMLElement>("[data-sticky-header]");
+    if (!header) return;
+    const watch = new ResizeObserver(() => setTop(header.offsetHeight));
+    watch.observe(header);
+    return () => watch.disconnect();
+  }, []);
   useEffect(() => {
     if (!navigation) return;
     const watch = new IntersectionObserver((entries) => {
@@ -27,7 +36,7 @@ export function MenuFrame({ categories, navigation, dietFilter, children }: { ca
   return (
     <div className={clsx(vegOnly && "[&_[data-has-veg=false]]:hidden [&_[data-veg=false]]:hidden")}>
       {(navigation || dietFilter) && (
-        <div className={clsx("z-20 border-y border-(--line) bg-(--bg)", navigation && "sticky top-14")}>
+        <div className={clsx("z-20 border-y border-(--line) bg-(--bg)", navigation && "sticky")} style={{ top }}>
           <div className="mx-auto flex max-w-(--container) items-center gap-4 px-4 md:px-6">
             {navigation && (
               <nav aria-label="Menu categories" className="min-w-0 flex-1">

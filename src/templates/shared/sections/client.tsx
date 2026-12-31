@@ -146,7 +146,7 @@ export function StickyShell({ sticky, children }: { sticky: boolean; children: R
     window.addEventListener("scroll", check, { passive: true });
     return () => window.removeEventListener("scroll", check);
   }, [sticky]);
-  return <div className={clsx("z-40 border-b transition-colors", sticky && "sticky top-0", moved ? "border-(--line)" : "border-transparent")}>{children}</div>;
+  return <div data-sticky-header={sticky || undefined} className={clsx("z-40 border-b transition-colors", sticky && "sticky top-0", moved ? "border-(--line)" : "border-transparent")}>{children}</div>;
 }
 
 export function MobileMenu({ items, account, poster = false, children }: { items: MenuNode[]; account: { href: string; label: string } | null; /** Fills the screen with large words. */ poster?: boolean; children?: ReactNode }) {
