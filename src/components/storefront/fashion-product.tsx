@@ -9,6 +9,7 @@ import { WriteReviewLink } from "@/components/storefront/write-review-link";
 import { toResolvedImage } from "@/lib/catalog/product-cards";
 import { loadProductPage, loadRelated, type ProductPageData } from "@/lib/catalog/product-page";
 import { parseCustomFieldValues } from "@/lib/custom-fields";
+import { readOrderingSettings } from "@/lib/store-settings";
 import { canCheckDelivery } from "@/lib/shipping/delivery";
 import { prisma } from "@/lib/db";
 import { reviewsAreOn } from "@/lib/review-service";
@@ -263,7 +264,7 @@ export async function FashionProductPage({ store, param, slug, searchParams }: {
     prisma.taxSettings.findUnique({ where: { storeId: store.id }, select: { pricesIncludeTax: true } }),
     detailItems(store, param, data, main.blocks),
     relatedSection ? loadRelated(store.id, param, product, relatedSection.settings.limit) : [],
-    canCheckDelivery(store.id),
+    canCheckDelivery(store.id, readOrderingSettings(store.settings)),
   ]);
   const path = storefrontPath(param, `/products/${product.slug}`);
   const toCategory = (c: { name: string; slug: string }) => ({ name: c.name, href: storefrontPath(param, `/category/${c.slug}`) });

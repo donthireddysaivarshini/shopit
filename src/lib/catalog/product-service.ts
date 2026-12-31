@@ -279,12 +279,13 @@ export async function duplicateProduct(storeId: string, productId: string): Prom
           options: { include: { values: true } },
           media: { include: { optionValue: { include: { option: true } } } },
           faqs: true,
+          modifierGroups: true,
           collections: { where: { collection: { type: "MANUAL" } } },
         },
       });
       if (!source) throw new ProductSaveError("Product not found.");
       const {
-        id: _id, createdAt: _created, updatedAt: _updated, variants, options, media, faqs, collections, imageAlts, customFields, dimensionsCm, ...details
+        id: _id, createdAt: _created, updatedAt: _updated, variants, options, media, faqs, modifierGroups, collections, servingTimes, imageAlts, customFields, dimensionsCm, ...details
       } = source;
       void [_id, _created, _updated];
       const copy = await tx.product.create({
@@ -314,6 +315,9 @@ export async function duplicateProduct(storeId: string, productId: string): Prom
               name: o.name, position: o.position, values: { create: o.values.map(({ value, position, swatchHex }) => ({ value, position, swatchHex })) },
             })),
           },
+          modifierGroups: { create: modifierGroups.map(({ groupId, sortOrder }) => ({ groupId, sortOrder })) },
+          servingTimes: servingTimes ?? undefined,
+          launchAt: null,
           faqs: { create: faqs.map(({ question, answer, sortOrder }) => ({ question, answer, sortOrder })) },
           collections: { create: collections.map(({ collectionId, position }) => ({ collectionId, position })) },
         },

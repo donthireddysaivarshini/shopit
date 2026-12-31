@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { cartLineKey, MAX_CART_LINES, updateCart } from "@/lib/cart";
+import { itemKey, MAX_CART_LINES, updateCart } from "@/lib/cart";
+import { readChosen } from "@/lib/catalog/choices";
 import { checkItems } from "@/lib/checkout/bag";
 import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
 import { prisma } from "@/lib/db";
@@ -89,16 +90,20 @@ export async function buyAgainAction(param: string, orderId: string): Promise<Sh
   const own = await ownOrder(param, orderId);
   if (own.error !== null) return { error: own.error };
   const { target, order } = own;
-  const wanted = order.items.flatMap((i) => (i.productId ? [{ productId: i.productId, variantId: i.variantId ?? undefined, quantity: i.quantity }] : []));
-  const { lines } = await checkItems(target.store, wanted);
-  const missing = order.items.filter((i) => !lines.some((l) => l.key === cartLineKey(i.productId ?? "", i.variantId))).map((i) => i.productNameSnapshot);
+  // The extras of then, by their names: a price or an id may have changed since.
+  const offered = await prisma.productModifierGroup.findMany({ where: { productId: { in: order.items.flatMap((i) => i.productId ?? []) }, group: { storeId: target.storeId } }, include: { group: { include: { options: true } } } });
+  const optionIdsOf = (productId: string, chosen: unknown) =>
+    readChosen(chosen).flatMap((c) => offered.find((o) => o.productId === productId && o.group.name === c.group)?.group.options.find((o) => o.name === c.name)?.id ?? []);
+  const wanted = order.items.flatMap((i) => (i.productId ? [{ productId: i.productId, variantId: i.variantId ?? undefined, quantity: i.quantity, note: i.note ?? undefined, optionIds: optionIdsOf(i.productId, i.modifiersSnapshot) }] : []));
+  const { lines, unavailable } = await checkItems(target.store, wanted);
+  const missing = [...order.items.filter((i) => !i.productId).map((i) => i.productNameSnapshot), ...unavailable.map((u) => u.name)];
   if (lines.length > 0) {
     await updateCart(target.storeId, (items) => {
       const next = [...items];
       for (const line of lines) {
-        const at = next.findIndex((i) => cartLineKey(i.productId, i.variantId) === line.key);
+        const at = next.findIndex((i) => itemKey(i) === line.key);
         const quantity = Math.min(line.max, line.quantity + (at >= 0 ? next[at].quantity : 0));
-        const item = { productId: line.productId, variantId: line.variantId ?? undefined, quantity, seenPriceInPaise: line.unitPriceInPaise };
+        const item = { productId: line.productId, variantId: line.variantId ?? undefined, quantity, seenPriceInPaise: line.unitPriceInPaise, ...(line.optionIds.length ? { optionIds: line.optionIds } : {}), ...(line.note ? { note: line.note } : {}) };
         if (at >= 0) next[at] = item;
         else if (next.length < MAX_CART_LINES) next.push(item);
       }

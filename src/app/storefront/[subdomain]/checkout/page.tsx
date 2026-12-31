@@ -8,7 +8,9 @@ import { prisma } from "@/lib/db";
 import { isPreviewParam } from "@/lib/preview";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { getStoreByParam } from "@/lib/store-resolution";
-import { readCheckoutSettings } from "@/lib/store-settings";
+import { openState, timeSlots, whenText } from "@/lib/ordering/hours";
+import { pickupAddress } from "@/lib/ordering/pickup";
+import { readCheckoutSettings, readOrderingSettings } from "@/lib/store-settings";
 import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { storefrontPath } from "@/lib/storefront-url";
 
@@ -35,13 +37,24 @@ export default async function CheckoutPage({ params }: { params: Promise<{ subdo
     prisma.policyPage.findMany({ where: { storeId: store.id, isPublished: true }, orderBy: { slug: "asc" }, select: { slug: true, title: true } }),
   ]);
 
+  const ordering = readOrderingSettings(store.settings);
+  const state = openState(ordering);
+  const receiving = ordering.mode !== "FRESH" ? null : {
+    delivery: ordering.delivery, pickup: await pickupAddress(store.id, ordering), open: state.open, openText: state.text, prepMinutes: ordering.prepMinutes,
+    slots: timeSlots(ordering).map((at) => {
+      const [day, time] = whenText(at).split(", ");
+      return { value: at.toISOString(), day: day[0].toUpperCase() + day.slice(1), time };
+    }),
+  };
+
   return (
     <div>
       <h1 className="mb-6 text-2xl font-semibold">Checkout</h1>
       <CheckoutForm
         param={subdomain}
         checkoutKey={randomUUID()}
-        items={bag.lines.map((l) => ({ key: l.key, name: l.name, label: l.label, quantity: l.quantity, amountInPaise: l.unitPriceInPaise * l.quantity, imageUrl: l.imageUrl }))}
+        receiving={receiving}
+        items={bag.lines.map((l) => ({ key: l.key, name: l.name, label: [l.label, l.note && `"${l.note}"`].filter(Boolean).join(", ") || null, quantity: l.quantity, amountInPaise: l.unitPriceInPaise * l.quantity, imageUrl: l.imageUrl }))}
         initialQuote={toCheckoutQuote(quote)}
         code={code}
         customer={shopper ? { name: shopper.name ?? "", email: shopper.email ?? "", phone: shopper.phone ?? "" } : null}

@@ -4,7 +4,9 @@ import { redirect } from "next/navigation";
 import { deliveryTo } from "@/lib/shipping/delivery";
 import { isValidIndianPincode } from "@/lib/shipping/guards";
 import { z } from "zod";
-import { clearCart, getCart, getCoupon, saveCoupon } from "@/lib/cart";
+import { clearCart, getCart, getCoupon, itemKey, saveCoupon } from "@/lib/cart";
+import { receivingProblem, type OrderingSettings, type Receiving } from "@/lib/ordering/hours";
+import { pickupAddress } from "@/lib/ordering/pickup";
 import { addressFields, mobileField, stateCodeOf } from "@/lib/checkout/address";
 import { checkItems } from "@/lib/checkout/bag";
 import { quoteBag, toCheckoutQuote, type CheckoutQuote } from "@/lib/checkout/quote";
@@ -22,7 +24,7 @@ import { startPaymentAttempt } from "@/lib/payments/attempts";
 import { getOrigin } from "@/lib/request-origin";
 import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
-import { readCheckoutSettings } from "@/lib/store-settings";
+import { readCheckoutSettings, readOrderingSettings } from "@/lib/store-settings";
 import { storefrontPath } from "@/lib/storefront-url";
 
 /** `refresh`: the bag or the total changed, so the page has to be loaded again before the next try. */
@@ -48,6 +50,14 @@ const inputSchema = z.object({
   saveAddress: flag,
   paymentMethod: z.string().trim().toUpperCase().default(""),
   expectedTotalInPaise: z.coerce.number().int().optional(),
+  fulfilment: z.enum(["DELIVERY", "PICKUP"]).catch("DELIVERY"),
+  scheduledFor: z.string().max(40).default("").transform((v, ctx) => {
+    if (!v) return null;
+    const at = new Date(v);
+    if (!Number.isNaN(at.getTime())) return at;
+    ctx.addIssue({ code: "custom", message: "Choose a time from the list." });
+    return z.NEVER;
+  }),
 });
 const billingSchema = z.object({ recipientName: z.string().trim().min(1, "Enter the name for the bill.").max(120), ...addressFields });
 
@@ -59,7 +69,11 @@ export async function checkoutAction(subdomainParam: string, _prev: CheckoutStat
   if (isDemoStore(target.store.subdomain)) return { error: "This is a demo shop, so no order was placed. In your own shop the order would be made now." };
   const { storeId } = target;
 
-  const parsed = inputSchema.safeParse(Object.fromEntries(formData));
+  const ordering = readOrderingSettings(target.store.settings);
+  // Who collects the order gives no address; the bill then names the place of the shop.
+  const collected = formData.get("fulfilment") === "PICKUP" ? await pickupAddress(storeId, ordering) : null;
+  if (formData.get("fulfilment") === "PICKUP" && !collected) return { error: "Pickup is not offered at the moment." };
+  const parsed = inputSchema.safeParse({ ...Object.fromEntries(formData), ...(collected ? { ...collected, addressLine2: "", landmark: "", saveAddress: undefined } : {}) });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const data = parsed.data;
   if (!(await allowAttempt(`checkout:${storeId}`, { limit: 30, windowSeconds: 600 }))) return { error: TOO_MANY };
@@ -100,12 +114,17 @@ async function placeFromBag(subdomainParam: string, { store, storeId }: ActionSt
   if (items.length === 0) return { error: "Your bag is empty.", refresh: true };
   // Never drop or lower a line silently: the shopper must see the changed bag before paying (SF-CHK-02).
   if (bag.unavailable.length > 0) return { error: `${bag.unavailable[0].name}: ${bag.unavailable[0].message} Please review your bag.`, refresh: true };
-  if (bag.lines.some((l) => items.find((i) => i.productId === l.productId && (i.variantId ?? null) === l.variantId)?.quantity !== l.quantity)) {
+  if (bag.lines.some((l) => items.find((i) => itemKey(i) === l.key)?.quantity !== l.quantity)) {
     return { error: bag.notices[0] ?? "Your bag has changed. Please review it.", refresh: true };
   }
 
+  const ordering = readOrderingSettings(store.settings);
+  const receiving: Receiving = { type: data.fulfilment, at: data.scheduledFor };
+  const refused = receivingProblem(ordering, receiving, bag.lines);
+  if (refused) return { error: refused, refresh: true };
+
   const buyer = { customerId: shopper?.id ?? null, email: data.customerEmail, phone: data.customerPhone, name: data.customerName };
-  const quote = await quoteBag(store, bag, { code, buyer, paymentMethod: data.paymentMethod, stateCode });
+  const quote = await quoteBag(store, bag, { code, buyer, paymentMethod: data.paymentMethod, stateCode, pickup: receiving.type === "PICKUP" });
   if (quote.blocked) return { error: quote.blocked };
   if (code && quote.couponError) {
     await saveCoupon(storeId, null);
@@ -121,7 +140,7 @@ async function placeFromBag(subdomainParam: string, { store, storeId }: ActionSt
   }
 
   // "Could not check" never stops an order (SF §5.4).
-  const delivery = await deliveryTo(storeId, data.pincode);
+  const delivery = receiving.type === "PICKUP" ? { state: "UNKNOWN" as const, codAvailable: true } : await deliveryTo(storeId, data.pincode, ordering);
   if (delivery.state === "NO") return { error: `We don't deliver to ${data.pincode} yet. Please choose another address.` };
   if (!isFree && data.paymentMethod === "COD" && delivery.state === "YES" && !delivery.codAvailable) return { error: NO_CASH_HERE };
 
@@ -137,7 +156,7 @@ async function placeFromBag(subdomainParam: string, { store, storeId }: ActionSt
       if (again) return { id: again.id, repeated: true };
       const order = await placeOrderTx(tx, {
         store, bag, quote, buyer, customer: shopper, shippingAddress, billingAddress, paymentMethod, source: "STOREFRONT",
-        status: isFree || isCod ? "CONFIRMED" : "PENDING_PAYMENT", paid: isFree, takeStockNow: isFree || isCod, idempotencyKey: data.idempotencyKey,
+        status: isFree || isCod ? "CONFIRMED" : "PENDING_PAYMENT", paid: isFree, takeStockNow: isFree || isCod, idempotencyKey: data.idempotencyKey, receiving,
         customerNote: readCheckoutSettings(store.settings).orderNotes ? data.customerNote || null : null,
         message: isCod ? "Order placed via Cash on Delivery." : isFree ? "Zero-total order confirmed." : `Order initiated via ${paymentMethod}.`,
       });
@@ -173,20 +192,30 @@ async function placeFromBag(subdomainParam: string, { store, storeId }: ActionSt
 }
 
 /** The totals for what the shopper has chosen so far. The page never adds up anything itself. */
-export async function quoteCheckoutAction(subdomainParam: string, input: { paymentMethod?: string; state?: string; pincode?: string }): Promise<{ error: string } | { error: null; quote: CheckoutQuote; delivery: { state: "YES" | "NO" | "UNKNOWN"; message: string } | null }> {
+export async function quoteCheckoutAction(subdomainParam: string, input: { paymentMethod?: string; state?: string; pincode?: string; fulfilment?: string; scheduledFor?: string }): Promise<{ error: string } | { error: null; quote: CheckoutQuote; delivery: { state: "YES" | "NO" | "UNKNOWN"; message: string } | null }> {
   const target = await getActionStore(subdomainParam);
   if (!target) return { error: STORE_UNAVAILABLE };
   const { store, storeId } = target;
   const [items, code, shopper] = await Promise.all([getCart(storeId), getCoupon(storeId), getAuthenticatedShopper(storeId)]);
-  const quote = await quoteBag(store, await checkItems(store, items), {
-    code, paymentMethod: String(input.paymentMethod ?? ""), stateCode: stateCodeOf(String(input.state ?? "")),
+  const ordering: OrderingSettings = readOrderingSettings(store.settings);
+  const pickup = input.fulfilment === "PICKUP" && ordering.pickup;
+  const bag = await checkItems(store, items);
+  const at = input.scheduledFor ? new Date(String(input.scheduledFor)) : null;
+  const refused = receivingProblem(ordering, { type: pickup ? "PICKUP" : "DELIVERY", at: at && !Number.isNaN(at.getTime()) ? at : null }, bag.lines);
+  const quote = await quoteBag(store, bag, {
+    code, pickup, paymentMethod: String(input.paymentMethod ?? ""), stateCode: stateCodeOf(String(input.state ?? "")),
     // What a guest types is not used here: the answer would tell whether an email has ordered before.
     buyer: { customerId: shopper?.id ?? null, email: shopper?.emailNormalized ?? null, phone: shopper?.phone ?? null },
   });
   const shown = toCheckoutQuote(quote);
+  shown.blocked ??= refused;
+  if (pickup) {
+    shown.paymentOptions = shown.paymentOptions.map((o) => (o.provider === "COD" ? { ...o, label: "Pay when you collect", description: "Cash at the counter." } : o));
+    return { error: null, quote: shown, delivery: null };
+  }
   const pincode = String(input.pincode ?? "").trim();
   if (!isValidIndianPincode(pincode) || !(await allowAttempt(`pincode:${storeId}`, { limit: 60, windowSeconds: 600 }))) return { error: null, quote: shown, delivery: null };
-  const { state, codAvailable, message } = await deliveryTo(storeId, pincode);
+  const { state, codAvailable, message } = await deliveryTo(storeId, pincode, ordering);
   if (state === "YES" && !codAvailable) shown.paymentOptions = shown.paymentOptions.map((o) => (o.provider === "COD" ? { ...o, disabled: true, description: NO_CASH_HERE } : o));
   return { error: null, quote: shown, delivery: { state, message } };
 }

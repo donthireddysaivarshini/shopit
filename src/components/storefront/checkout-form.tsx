@@ -14,6 +14,7 @@ import { accountButton } from "./account-styles";
 import { CouponForm } from "./coupon-form";
 import { OrderPhoto } from "./order-photo";
 import { OrderTotals } from "./order-totals";
+import { firstChoice, ReceivingFields, type ReceivingOptions } from "./receiving-choice";
 
 export type SavedCheckoutAddress = {
   id: string; label: string; recipientName: string; phone: string; addressLine: string; addressLine2: string | null; landmark: string | null; city: string; state: string | null; pincode: string; isDefault: boolean;
@@ -53,7 +54,9 @@ function StateSelect({ name, value, onChange }: { name: string; value: string; o
   );
 }
 
-export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, customer, savedAddresses, allowNote, policies }: {
+export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, customer, savedAddresses, allowNote, policies, receiving }: {
+  /** Null for shops that send parcels. */
+  receiving: ReceivingOptions | null;
   param: string; checkoutKey: string; items: CheckoutItem[]; initialQuote: CheckoutQuote; code: string | null; customer: { name: string; email: string; phone: string } | null; savedAddresses: SavedCheckoutAddress[]; allowNote: boolean;
   policies: { href: string; title: string }[];
 }) {
@@ -71,13 +74,15 @@ export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, cu
   const [quote, setQuote] = useState(initialQuote);
   const [result, run, placing] = useActionState(checkoutAction.bind(null, param), start);
   const [delivery, setDelivery] = useState<{ state: string; message: string } | null>(null);
+  const [wanted, setWanted] = useState(() => firstChoice(receiving));
+  const pickup = wanted.fulfilment === "PICKUP";
   const [quoting, startQuote] = useTransition();
   const latest = useRef(0);
 
-  function requote(next: { method?: string; state?: string; pincode?: string } = {}) {
+  function requote(next: { method?: string; state?: string; pincode?: string; wanted?: typeof wanted } = {}) {
     const request = ++latest.current;
     startQuote(async () => {
-      const answer = await quoteCheckoutAction(param, { paymentMethod: next.method ?? method, state: next.state ?? state, pincode: next.pincode ?? pincode });
+      const answer = await quoteCheckoutAction(param, { paymentMethod: next.method ?? method, state: next.state ?? state, pincode: next.pincode ?? pincode, ...(receiving ? (next.wanted ?? wanted) : {}) });
       if (answer.error !== null || request !== latest.current) return;
       setQuote(answer.quote);
       setDelivery(answer.delivery);
@@ -121,6 +126,10 @@ export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, cu
       <input type="hidden" name="idempotencyKey" value={checkoutKey} />
       <input type="hidden" name="expectedTotalInPaise" value={totals.totalInPaise} />
       <div className="space-y-10">
+        {receiving && <ReceivingFields options={receiving} value={wanted} onChange={(next) => {
+          setWanted(next);
+          requote({ wanted: next });
+        }} />}
         <section className="space-y-4">
           <h2 className={title}>Contact</h2>
           <div>
@@ -132,13 +141,13 @@ export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, cu
               }}>Did you mean {suggestion}?</button>}
             </p>
           </div>
-          <Field key={`phone-${address?.id}`} label="Phone" name="customerPhone" type="tel" autoComplete="tel" required defaultValue={address?.phone ?? customer?.phone ?? ""} hint="10-digit Indian mobile number, for the delivery." />
+          <Field key={`phone-${address?.id}`} label="Phone" name="customerPhone" type="tel" autoComplete="tel" required defaultValue={address?.phone ?? customer?.phone ?? ""} hint={`10-digit Indian mobile number, for the ${pickup ? "pickup" : "delivery"}.`} />
           <label className="flex items-start gap-3 text-sm"><input type="checkbox" name="acceptsMarketing" className="mt-1" /> Send me news and offers. I can stop this at any time.</label>
         </section>
 
         <section className="space-y-4">
-          <h2 className={title}>Delivery</h2>
-          {savedAddresses.length > 0 && (
+          <h2 className={title}>{pickup ? "Your name" : "Delivery"}</h2>
+          {!pickup && savedAddresses.length > 0 && (
             <fieldset className="space-y-2 text-sm">
               <legend className="mb-2">Your saved places</legend>
               {[...savedAddresses, undefined].map((a) => (
@@ -156,6 +165,7 @@ export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, cu
           )}
           <div key={address?.id ?? "new"} className="grid gap-4 sm:grid-cols-2">
             <Field label="Full name" name="customerName" autoComplete="name" required maxLength={120} defaultValue={address?.recipientName ?? customer?.name ?? ""} className="sm:col-span-2" />
+            {!pickup && <>
             <Field label="Address" name="addressLine" autoComplete="address-line1" required maxLength={300} placeholder="House number and street" defaultValue={address?.addressLine} className="sm:col-span-2" />
             <Field label="Flat, floor, area (optional)" name="addressLine2" autoComplete="address-line2" maxLength={200} defaultValue={address?.addressLine2 ?? ""} />
             <Field label="Landmark (optional)" name="landmark" maxLength={120} defaultValue={address?.landmark ?? ""} />
@@ -172,9 +182,10 @@ export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, cu
               setState(value);
               requote({ state: value });
             }} />
+            </>}
           </div>
-          <p role="status" className="text-sm">{delivery && delivery.state !== "YES" ? <strong className="block font-medium">{delivery.message}</strong> : null}{hint}</p>
-          {customer && !address && <label className="flex items-center gap-3 text-sm"><input type="checkbox" name="saveAddress" /> Save this for next time</label>}
+          {!pickup && <p role="status" className="text-sm">{delivery && delivery.state !== "YES" ? <strong className="block font-medium">{delivery.message}</strong> : null}{hint}</p>}
+          {!pickup && customer && !address && <label className="flex items-center gap-3 text-sm"><input type="checkbox" name="saveAddress" /> Save this for next time</label>}
           <label className="flex items-center gap-3 text-sm"><input type="checkbox" name="billingDiffers" checked={billingDiffers} onChange={(e) => setBillingDiffers(e.target.checked)} /> The bill goes to somebody else or somewhere else</label>
           {billingDiffers && (
             <fieldset className="grid gap-4 border border-current/20 p-4 sm:grid-cols-2">
@@ -213,7 +224,7 @@ export function CheckoutForm({ param, checkoutKey, items, initialQuote, code, cu
         {quote.blocked && <p role="alert" className="text-sm">{quote.blocked}</p>}
         {result.error && <p role="alert" className="border-l-2 border-current pl-3 text-sm">{result.error}</p>}
         <button type="submit" disabled={placing || quoting || cannotPay || delivery?.state === "NO" || quote.blocked !== null} className={`${accountButton} w-full`}>
-          {placing ? "Placing your order..." : isFree ? "Place order" : isCod ? "Place COD order" : `Pay ${formatPaise(totals.totalInPaise)}`}
+          {placing ? "Placing your order..." : isFree ? "Place order" : isCod ? (receiving ? "Place order" : "Place COD order") : `Pay ${formatPaise(totals.totalInPaise)}`}
         </button>
         {policies.length > 0 && (
           <p className="text-xs">By placing this order you agree to: {policies.map((p, i) => <span key={p.href}>{i > 0 && ", "}<Link href={p.href} target="_blank" className="underline">{p.title}</Link></span>)}.</p>

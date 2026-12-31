@@ -81,16 +81,17 @@ export const canTransitionReturn = (from: string, to: string): boolean => RETURN
 export const isOpenReturn = (r: { status: string; resolvedAt: Date | null }) => !["REFUNDED", "REJECTED"].includes(r.status) && r.resolvedAt === null;
 
 /** What a shopper reads, from all three fields together (PO-STAT-05, SF-TRK-07). */
-export function shopperStatus(order: { status: string; paymentStatus: string; fulfillmentStatus: string; paymentMethod: string }): string {
+export function shopperStatus(order: { status: string; paymentStatus: string; fulfillmentStatus: string; paymentMethod: string; fulfilmentType?: string }): string {
+  const pickup = order.fulfilmentType === "PICKUP";
   const { status, paymentStatus, fulfillmentStatus: goods } = order;
   if (status === "CANCELLED") return paymentStatus === "REFUNDED" ? "Cancelled, refunded" : "Cancelled";
   if (status === "FAILED") return "Payment failed";
   if (status === "PENDING_PAYMENT") return paymentStatus === "COD_PENDING" ? "Order received" : "Payment pending";
   if (status === "RETURN_REQUESTED") return "Return requested";
   if (status === "RETURNED") return paymentStatus === "REFUNDED" ? "Refunded" : "Returned";
-  if (status === "DELIVERED") return "Delivered";
+  if (status === "DELIVERED") return pickup ? "Collected" : "Delivered";
   if (status === "SHIPPED") return goods === "RTO" ? "Returning to the seller" : goods === "PARTIALLY_FULFILLED" ? "Partly shipped" : "Shipped";
-  if (status === "READY_TO_SHIP") return "Packed";
+  if (status === "READY_TO_SHIP") return pickup ? "Ready to collect" : "Packed";
   if (status === "PAID") return "Payment received";
-  return paymentStatus === "COD_PENDING" ? "Order confirmed, pay on delivery" : "Order confirmed";
+  return paymentStatus === "COD_PENDING" ? (pickup ? "Order confirmed, pay when you collect" : "Order confirmed, pay on delivery") : "Order confirmed";
 }

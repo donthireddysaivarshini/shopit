@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { orderingSchema, type OrderingSettings } from "@/lib/ordering/hours";
 
 /** Low-risk switches of a store, kept in Store.settings (schema §5.13). Broken values fall back alone. */
 const checkoutSettings = z.object({
@@ -44,3 +45,6 @@ export const readReviewSettings = (settings: unknown): ReviewSettings => reviewS
 const privacySettings = z.object({ cookieConsent: z.enum(["REQUIRED", "OFF"]).catch("REQUIRED") });
 export type PrivacySettings = z.infer<typeof privacySettings>;
 export const readPrivacySettings = (settings: unknown): PrivacySettings => privacySettings.parse(group(settings, "privacy"));
+
+/** How prepared food is ordered. Every other shop sends parcels. */
+export const readOrderingSettings = (settings: unknown): OrderingSettings => orderingSchema.parse(group(settings, "ordering"));

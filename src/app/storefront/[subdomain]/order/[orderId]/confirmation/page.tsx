@@ -14,6 +14,8 @@ import { OrderProgress } from "@/components/storefront/order-progress";
 import { OrderPhoto } from "@/components/storefront/order-photo";
 import { OrderTotals } from "@/components/storefront/order-totals";
 import { formatPaise } from "@/lib/money";
+import { receivingText } from "@/lib/ordering/hours";
+import { placeOf } from "@/lib/ordering/pickup";
 import { ClearCartOnPaid } from "@/components/storefront/clear-cart-on-paid";
 import { PaymentStep, type PaymentStepProps } from "@/components/storefront/payment-step";
 import { getStoreCheckoutPaymentOptions } from "@/lib/payments/integrations";
@@ -58,9 +60,12 @@ export default async function OrderConfirmationPage({
   const isCod = order.paymentMethod === "COD";
   const isGood = ["PAID", "CONFIRMED", "READY_TO_SHIP", "SHIPPED", "DELIVERED"].includes(order.status);
   const waiting = order.status === "PENDING_PAYMENT";
-  const copy = isCod && order.status === "CONFIRMED" ? { icon: "✓", title: "Order placed (Cash on Delivery)", detail: "Pay cash when your order is delivered." } : (STATUS_COPY[order.status] ?? STATUS_COPY.PENDING_PAYMENT);
+  const copy = isCod && order.status === "CONFIRMED" ? { icon: "✓", title: "Order placed (Cash on Delivery)", detail: order.fulfilmentType === "PICKUP" ? "Pay when you collect your order." : "Pay cash when your order is delivered." } : (STATUS_COPY[order.status] ?? STATUS_COPY.PENDING_PAYMENT);
   const [aftercare, tracking] = await Promise.all([loadAftercare(store, subdomain, order.id), loadTracking(store.id, order.id)]);
   const surplus = order.payments.some((p) => p.isSurplus);
+
+  const received = receivingText(order);
+  const place = order.fulfilmentType === "PICKUP" ? placeOf(await prisma.storeProfile.findUnique({ where: { storeId: store.id }, select: { registeredAddress: true, stateName: true } })) : null;
 
   let step: PaymentStepProps | null = null;
   if (waiting) {
@@ -96,6 +101,7 @@ export default async function OrderConfirmationPage({
         <strong className="font-medium">{tracking.status}</strong>
       </p>
       {!waiting && <p className="mt-1 text-sm">{copy.detail}</p>}
+      {received && isGood && <p className="mt-3 text-sm font-medium">{received}{place && `, at ${place.addressLine}, ${place.city} ${place.pincode}`}</p>}
       {surplus && !isGood && <p role="status" className="mt-2 text-sm font-medium">Your payment arrived after this order was closed. {store.name} will send it back.</p>}
       {step && <div className="mt-6 border border-current/20 p-5 text-left"><PaymentStep key={`${latest?.id}-${latest?.status}`} {...step} /></div>}
       {order.status === "FAILED" && <p className="mt-4"><Link href={storefrontPath(subdomain, "/cart")} className="text-sm font-medium underline underline-offset-4">Back to your bag</Link></p>}
@@ -107,6 +113,7 @@ export default async function OrderConfirmationPage({
             <span className="min-w-0 flex-1">
               {item.productNameSnapshot}
               {item.variantLabelSnapshot ? ` (${item.variantLabelSnapshot})` : ""} × {item.quantity}
+              {item.note && <span className="block italic opacity-80">“{item.note}”</span>}
             </span>
             <span>{formatPaise(item.priceInPaiseSnapshot * item.quantity)}</span>
           </div>

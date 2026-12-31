@@ -4,7 +4,15 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { acknowledgeBagAction, removeFromCartAction, setCartItemQuantityAction } from "@/lib/actions/cart-actions";
 
-type Item = { productId: string; variantId: string | null; name: string };
+type Item = { productId: string; variantId: string | null; optionIds: string[]; note: string | null; name: string };
+/** Which line of the bag is meant: the same dish can be there twice with other extras. */
+function formOf(item: Item, quantity?: number): FormData {
+  const form = new FormData();
+  if (item.optionIds.length > 0) form.set("optionIds", item.optionIds.join(","));
+  if (item.note) form.set("note", item.note);
+  if (quantity !== undefined) form.set("quantity", String(quantity));
+  return form;
+}
 const quiet = "inline-flex min-h-11 items-center text-sm underline underline-offset-4 disabled:opacity-50";
 
 function useQuantity(param: string, item: Item) {
@@ -13,9 +21,7 @@ function useQuantity(param: string, item: Item) {
   const [message, setMessage] = useState<string | null>(null);
   const change = (quantity: number) =>
     start(async () => {
-      const form = new FormData();
-      form.set("quantity", String(quantity));
-      const result = await setCartItemQuantityAction(param, item.productId, item.variantId ?? undefined, form);
+      const result = await setCartItemQuantityAction(param, item.productId, item.variantId ?? undefined, formOf(item, quantity));
       setMessage(result.error ?? result.notice ?? null);
       router.refresh();
     });
@@ -48,7 +54,7 @@ export function RemoveUnavailable({ param, item }: { param: string; item: Item }
   const [pending, start] = useTransition();
   return (
     <button type="button" className={quiet} disabled={pending} aria-label={`Remove ${item.name}`} onClick={() => start(async () => {
-      await removeFromCartAction(param, item.productId, item.variantId ?? undefined);
+      await removeFromCartAction(param, item.productId, item.variantId ?? undefined, formOf(item));
       router.refresh();
     })}>Remove</button>
   );
@@ -70,9 +76,7 @@ export function UndoRemove({ param }: { param: string }) {
         <p className="mb-4 flex flex-wrap items-center gap-x-4 text-sm">
           {item.name} was removed.
           <button type="button" className={quiet} disabled={pending} onClick={() => start(async () => {
-            const form = new FormData();
-            form.set("quantity", String(item.quantity));
-            await setCartItemQuantityAction(param, item.productId, item.variantId ?? undefined, form);
+            await setCartItemQuantityAction(param, item.productId, item.variantId ?? undefined, formOf(item, item.quantity));
             setItem(null);
             router.refresh();
           })}>Undo</button>

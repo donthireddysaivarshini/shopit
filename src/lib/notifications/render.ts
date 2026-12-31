@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import type { EmailMessage } from "@/lib/email/provider";
 import { formatPaise } from "@/lib/money";
 import { fillVariables, storeEmail, type StoreEmailType, type Vars } from "@/lib/notifications/events";
+import { receivingText } from "@/lib/ordering/hours";
 import { createOrderAccessToken } from "@/lib/order-access";
 import { readNotificationSettings } from "@/lib/store-settings";
 import { getAppOrigin, getStorefrontUrl } from "@/lib/storefront-url";
@@ -108,11 +109,12 @@ export async function renderStoreEmail(log: Pick<NotificationLog, "storeId" | "o
   };
   const rows: Rows = def.withItems && order
     ? [
-        ...order.items.map((i) => ({ left: `${i.quantity} × ${i.productNameSnapshot}${i.variantLabelSnapshot ? ` (${i.variantLabelSnapshot})` : ""}`, right: formatPaise(i.priceInPaiseSnapshot * i.quantity) })),
+        ...order.items.map((i) => ({ left: `${i.quantity} × ${i.productNameSnapshot}${i.variantLabelSnapshot ? ` (${i.variantLabelSnapshot})` : ""}`, right: formatPaise(i.priceInPaiseSnapshot * i.quantity) })).flatMap((row, n) => [row, ...(order.items[n].note ? [{ left: `"${order.items[n].note}"`, right: "" }] : [])]),
+        ...(receivingText(order) ? [{ left: receivingText(order), right: "" }] : []),
         ...(order.discountInPaise > 0 ? [{ left: "Discount", right: `-${formatPaise(order.discountInPaise)}` }] : []),
-        { left: "Delivery", right: order.shippingInPaise > 0 ? formatPaise(order.shippingInPaise) : "Free" },
+        ...(order.fulfilmentType === "PICKUP" ? [] : [{ left: "Delivery", right: order.shippingInPaise > 0 ? formatPaise(order.shippingInPaise) : "Free" }]),
         ...(order.codFeeInPaise > 0 ? [{ left: "Cash on delivery fee", right: formatPaise(order.codFeeInPaise) }] : []),
-        { left: order.paymentStatus === "COD_PENDING" ? "Total, to pay on delivery" : "Total", right: formatPaise(order.totalInPaise), strong: true },
+        { left: order.paymentStatus === "COD_PENDING" ? (order.fulfilmentType === "PICKUP" ? "Total, to pay when you collect" : "Total, to pay on delivery") : "Total", right: formatPaise(order.totalInPaise), strong: true },
         ...((order.taxInPaise ?? 0) > 0 ? [{ left: "GST in the total", right: formatPaise(order.taxInPaise!) }] : []),
       ]
     : [];

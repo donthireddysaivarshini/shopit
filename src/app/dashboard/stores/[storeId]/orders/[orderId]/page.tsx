@@ -5,6 +5,7 @@ import { hasStorePermission } from "@/lib/rbac";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
 import { formatPaise } from "@/lib/money";
+import { receivingText } from "@/lib/ordering/hours";
 import { createOrderAccessToken } from "@/lib/order-access";
 import { getStorefrontUrl } from "@/lib/storefront-url";
 import { StatusBadge } from "@/components/dashboard/status-badge";
@@ -108,6 +109,7 @@ export default async function OrderDetailPage({
           </div>
           <p className="mt-3 text-xs text-neutral-600">{earlier === 1 ? "First order of this customer" : `${earlier} orders in total`}</p>
           {order.customerNote && <p className="mt-3 text-sm">Note from the customer: {order.customerNote}</p>}
+          {receivingText(order) && <p className="mt-3 text-sm font-semibold">{receivingText(order)}</p>}
           {order.notes && <p className="mt-3 text-sm">Your note: {order.notes}</p>}
         </section>
 
@@ -118,6 +120,7 @@ export default async function OrderDetailPage({
               <div key={item.id} className="flex justify-between">
                 <span className="text-neutral-700">
                   {itemName(item)} × {item.quantity}
+                  {item.note && <span className="block text-sm italic">“{item.note}”</span>}
                   <span className="block text-xs text-neutral-600">{[item.skuSnapshot && `SKU ${item.skuSnapshot}`, item.fulfilledQuantity > 0 && `${item.fulfilledQuantity} packed`, item.returnedQuantity > 0 && `${item.returnedQuantity} returned`].filter(Boolean).join(", ")}</span>
                 </span>
                 <span className="font-medium">{formatPaise(item.priceInPaiseSnapshot * item.quantity)}</span>

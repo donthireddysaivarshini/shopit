@@ -56,12 +56,12 @@ export type Quote = {
   blocked: string | null;
 };
 
-export async function quoteBag(store: QuoteStore, bag: Bag, input: { code: string | null; buyer: Buyer; paymentMethod?: string | null; stateCode?: string | null; at?: Date; useAutomaticDiscounts?: boolean; shipping?: ShippingSettings; staffDiscountInPaise?: number }): Promise<Quote> {
+export async function quoteBag(store: QuoteStore, bag: Bag, input: { code: string | null; buyer: Buyer; paymentMethod?: string | null; stateCode?: string | null; /** The shopper collects the order: no delivery charge. */ pickup?: boolean; at?: Date; useAutomaticDiscounts?: boolean; shipping?: ShippingSettings; staffDiscountInPaise?: number }): Promise<Quote> {
   const at = input.at ?? new Date();
   const code = input.code?.trim().toUpperCase() || null;
   const [seller, shipping, candidates] = await Promise.all([
     loadSellerTax(store.id),
-    input.shipping ?? loadShipping(store),
+    input.shipping ?? (input.pickup ? { flatInPaise: 0, freeFromInPaise: 0, rules: [] } : loadShipping(store)),
     bag.lines.length === 0 ? [] : prisma.discount.findMany({ where: { storeId: store.id, isActive: true, OR: [...(input.useAutomaticDiscounts === false ? [] : [{ isAutomatic: true }]), ...(code ? [{ code }] : [])] }, include: { targets: true }, orderBy: { createdAt: "asc" } }),
   ]);
   const { minOrderInPaise } = readCheckoutSettings(store.settings);
@@ -106,7 +106,7 @@ export async function quoteBag(store: QuoteStore, bag: Bag, input: { code: strin
     discount,
     couponError,
     couponNote: codeIsValid && discount && discount.code !== code ? `"${discount.name}" saves you more than ${code}, so we used it.` : null,
-    missingForFreeShippingInPaise: best?.free ? null : missingForFreeShipping(netInPaise, shipping),
+    missingForFreeShippingInPaise: best?.free || input.pickup ? null : missingForFreeShipping(netInPaise, shipping),
     savedOnMrpInPaise: bag.lines.reduce((sum: number, l: BagLine) => sum + (l.mrpInPaise ? (l.mrpInPaise - l.unitPriceInPaise) * l.quantity : 0), 0),
     paymentOptions,
     blocked,

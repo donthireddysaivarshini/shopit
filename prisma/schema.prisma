@@ -226,6 +226,8 @@ model Store {
   updatedAt                    DateTime                @updatedAt
   optionPresets                StoreOptionPreset[]
   reviews                      Review[]
+  modifierGroups               ModifierGroup[]
+  productAlerts                ProductAlert[]
 }
 
 model Domain {
@@ -595,17 +597,25 @@ enum CustomFieldType {
 }
 
 model CustomFieldDefinition {
-  id        String           @id @default(cuid())
-  storeId   String
-  store     Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  scope     CustomFieldScope
-  key       String
-  label     String
-  fieldType CustomFieldType
-  options   String[]         @default([])
-  required  Boolean          @default(false)
-  sortOrder Int              @default(0)
-  createdAt DateTime         @default(now())
+  id          String           @id @default(cuid())
+  storeId     String
+  store       Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  scope       CustomFieldScope
+  key         String
+  label       String
+  fieldType   CustomFieldType
+  options     String[]         @default([])
+  required    Boolean          @default(false)
+  sortOrder   Int              @default(0)
+  createdAt   DateTime         @default(now())
+  /// Heading in the specification table, such as "Display".
+  groupName   String?
+  /// Written after the value, such as "GB".
+  unit        String?
+  /// Shown next to the price and on product cards.
+  isHighlight Boolean          @default(false)
+  /// Only for products of these categories; empty: for all.
+  categoryIds String[]         @default([])
 
   @@unique([storeId, scope, key])
 }
@@ -667,11 +677,17 @@ model Product {
   shortDescription    String?
   brand               String?
   productType         String?
-  tags                String[]        @default([])
+  tags                String[]               @default([])
   shippingReturnsNote String?
   countryOfOrigin     String?
   publishedAt         DateTime?
-  salesCount          Int             @default(0)
+  salesCount          Int                    @default(0)
+  /// Before this time shoppers see the product but cannot buy it.
+  launchAt            DateTime?
+  /// {days: [1..7], from: "07:00", to: "11:00"}: a dish that is served only then.
+  servingTimes        Json?
+  modifierGroups      ProductModifierGroup[]
+  alerts              ProductAlert[]
 
   @@unique([storeId, slug])
   @@index([storeId, status, createdAt(sort: Desc)])
@@ -1336,6 +1352,10 @@ model CartItem {
   quantity         Int
   /// Last price the shopper saw. Only for the message "the price has changed", never for charging.
   seenPriceInPaise Int?
+  /// Ids of the chosen ModifierOptions, sorted. Checked and priced again on every view.
+  optionIds        String[]        @default([])
+  /// "No onions please"
+  note             String?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 
@@ -1406,6 +1426,9 @@ model Order {
   taxIncluded        Boolean             @default(true)
   billingAddress     Json?
   customerNote       String?
+  fulfilmentType     String              @default("DELIVERY") // "DELIVERY" | "PICKUP"
+  /// When the shopper wants a prepared order. Null: as soon as possible.
+  scheduledFor       DateTime?
   /// Consent and advertising ids at checkout, and when the purchase was reported. No personal details.
   attribution        Json?
   placedAt           DateTime            @default(now())
@@ -1477,6 +1500,9 @@ model OrderItem {
   imageUrlSnapshot       String?
   slugSnapshot           String?
   optionValuesSnapshot   Json?
+  /// [{group, name, priceInPaise}] as chosen; priceInPaiseSnapshot already contains them.
+  modifiersSnapshot      Json           @default("[]")
+  note                   String?
   mrpInPaiseSnapshot     Int?
   /// Share of the discount of the order.
   discountInPaise        Int            @default(0)
@@ -1887,4 +1913,62 @@ model MerchantSupportNote {
   createdAt   DateTime @default(now())
 
   @@index([storeId, createdAt(sort: Desc)])
+}
+
+/// Choices for a product that change the price but have no stock: crust, toppings, milk.
+model ModifierGroup {
+  id         String                 @id @default(cuid())
+  storeId    String
+  store      Store                  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  name       String
+  /// 0: optional.
+  minChoices Int                    @default(0)
+  maxChoices Int                    @default(1)
+  sortOrder  Int                    @default(0)
+  options    ModifierOption[]
+  products   ProductModifierGroup[]
+  createdAt  DateTime               @default(now())
+  updatedAt  DateTime               @updatedAt
+
+  @@index([storeId, sortOrder])
+}
+
+model ModifierOption {
+  /// Short, because a guest's bag has to fit into a cookie.
+  id           String        @id
+  groupId      String
+  group        ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  name         String
+  priceInPaise Int           @default(0)
+  isDefault    Boolean       @default(false)
+  isAvailable  Boolean       @default(true)
+  sortOrder    Int           @default(0)
+
+  @@index([groupId, sortOrder])
+}
+
+model ProductModifierGroup {
+  productId String
+  product   Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  groupId   String
+  group     ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  sortOrder Int           @default(0)
+
+  @@id([productId, groupId])
+  @@index([groupId])
+}
+
+/// "Tell me when I can buy it": before a launch or while sold out.
+model ProductAlert {
+  id         String    @id @default(cuid())
+  storeId    String
+  store      Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  email      String
+  createdAt  DateTime  @default(now())
+  notifiedAt DateTime?
+
+  @@unique([productId, email])
+  @@index([storeId, notifiedAt])
 }

@@ -39,6 +39,8 @@ export async function placeOrderTx(
     takeStockNow: boolean;
     idempotencyKey?: string;
     customerNote?: string | null;
+    /** Default: delivery, as soon as possible. */
+    receiving?: { type: "DELIVERY" | "PICKUP"; at: Date | null };
     notes?: string | null;
     actorUserId?: string;
     message: string;
@@ -61,12 +63,13 @@ export async function placeOrderTx(
         id, storeId, customerId: customer.id, orderNumber, status: input.status, paymentMethod: input.paymentMethod, paidAt: input.paid ? new Date() : null, source: input.source,
         customerName: buyer.name, customerEmail: buyer.email, customerPhone: buyer.phone ?? "",
         shippingAddress: input.shippingAddress, billingAddress: input.billingAddress ?? undefined, customerNote: input.customerNote ?? null, notes: input.notes ?? null, idempotencyKey: input.idempotencyKey ?? null,
+        fulfilmentType: input.receiving?.type ?? "DELIVERY", scheduledFor: input.receiving?.at ?? null,
         subtotalInPaise: totals.itemsInPaise, discountCode: discount?.code ?? null, discountInPaise: totals.discountInPaise, shippingInPaise: totals.shippingInPaise, codFeeInPaise: totals.codFeeInPaise,
         taxInPaise: totals.taxInPaise, totalInPaise: totals.totalInPaise,
         items: {
           create: bag.lines.map((line, i) => ({
             productId: line.productId, variantId: line.variantId, variantLabelSnapshot: line.label, productNameSnapshot: line.name, slugSnapshot: line.slug, skuSnapshot: line.sku,
-            imageUrlSnapshot: line.imageUrl, optionValuesSnapshot: line.options, priceInPaiseSnapshot: line.unitPriceInPaise, mrpInPaiseSnapshot: line.mrpInPaise, quantity: line.quantity,
+            imageUrlSnapshot: line.imageUrl, optionValuesSnapshot: line.options, modifiersSnapshot: line.chosen, note: line.note, priceInPaiseSnapshot: line.unitPriceInPaise, mrpInPaiseSnapshot: line.mrpInPaise, quantity: line.quantity,
             hsnCodeSnapshot: line.hsnCode, gstRatePercentSnapshot: totals.lines[i].ratePercent, discountInPaise: totals.lines[i].discountInPaise, taxInPaise: totals.lines[i].taxInPaise,
           })),
         },

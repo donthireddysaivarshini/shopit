@@ -10,6 +10,7 @@ import { getCoupon } from "@/lib/cart";
 import { loadBag } from "@/lib/checkout/bag";
 import { quoteBag } from "@/lib/checkout/quote";
 import { formatPaise } from "@/lib/money";
+import { servedText } from "@/lib/ordering/hours";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { PRIVATE_PAGE } from "@/lib/storefront-seo";
@@ -64,6 +65,8 @@ export default async function CartPage({ params }: { params: Promise<{ subdomain
                 <div className="min-w-0">
                   <Link href={to(`/products/${line.slug}${line.variantId ? `?variant=${line.variantId}` : ""}`)} className="text-sm font-medium underline-offset-4 hover:underline">{line.name}</Link>
                   {line.label && <p className="text-sm opacity-80">{line.label}</p>}
+                  {line.note && <p className="text-sm italic opacity-80">“{line.note}”</p>}
+                  {line.servingTimes && <p className="text-sm">{servedText(line.servingTimes)}</p>}
                   <p className="mb-2 text-sm">
                     {formatPaise(line.unitPriceInPaise)}
                     {line.mrpInPaise && <> <s className="opacity-75"><span className="sr-only">MRP </span>{formatPaise(line.mrpInPaise)}</s></>}

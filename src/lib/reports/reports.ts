@@ -50,15 +50,18 @@ export async function orderCounts(storeId: string, p: Period) {
   return row;
 }
 
+/** Extras are part of the label of a line; a report counts the dish, not every mix of toppings. */
+const variantOnly = Prisma.sql`CASE WHEN jsonb_array_length(i."modifiersSnapshot") = 0 THEN i."variantLabelSnapshot"
+  ELSE (SELECT string_agg(v, ' / ') FROM jsonb_each_text(COALESCE(i."optionValuesSnapshot", '{}'::jsonb)) AS x(k, v)) END`;
 export type ProductRow = { name: string; variant: string | null; units: number; revenue: number; views: number | null };
 export async function productReport(storeId: string, p: Period, take: number): Promise<ProductRow[]> {
   const { gte, lt } = rangeOf(p);
   return prisma.$queryRaw<ProductRow[]>`
-    SELECT i."productNameSnapshot" AS name, i."variantLabelSnapshot" AS variant, SUM(i.quantity - i."returnedQuantity")::int AS units,
+    SELECT i."productNameSnapshot" AS name, ${variantOnly} AS variant, SUM(i.quantity - i."returnedQuantity")::int AS units,
       SUM(i."priceInPaiseSnapshot" * i.quantity - i."discountInPaise")::float8 AS revenue,
       (SELECT COUNT(*)::int FROM "AnalyticsEvent" e WHERE e."storeId" = ${storeId} AND e."eventType" = 'PRODUCT_VIEW' AND e."productId" = i."productId" AND e."createdAt" >= ${gte} AND e."createdAt" < ${lt}) AS views
     FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId" WHERE ${placed(storeId, p)} AND ${received}
-    GROUP BY i."productNameSnapshot", i."variantLabelSnapshot", i."productId" ORDER BY units DESC, revenue DESC, name, variant LIMIT ${take}`;
+    GROUP BY 1, 2, i."productId" ORDER BY units DESC, revenue DESC, name, variant LIMIT ${take}`;
 }
 
 export type DiscountRow = { code: string; uses: number; given: number; revenue: number };
