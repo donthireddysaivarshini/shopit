@@ -8,6 +8,8 @@ import { getStoreByParam } from "@/lib/store-resolution";
 import { originFromHost } from "@/lib/storefront-url";
 import { getCanonicalOrigin } from "@/lib/storefront-seo";
 
+export const dynamic = "force-dynamic";
+
 /** Step 1, on the shop: "Continue with Google". */
 export async function GET(request: Request, context: { params: Promise<{ subdomain: string }> }) {
   const { subdomain } = await context.params;

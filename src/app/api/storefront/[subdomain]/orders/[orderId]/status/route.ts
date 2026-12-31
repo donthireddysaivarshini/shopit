@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { canAccessOrder } from "@/lib/order-access";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(
   _request: Request,
   context: { params: Promise<{ subdomain: string; orderId: string }> }

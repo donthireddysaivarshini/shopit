@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { NextFetchEvent, NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
@@ -23,12 +24,18 @@ async function handle(req: NextRequest, signedIn: boolean): Promise<Response> {
   const host = req.headers.get("host") || "";
   const decision = decideRoute({ host, pathname, signedIn });
 
+  const framable = pathname === "/preview" || pathname.startsWith("/preview/");
+  const nonce = randomBytes(16).toString("base64");
+  const security = buildSecurityHeadersForHost(classifyHost(host), process.env.NODE_ENV, framable, isStoreHost(classifyHost(host)) && /^\/(checkout|account|track)(\/|$)/.test(pathname), nonce);
   const respond = <T extends Response>(response: T): T => {
-    const framable = pathname === "/preview" || pathname.startsWith("/preview/");
-    for (const header of buildSecurityHeadersForHost(classifyHost(host), process.env.NODE_ENV, framable, isStoreHost(classifyHost(host)) && /^\/(checkout|account|track)(\/|$)/.test(pathname))) {
-      response.headers.set(header.key, header.value);
-    }
+    for (const header of security) response.headers.set(header.key, header.value);
     return response;
+  };
+  // Next.js reads the nonce from the policy in the request. What a visitor sends under this name is replaced.
+  const forPage = () => {
+    const headers = new Headers(req.headers);
+    headers.set("Content-Security-Policy", security.find((h) => h.key === "Content-Security-Policy")!.value);
+    return { request: { headers } };
   };
 
   switch (decision.kind) {
@@ -58,7 +65,7 @@ async function handle(req: NextRequest, signedIn: boolean): Promise<Response> {
         if (preview) {
           const target = req.nextUrl.clone();
           target.pathname = decision.path.replace(`/${decision.store}`, `/${preview}`);
-          const response = respond(NextResponse.rewrite(target));
+          const response = respond(NextResponse.rewrite(target, forPage()));
           response.headers.set("X-Robots-Tag", "noindex");
           response.headers.set("Cache-Control", "private, no-store");
           return response;
@@ -70,13 +77,13 @@ async function handle(req: NextRequest, signedIn: boolean): Promise<Response> {
       }
       const target = req.nextUrl.clone();
       target.pathname = decision.path;
-      const response = respond(NextResponse.rewrite(target));
+      const response = respond(NextResponse.rewrite(target, forPage()));
       if (decision.store) for (const { name, value } of renewedShopperCookies(req.cookies.getAll())) response.cookies.set(name, value, shopperCookieOptions());
       return response;
     }
 
     default: {
-      const response = respond(NextResponse.next());
+      const response = respond(NextResponse.next(forPage()));
       // Pages only: a sign-out sent in the same moment must not be undone.
       const renewed = req.method === "GET" && /^\/admin(\/|$)/.test(pathname) ? renewedAdminCookie(req.cookies.get(ADMIN_COOKIE)?.value) : null;
       if (renewed) response.cookies.set(ADMIN_COOKIE, renewed.value, adminCookieOptions(renewed.maxAge));

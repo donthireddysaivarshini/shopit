@@ -4,6 +4,8 @@ import { invoicePdf } from "@/lib/gst/document-pdf";
 import { canAccessOrder } from "@/lib/order-access";
 import { getStoreByParam } from "@/lib/store-resolution";
 
+export const dynamic = "force-dynamic";
+
 /** Reached as /order/<id>/invoice.pdf on the store's own host; "?credit=<id>" is a credit note of this order. */
 export async function GET(request: Request, context: { params: Promise<{ subdomain: string; orderId: string }> }) {
   const { subdomain, orderId } = await context.params;

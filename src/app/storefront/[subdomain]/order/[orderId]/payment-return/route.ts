@@ -5,6 +5,8 @@ import { checkPayment } from "@/lib/payments/attempts";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { originFromHost, storefrontPath } from "@/lib/storefront-url";
 
+export const dynamic = "force-dynamic";
+
 /** Back from a provider with its own page (PhonePe). The visit proves nothing: the provider is asked (SF-PAY-04). */
 export async function GET(request: Request, context: { params: Promise<{ subdomain: string; orderId: string }> }) {
   const { subdomain, orderId } = await context.params;

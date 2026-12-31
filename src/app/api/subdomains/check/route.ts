@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { isReservedSubdomain, slugify } from "@/lib/store-resolution";
 import { getStoreRootDomain } from "@/lib/hosts";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(request: NextRequest) {
   const raw = request.nextUrl.searchParams.get("q") ?? "";
   const normalized = slugify(raw);

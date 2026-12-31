@@ -6,6 +6,8 @@ import { storefrontPath } from "@/lib/storefront-url";
 import { isPreviewParam } from "@/lib/preview";
 import { storeStatusResponse } from "@/lib/storefront-gate";
 
+export const dynamic = "force-dynamic";
+
 /** Public address: /api/search/suggest?q= on the store's own host. */
 export async function GET(request: Request, context: { params: Promise<{ subdomain: string }> }) {
   const { subdomain } = await context.params;

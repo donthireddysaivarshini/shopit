@@ -4,6 +4,8 @@ import { prisma } from "@/lib/db";
 import { clearFlowCookie, readFlowCookie } from "@/lib/flow-cookies";
 import { getCanonicalOrigin } from "@/lib/storefront-seo";
 
+export const dynamic = "force-dynamic";
+
 /** Step 3, the one address Google knows. The shop to go back to comes from the database, never from the request. */
 export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;

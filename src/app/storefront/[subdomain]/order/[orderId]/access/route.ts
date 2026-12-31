@@ -3,6 +3,8 @@ import { grantOrderAccess, verifyOrderAccessToken } from "@/lib/order-access";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { storeNotFoundResponse } from "@/lib/storefront-status";
 
+export const dynamic = "force-dynamic";
+
 /** Private order link: checks the token, remembers it in a cookie, and drops it from the address. */
 export async function GET(
   request: Request,

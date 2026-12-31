@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { getStoreByParam } from "@/lib/store-resolution";
 
+export const dynamic = "force-dynamic";
+
 /** Everything the store keeps about the signed-in customer, as a file (DPDP Act, right of access). */
 export async function GET(_request: Request, context: { params: Promise<{ subdomain: string }> }) {
   const store = await getStoreByParam((await context.params).subdomain);

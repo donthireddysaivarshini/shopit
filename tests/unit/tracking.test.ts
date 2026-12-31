@@ -18,8 +18,8 @@ describe("events for outside services", () => {
     for (const p of ["/checkout", "/account", "/account/login", "/track", "/order/o1/confirmation"]) expect(isSensitivePath(p), p).toBe(true);
     for (const p of ["/", "/cart", "/products/checkout-dress", "/pages/account-help", "/orders-info"]) expect(isSensitivePath(p), p).toBe(false);
     expect([isConfirmationPath("/order/o1/confirmation"), isConfirmationPath("/order/o1")]).toEqual([true, false]);
-    const scripts = (own: boolean) => buildSecurityHeadersForHost(classifyHost("shop.example.com"), "production", false, own).find((h) => h.key === "Content-Security-Policy")!.value.split("; ").find((d) => d.startsWith("script-src"));
-    expect(scripts(true)).toBe("script-src 'self' 'unsafe-inline'");
-    expect(scripts(false)).toContain("https:");
+    const scripts = (own: boolean) => buildSecurityHeadersForHost(classifyHost("shop.example.com"), "production", false, own, "n").find((h) => h.key === "Content-Security-Policy")!.value.split("; ").find((d) => d.startsWith("script-src"));
+    expect(scripts(true)).toBe("script-src 'self' 'nonce-n'");
+    expect(scripts(false)).toContain("strict-dynamic");
   });
 });

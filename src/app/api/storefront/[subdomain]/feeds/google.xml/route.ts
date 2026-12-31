@@ -3,6 +3,8 @@ import { FEED_PROVIDER, feedSettingsSchema, feedXml } from "@/lib/feed/google";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { getCanonicalOrigin } from "@/lib/storefront-seo";
 
+export const dynamic = "force-dynamic";
+
 /** /feeds/google.xml on the store's own host. Off: 404. */
 export async function GET(_request: Request, context: { params: Promise<{ subdomain: string }> }) {
   const store = await getStoreByParam((await context.params).subdomain);

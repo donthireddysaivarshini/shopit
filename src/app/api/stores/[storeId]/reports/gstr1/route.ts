@@ -4,6 +4,8 @@ import { creditNoteLines, type CreditNoteLine } from "@/lib/gst/invoices";
 import { csvResponse, csvStream, rupees } from "@/lib/orders";
 import { dayRange, readOrderFilter } from "@/lib/orders/list";
 
+export const dynamic = "force-dynamic";
+
 const PAGE = 500;
 const COLUMNS = ["Document type", "Document number", "Date", "Original invoice", "Place of supply (state code)", "HSN", "Quantity", "GST rate (%)", "Taxable value (INR)", "CGST (INR)", "SGST (INR)", "IGST (INR)", "Document total (INR)"];
 type Head = { type: string; number: string; at: Date; original: string; state: string | null; total: number };

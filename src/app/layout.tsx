@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { connection } from "next/server";
 import "./globals.css";
 
 // Files of the project, so a build never depends on a download (src/fonts, open licences).
@@ -16,11 +17,13 @@ export const metadata: Metadata = {
     "Launch your online store in under 30 minutes with 0% transaction fees, BYO payment gateways, automated GST invoicing, and custom domains.",
 };
 
-export default function RootLayout({
+/** Every page is made on request: the key for its scripts is new each time and cannot be baked into a file. */
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  await connection();
   return (
     <html
       lang="en"

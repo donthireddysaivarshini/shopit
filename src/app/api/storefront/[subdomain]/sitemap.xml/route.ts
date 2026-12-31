@@ -5,6 +5,8 @@ import { getCanonicalOrigin } from "@/lib/storefront-seo";
 import { getManifest } from "@/templates/registry";
 import { buildSitemapXml } from "@/lib/seo";
 
+export const dynamic = "force-dynamic";
+
 /** Lists that have something to show. The older templates have no pages for them. */
 async function listingUrls(store: { id: string; template: { key: string } }, baseUrl: string) {
   if (!getManifest(store.template.key)) return [];

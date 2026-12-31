@@ -33,6 +33,16 @@ describe("Phase 1: Per-host security headers, CSP & clean URL defaults", () => {
     expect(value(true)).toContain("frame-ancestors 'self'");
   });
 
+  it("no page class lets a script run without the key of this very page (AC-SEC-04)", () => {
+    const hosts = [{ kind: "marketing", hostname: "shopit.in" }, { kind: "app", hostname: "app.shopit.in" }, { kind: "admin", hostname: "admin.shopit.in" }, { kind: "custom_domain", hostname: "shop.brand.com" }] as const;
+    for (const host of hosts) for (const ownOnly of [false, true]) {
+      const scripts = buildSecurityHeadersForHost(host, "production", false, ownOnly, "abc").find((h) => h.key === "Content-Security-Policy")!.value.match(/script-src[^;]*/)![0];
+      expect(scripts).toContain("'nonce-abc'");
+      expect(scripts).not.toMatch(/unsafe|https:|\*/);
+      expect(scripts.includes("strict-dynamic")).toBe(!ownOnly);
+    }
+  });
+
   it("always emits clean storefront links, and keeps preview links inside the preview", () => {
     expect(storefrontPath("demo", "/cart")).toBe("/cart");
     expect(storefrontPath("__customdomain__shop.brand.com", "/")).toBe("/");

@@ -264,7 +264,8 @@ export async function setTemplateEnabledAction(templateKey: string, isEnabled: b
 
 export async function retryWebhookEventAction(logId: string): Promise<AdminState> {
   return change("STORES", async (admin) => {
-    const log = await prisma.webhookEventLog.findUnique({ where: { id: logId }, select: { provider: true } });
+    const log = await prisma.webhookEventLog.findUnique({ where: { id: logId }, select: { provider: true, payload: true } });
+    if (log && Object.keys(log.payload as object).length === 0) throw new AdminError("This message is older than 30 days; its content has been removed.");
     const { count } = await prisma.webhookEventLog.updateMany({ where: { id: logId, status: "FAILED" }, data: { status: "RECEIVED", errorMessage: null, processedAt: null } });
     if (!log || count === 0) throw new AdminError("This message has not failed.");
     await auditAdmin(prisma, admin.id, "WEBHOOK_RETRIED", "WebhookEventLog", logId);

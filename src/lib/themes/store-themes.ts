@@ -143,11 +143,14 @@ export async function setFirstDesign(storeId: string, templateKey: string, input
 
 // ---------- Reading ----------
 
-/** Cached with the tag of the store; publishing empties it. */
-const loadPublished = (storeId: string, templateKey: string) =>
+/** Checked once and then cached with the tag of the store; publishing empties it. Another version of the app checks again. */
+const loadPublished = (storeId: string, manifest: TemplateManifest) =>
   unstable_cache(
-    async () => (await prisma.storeTheme.findUnique({ where: { storeId_templateKey_role: { storeId, templateKey, role: "PUBLISHED" } }, select: { document: true } }))?.document ?? null,
-    ["store-theme", storeId, templateKey],
+    async () => {
+      const row = await prisma.storeTheme.findUnique({ where: { storeId_templateKey_role: { storeId, templateKey: manifest.key, role: "PUBLISHED" } }, select: { document: true } });
+      return row && readDocument(manifest, row.document);
+    },
+    ["store-theme", storeId, manifest.key, process.env.DEPLOYMENT_VERSION ?? ""],
     { tags: [themeTag(storeId)], revalidate: 300 }
   )();
 
@@ -157,10 +160,11 @@ const loadPublished = (storeId: string, templateKey: string) =>
  */
 export async function getThemeDocument(storeId: string, templateKey: string, role: "DRAFT" | "PUBLISHED", { cached = true } = {}): Promise<ThemeDocument> {
   const manifest = manifestOrFail(templateKey);
-  const stored =
-    role === "PUBLISHED" && cached
-      ? await loadPublished(storeId, templateKey)
-      : (await prisma.storeTheme.findUnique({ where: { storeId_templateKey_role: { storeId, templateKey, role } }, select: { document: true } }))?.document;
+  if (role === "PUBLISHED" && cached) {
+    const ready = await loadPublished(storeId, manifest);
+    if (ready) return ready;
+  }
+  const stored = (await prisma.storeTheme.findUnique({ where: { storeId_templateKey_role: { storeId, templateKey, role } }, select: { document: true } }))?.document;
   if (stored) return readDocument(manifest, stored);
   // A store from before this table existed: the same document that ensureStoreThemeTx would save.
   const store = await prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: LEGACY_FIELDS });

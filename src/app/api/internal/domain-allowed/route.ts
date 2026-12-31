@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getPlatformRootDomain, getStoreRootDomain, normalizeHost } from "@/lib/hosts";
 
+export const dynamic = "force-dynamic";
+
 /**
  * Caddy On-Demand TLS `ask` endpoint: GET /api/internal/domain-allowed?domain=shop.brand.com
  * Returns 200 only for verified merchant domains (or existing store subdomains) so Let's Encrypt

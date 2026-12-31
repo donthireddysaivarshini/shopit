@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { requireStorePermission } from "@/lib/dal";
 import { invoicePdf } from "@/lib/gst/document-pdf";
 
+export const dynamic = "force-dynamic";
+
 /** Only shows what was issued; opening a document never makes one (B-02). */
 export async function GET(_request: Request, context: { params: Promise<{ storeId: string; orderId: string }> }) {
   const { storeId, orderId } = await context.params;

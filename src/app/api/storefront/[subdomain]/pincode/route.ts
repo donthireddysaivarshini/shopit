@@ -4,6 +4,8 @@ import { prisma } from "@/lib/db";
 import { deliveryTo } from "@/lib/shipping/delivery";
 import { getStoreByParam } from "@/lib/store-resolution";
 
+export const dynamic = "force-dynamic";
+
 /** "Do you deliver here?" An unclear answer is said to be unclear (AC-SHIP-06). */
 export async function GET(request: Request, context: { params: Promise<{ subdomain: string }> }) {
   const store = await getStoreByParam((await context.params).subdomain);

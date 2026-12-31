@@ -6,6 +6,8 @@ import { classifyHost, isLocalHostname } from "@/lib/hosts";
 import { getAppOrigin } from "@/lib/storefront-url";
 import { setSupportViewCookie } from "@/lib/support-view";
 
+export const dynamic = "force-dynamic";
+
 /** Takes over the permission made on the admin host. The key works once, within a minute, on the dashboard host only. */
 export async function GET(request: Request) {
   const host = classifyHost(request.headers.get("host"));

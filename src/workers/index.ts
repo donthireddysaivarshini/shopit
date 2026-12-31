@@ -15,6 +15,7 @@ import { refreshAllCollections } from "../lib/catalog/collections";
 import { runProductImport } from "../lib/catalog/product-import";
 import { sweepSubscriptions } from "../lib/billing/subscriptions";
 import { sweepBillingEvents } from "../lib/billing/webhook";
+import { cleanUpOldData } from "../lib/retention";
 import { getQueue, SHOPIT_QUEUES, WORKER_HEARTBEAT_KEY, type NotificationJobData, type SystemPingJobData } from "../lib/queues";
 
 const HEARTBEAT_INTERVAL_MS = 15_000;
@@ -67,6 +68,7 @@ async function startWorker() {
       if (job.name === "inventory.releaseExpired") return { ...(await releaseAbandonedCheckouts()), parcels: await finishWaitingShipments() };
       if (job.name === "shipment.syncDue") return syncDueShipments();
       if (job.name === "domains.check") return checkDueDomains();
+      if (job.name === "data.cleanUp") return cleanUpOldData();
       if (job.name === "shipment.syncTracking") return syncShipment(String((job.data as { shipmentId?: string }).shipmentId));
       if (job.name === "collection.refresh") return refreshAllCollections();
       return null;
@@ -87,6 +89,9 @@ async function startWorker() {
   await getQueue(SHOPIT_QUEUES.MAINTENANCE)?.upsertJobScheduler("shipment.syncDue", { every: 60 * 60_000 }, { name: "shipment.syncDue", data: {} });
 
   await getQueue(SHOPIT_QUEUES.MAINTENANCE)?.upsertJobScheduler("domains.check", { every: 5 * 60_000 }, { name: "domains.check", data: {} });
+
+  // 3 at night in India.
+  await getQueue(SHOPIT_QUEUES.MAINTENANCE)?.upsertJobScheduler("data.cleanUp", { pattern: "30 21 * * *" }, { name: "data.cleanUp", data: {} });
 
   // Imports can take minutes, so they have their own lane and do not delay stock releases.
   const importWorker = new Worker<{ jobId: string }>(

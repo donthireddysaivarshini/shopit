@@ -3,6 +3,8 @@ import { requireStorePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
 import { invoicePdf } from "@/lib/gst/document-pdf";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(_request: Request, context: { params: Promise<{ storeId: string; creditNoteId: string }> }) {
   const { storeId, creditNoteId } = await context.params;
   await requireStorePermission(storeId, "ORDERS_READ");

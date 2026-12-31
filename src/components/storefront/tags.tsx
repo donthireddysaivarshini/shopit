@@ -24,6 +24,8 @@ function addScript(src: string) {
   const el = document.createElement("script");
   el.async = true;
   el.src = src;
+  // Tag Manager passes the key on to the tags inside the container of the merchant.
+  el.nonce = document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce ?? "";
   document.head.appendChild(el);
 }
 

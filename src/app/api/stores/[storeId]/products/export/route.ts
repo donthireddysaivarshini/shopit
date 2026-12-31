@@ -5,6 +5,8 @@ import { IMPORT_COLUMNS } from "@/lib/catalog/product-import";
 import { checkPagePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 const PAGE = 200;
 
 /** All products in the format the import reads, one row per variant, sent page by page. */

@@ -3,6 +3,8 @@ import { requireStorePermission } from "@/lib/dal";
 import { csvResponse, csvStream, rupees } from "@/lib/orders";
 import { today } from "@/lib/reports/period";
 
+export const dynamic = "force-dynamic";
+
 const PAGE = 500;
 const COLUMNS = ["Name", "Email", "Phone", "Account", "Marketing consent", "Tags", "Orders", "Spent (INR)", "Last order (India)", "Customer since (India)"];
 

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { billingInvoicePdf } from "@/lib/billing/invoice-pdf";
 import { requireStorePermission } from "@/lib/dal";
 
+export const dynamic = "force-dynamic";
+
 /** Shopit's invoice to the merchant. */
 export async function GET(_request: Request, context: { params: Promise<{ storeId: string; invoiceId: string }> }) {
   const { storeId, invoiceId } = await context.params;

@@ -19,7 +19,9 @@ export function buildSecurityHeadersForHost(
   /** The merchant preview is shown in a frame inside the dashboard, on the same host. */
   allowSameOriginFraming = false,
   /** Checkout and accounts of a store: the browser itself refuses outside scripts (AC-INT-02). */
-  ownScriptsOnly = false
+  ownScriptsOnly = false,
+  /** A new random value for each page. Next.js puts it on its own scripts; a script without it does not run (AC-SEC-04). */
+  nonce = ""
 ): SecurityHeaderEntry[] {
   const isStrictPlatformHost =
     !allowSameOriginFraming &&
@@ -38,7 +40,8 @@ export function buildSecurityHeadersForHost(
     "media-src 'self' https:",
     "font-src 'self' data: https:",
     "style-src 'self' 'unsafe-inline' https:",
-    `script-src 'self' 'unsafe-inline'${ownScriptsOnly ? (nodeEnv === "production" ? "" : " 'unsafe-eval'") : " 'unsafe-eval' https:"}`,
+    // Outside checkout and accounts, our scripts may load others: the tags a merchant connected, and the Razorpay window.
+    `script-src 'self'${nonce ? ` 'nonce-${nonce}'` : ""}${nonce && !ownScriptsOnly ? " 'strict-dynamic'" : ""}${nodeEnv === "production" ? "" : " 'unsafe-eval'"}`,
     "connect-src 'self' https:",
     // Videos in a section of the store design; the address is built from a video id only.
     `frame-src 'self' https://www.youtube-nocookie.com https://api.razorpay.com https://checkout.razorpay.com${demoFrames}`,

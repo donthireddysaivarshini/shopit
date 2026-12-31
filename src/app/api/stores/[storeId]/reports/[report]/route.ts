@@ -4,6 +4,8 @@ import { csvResponse, csvStream, rupees } from "@/lib/orders";
 import { readPeriod } from "@/lib/reports/period";
 import { cityReport, discountReport, productReport, salesReport } from "@/lib/reports/reports";
 
+export const dynamic = "force-dynamic";
+
 const ALL = 50_000;
 async function* once(rows: unknown[][]): AsyncGenerator<unknown[][]> {
   yield rows;

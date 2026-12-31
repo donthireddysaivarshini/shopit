@@ -7,6 +7,8 @@ import { clearFlowCookie, readFlowCookie } from "@/lib/flow-cookies";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { originFromHost } from "@/lib/storefront-url";
 
+export const dynamic = "force-dynamic";
+
 /** Step 4, back on the shop: the code becomes a session of this host. A link sent to somebody else signs nobody in. */
 export async function GET(request: Request, context: { params: Promise<{ subdomain: string }> }) {
   const store = await getStoreByParam((await context.params).subdomain);

@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { csvResponse, csvStream, rupees } from "@/lib/orders";
 import { orderWhere, readOrderFilter, type OrderFilter } from "@/lib/orders/list";
 
+export const dynamic = "force-dynamic";
+
 const PAGE = 500;
 const ORDER_COLUMNS = ["Order Number", "Date (India)", "Status", "Payment", "Delivery", "Payment Method", "Source", "Customer Name", "Customer Email", "Customer Phone", "City", "State", "Pincode", "Items (INR)", "Discount (INR)", "Shipping (INR)", "COD Fee (INR)", "Tax included (INR)", "Total (INR)", "Courier", "Tracking Number"];
 const ITEM_COLUMNS = [...ORDER_COLUMNS, "Product", "Options", "SKU", "HSN", "Quantity", "Price (INR)", "Item discount (INR)", "Item total (INR)", "GST rate (%)", "Item tax (INR)", "Returned"];

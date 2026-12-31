@@ -1,7 +1,11 @@
+// Making a formatter costs far more than using it, and a page has dozens of prices.
+const rupeeFormat = (digits: 0 | 2) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: digits, maximumFractionDigits: digits });
+const WHOLE = rupeeFormat(0);
+const WITH_PAISE = rupeeFormat(2);
+
 /** Paise are shown whenever there are any, so the page never shows another amount than is charged. */
 export function formatPaise(paise: number): string {
-  const digits = paise % 100 === 0 ? 0 : 2;
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(paise / 100);
+  return (paise % 100 === 0 ? WHOLE : WITH_PAISE).format(paise / 100);
 }
 
 export function rupeesToPaise(rupees: number): number {

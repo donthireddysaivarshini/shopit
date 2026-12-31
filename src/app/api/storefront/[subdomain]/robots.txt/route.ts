@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { getCanonicalOrigin } from "@/lib/storefront-seo";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(
   _request: Request,
   context: { params: Promise<{ subdomain: string }> }
