@@ -22,7 +22,7 @@ import { createCollectionAction, deleteCollectionAction, setCollectionProductsAc
 import { updateProductAction } from "@/lib/actions/product-actions";
 import { createSizeChartAction, deleteSizeChartAction, updateSizeChartAction } from "@/lib/actions/size-chart-actions";
 import { createSystemCollectionsTx, refreshAllCollections, refreshStoreCollections } from "@/lib/catalog/collections";
-import { buildProductWhere } from "@/lib/product-discovery";
+import { loadMenuCard } from "@/lib/themes/section-data";
 
 const DAY = 86_400_000;
 const ok = { error: null };
@@ -92,7 +92,7 @@ describe("Phase 3: categories and collections", () => {
   it("shows a parent with the products below it, and nothing of a hidden category", async () => {
     const kurtas = await category("kurtas");
     const p = await product("InKurtas", { categoryId: kurtas.id });
-    const found = () => prisma.product.count({ where: { ...buildProductWhere(storeId, { category: "women" }), id: p.id } });
+    const found = async () => (await loadMenuCard(storeId, "x")).flatMap((m) => m.products).filter((x) => x.id === p.id).length;
     expect(await found()).toBe(1);
     await prisma.category.update({ where: { id: kurtas.id }, data: { isVisible: false } });
     await prisma.category.updateMany({ where: { storeId, slug: "women" }, data: { isVisible: false } });

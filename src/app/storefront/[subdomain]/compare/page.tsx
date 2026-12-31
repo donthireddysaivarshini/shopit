@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { hasValue, specText } from "@/components/storefront/spec-sheet";
-import { requireSectionedStore } from "@/components/storefront/theme-listing";
+import { requireStore } from "@/components/storefront/theme-listing";
 import { MAX_COMPARE } from "@/lib/catalog/compare";
 import { findProductCards } from "@/lib/catalog/product-cards";
 import { fieldsFor, parseCustomFieldValues } from "@/lib/custom-fields";
@@ -16,7 +16,7 @@ export const metadata = { ...PRIVATE_PAGE, title: "Compare products" };
 /** Products side by side. Rows where they differ are marked; a product without a value says so. */
 export default async function ComparePage({ params, searchParams }: { params: Promise<{ subdomain: string }>; searchParams: Promise<{ ids?: string | string[] }> }) {
   const [{ subdomain }, query] = await Promise.all([params, searchParams]);
-  const store = await requireSectionedStore(subdomain);
+  const store = await requireStore(subdomain);
   const ids = [...new Set(String([query.ids].flat()[0] ?? "").split(",").filter((id) => /^[A-Za-z0-9_-]{1,40}$/.test(id)))].slice(0, MAX_COMPARE);
   const [found, rows, definitions] = ids.length === 0 ? [[], [], []] : await Promise.all([
     findProductCards(store.id, subdomain, { where: { id: { in: ids } }, take: MAX_COMPARE }),

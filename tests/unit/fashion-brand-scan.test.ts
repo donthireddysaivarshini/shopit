@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { findOpening } from "@/templates/core/opening";
 import { checkDocument } from "@/templates/core/document";
-import { fashionManifest } from "@/templates/fashion/manifest";
+import { MANIFESTS } from "@/templates/registry";
 
 /** TC-02, FT-07, AC-TPL-02: no store, person, address or picture of anybody in template code. */
 const FORBIDDEN = [
@@ -10,7 +11,7 @@ const FORBIDDEN = [
   /unsplash\.com/i, /pexels\.com/i, /picsum\.photos/i, /cloudinary/i, /(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b/, /[\w.]+@[\w-]+\.(com|in)\b/i, /₹\s?\d/,
 ];
 
-describe("Fashion template contains no store content", () => {
+describe("Templates contain no store content", () => {
   it("has no brand name, phone number, email, picture address or price in any file", () => {
     const roots = ["src/templates", "src/components/storefront"];
     const offenders = roots.flatMap((root) =>
@@ -24,7 +25,13 @@ describe("Fashion template contains no store content", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("ships a default design that passes its own check, also for publishing", () => {
-    expect(checkDocument(fashionManifest, fashionManifest.preset(), { publishing: true }).problems).toEqual([]);
+  it.each(Object.values(MANIFESTS).map((m) => [m.key, m] as const))("%s ships a default design that passes its own check, also for publishing", (_key, manifest) => {
+    expect(checkDocument(manifest, manifest.preset(), { publishing: true }).problems).toEqual([]);
+    // The setup wizard and designs from before can always find the headline and the photo.
+    const opening = findOpening(manifest, manifest.preset())!;
+    for (const id of Object.values(opening.fields)) expect(opening.defs.some((d) => d.id === id), id).toBe(true);
+    // Each template opens in its own way; none is another one in other colours.
+    const first = (m: typeof manifest) => m.preset().templates.home.order.map((id) => m.preset().templates.home.sections[id].type).join();
+    expect(Object.values(MANIFESTS).filter((m) => first(m) === first(manifest))).toHaveLength(1);
   });
 });

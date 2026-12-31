@@ -1,10 +1,7 @@
 import { notFound } from "next/navigation";
 import { storefrontPath } from "@/lib/storefront-url";
-import Link from "next/link";
 import { prisma } from "@/lib/db";
-import { RichText } from "@/components/storefront/rich-text";
 import { ThemeTextPage } from "@/components/storefront/theme-text-page";
-import { isSectioned } from "@/lib/themes/page";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { pageMetadata, plainExcerpt } from "@/lib/storefront-seo";
 import type { Metadata } from "next";
@@ -37,19 +34,5 @@ export default async function StorefrontPolicyPage({
   });
   if (!policy || !policy.isPublished) notFound();
 
-  if (isSectioned(store)) {
-    return <ThemeTextPage store={store} param={subdomain} place="policy" title={policy.title} text={policy.contentMd} updatedAt={policy.updatedAt} path={storefrontPath(subdomain, `/policies/${policy.slug}`)} />;
-  }
-
-  return (
-    <div className="mx-auto max-w-3xl px-4 py-12">
-      <Link href={storefrontPath(subdomain)} className="text-xs font-semibold text-neutral-500 hover:underline">
-        ← Back to {store.name}
-      </Link>
-      <h1 className="mt-4 text-3xl font-extrabold text-neutral-900">{policy.title}</h1>
-      <div className="mt-6 rounded-2xl border border-neutral-200 bg-white p-6 text-sm leading-relaxed text-neutral-700">
-        <RichText text={policy.contentMd} />
-      </div>
-    </div>
-  );
+  return <ThemeTextPage store={store} param={subdomain} place="policy" title={policy.title} text={policy.contentMd} updatedAt={policy.updatedAt} path={storefrontPath(subdomain, `/policies/${policy.slug}`)} />;
 }

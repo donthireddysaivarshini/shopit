@@ -6,7 +6,7 @@ import type { imagePair, leadImage, objectStory } from "./sections";
 
 const quietLink = "inline-flex min-h-11 items-center underline decoration-1 underline-offset-8 hover:decoration-2";
 
-export function LeadImage({ section }: SectionProps<typeof leadImage>) {
+export function LeadImage({ section, leading }: SectionProps<typeof leadImage>) {
   const { settings: s } = section;
   const photo = s.image ?? s.mobileImage;
   return (
@@ -18,7 +18,7 @@ export function LeadImage({ section }: SectionProps<typeof leadImage>) {
         </picture>
       )}
       <Container className="grid gap-6 pt-8 pb-4 md:grid-cols-[1.2fr_1fr] md:gap-16 md:pt-12">
-        <Heading level={1} size="xl">{s.heading}</Heading>
+        <Heading level={leading ? 1 : 2} size="xl">{s.heading}</Heading>
         <div className="max-w-md space-y-3 md:pt-3">
           {s.text && <p className="leading-relaxed text-(--quiet)">{s.text}</p>}
           {s.buttonLabel && s.buttonLink && <SmartLink link={s.buttonLink} className={quietLink}>{s.buttonLabel}</SmartLink>}

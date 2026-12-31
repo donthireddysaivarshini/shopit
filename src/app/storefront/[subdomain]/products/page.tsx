@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ThemeListing, listingMetadata, requireSectionedStore } from "@/components/storefront/theme-listing";
+import { ThemeListing, listingMetadata, requireStore } from "@/components/storefront/theme-listing";
 import type { SearchParams } from "@/lib/catalog/listing";
 import { storefrontPath } from "@/lib/storefront-url";
 
@@ -11,7 +11,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 
 export default async function AllProductsPage({ params, searchParams }: Props) {
   const { subdomain } = await params;
-  const store = await requireSectionedStore(subdomain);
+  const store = await requireStore(subdomain);
   const path = storefrontPath(subdomain, "/products");
   return (
     <ThemeListing

@@ -1,5 +1,6 @@
 import { createTemplate, section } from "../shared/build";
 import { minimalHeader } from "../shared/header-sections";
+import { productMainWith } from "../shared/product-main";
 import * as shared from "../shared/sections";
 import * as own from "./sections";
 
@@ -16,7 +17,7 @@ export const minimalManifest = createTemplate({
   without: ["hero_slider"],
   sections: {
     header: minimalHeader, leadImage: own.leadImage, objectStory: own.objectStory, imagePair: own.imagePair,
-    product: shared.productMainWith({ galleryLayout: "stacked", showBuyNow: false, showSku: false }, { description: "About", specs: "Material and size" }),
+    product: productMainWith({ galleryLayout: "stacked", showBuyNow: false, showSku: false }, { description: "About", specs: "Material and size" }),
   },
   home: () => [
     ["hero", section(own.leadImage, { heading: "Made to stay", buttonLabel: "See everything", buttonLink: { kind: "all_products" } })],

@@ -1,13 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fillCheckout, storeUrl } from "./helpers";
+import { addDemoProduct, fillCheckout, storeUrl } from "./helpers";
 
 async function addDemoProductAndOpenCheckout(page: Page) {
-  await page.goto(storeUrl("demo"));
-  await expect(page.getByRole("link", { name: "Demo Coffee Co." }).first()).toBeVisible({ timeout: 15000 });
-
-  await page.getByRole("link", { name: /Ethiopia Yirgacheffe/i }).first().click();
-  await page.getByRole("button", { name: /Add to cart/i }).click();
-  await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 15000 });
+  await addDemoProduct(page, "ethiopia-yirgacheffe");
 
   await page.goto(storeUrl("demo", "/cart"));
   await expect(page.getByText("Ethiopia Yirgacheffe")).toBeVisible({ timeout: 15000 });

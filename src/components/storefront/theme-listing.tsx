@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { pageMetadata, plainExcerpt } from "@/lib/storefront-seo";
 import { storefrontPath } from "@/lib/storefront-url";
-import { isSectioned, loadThemePage } from "@/lib/themes/page";
+import { loadThemePage } from "@/lib/themes/page";
 import { safeJsonLd } from "@/lib/seo";
 import type { SectionOf } from "@/templates/core/define";
 import { Breadcrumb, ListingView } from "@/templates/shared/listing";
@@ -17,10 +17,9 @@ import { Container } from "@/templates/shared/ui";
 
 type Store = NonNullable<Awaited<ReturnType<typeof getStoreByParam>>>;
 
-/** These pages exist for templates made of sections; the older templates list products on their home page. */
-export async function requireSectionedStore(param: string): Promise<Store> {
+export async function requireStore(param: string): Promise<Store> {
   const store = await getStoreByParam(param);
-  if (!store || !isSectioned(store)) notFound();
+  if (!store) notFound();
   return store;
 }
 

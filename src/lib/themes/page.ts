@@ -22,8 +22,6 @@ type Store = NonNullable<Awaited<ReturnType<typeof getStoreByParam>>>;
 /** One read of the document per request; the frame and the page both use it. */
 const documentFor = cache((storeId: string, templateKey: string, role: "DRAFT" | "PUBLISHED") => getThemeDocument(storeId, templateKey, role));
 
-export const isSectioned = (store: Pick<Store, "template">) => getManifest(store.template.key) !== null;
-
 /** Metadata and page ask for the same sections in one request; the work is done once. */
 async function load<P extends PageTemplateKey | "header" | "footer">(store: Store, param: string, places: readonly P[]) {
   const preview = isPreviewParam(param);

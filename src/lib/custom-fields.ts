@@ -23,7 +23,7 @@ export function zodSchemaForDefinitions(definitions: CustomFieldDefinition[]) {
     let schema: z.ZodTypeAny;
     switch (def.fieldType) {
       case "NUMBER":
-        schema = z.coerce.number();
+        schema = z.string().trim().min(1).pipe(z.coerce.number());
         break;
       case "BOOLEAN":
         schema = z.union([z.literal("on"), z.literal("true"), z.literal(true)]).transform(() => true);
@@ -40,7 +40,8 @@ export function zodSchemaForDefinitions(definitions: CustomFieldDefinition[]) {
       schema =
         def.fieldType === "BOOLEAN"
           ? schema.optional().default(false)
-          : schema.optional().or(z.literal("").transform(() => undefined));
+          : // First: a number field that was left empty would otherwise become 0.
+            z.literal("").transform(() => undefined).or(schema.optional());
     }
 
     shape[def.key] = schema;

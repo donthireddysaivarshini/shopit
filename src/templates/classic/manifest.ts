@@ -1,5 +1,6 @@
 import { createTemplate, section } from "../shared/build";
 import { classicHeader } from "../shared/header-sections";
+import { productMainWith } from "../shared/product-main";
 import * as shared from "../shared/sections";
 import * as own from "./sections";
 
@@ -18,7 +19,7 @@ export const classicManifest = createTemplate({
     header: classicHeader, offerHero: own.offerHero, deals: own.deals, budgets: own.budgets,
     // The same section with other first values: small tiles for many departments.
     categories: { ...shared.categoryCircles, settings: shared.categoryCircles.settings.map((d) => ({ ...d, ...({ heading: { default: "Shop by department" }, desktopColumns: { default: "6" }, showAccentBorder: { default: false }, mobileLayout: { default: "grid" } } as Record<string, object>)[d.id] })) as never },
-    product: shared.productMainWith({ galleryLayout: "bottom" }, { description: "About this item", specs: "Details" }),
+    product: productMainWith({ galleryLayout: "bottom" }, { description: "About this item", specs: "Details" }),
   },
   home: (defs) => {
     const hero = section(own.offerHero, { heading: "Everything for every day", buttonLabel: "Shop now", buttonLink: { kind: "all_products" } });

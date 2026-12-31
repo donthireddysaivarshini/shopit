@@ -1,6 +1,6 @@
 import { defineSection } from "../core/define";
 import { s } from "../core/settings";
-import { scheme } from "./sections";
+import { scheme } from "./section-parts";
 
 /** Every template has its own header with only the switches it really follows. The type is the same, so a page has exactly one. */
 const base = { type: "header", name: "Header", allowedIn: ["header"], max: 1, required: true } as const;

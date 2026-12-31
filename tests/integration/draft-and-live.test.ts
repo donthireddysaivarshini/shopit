@@ -12,7 +12,6 @@ vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session }
 vi.mock("@/lib/launch", () => ({ loadReadiness: async () => ({ canGoLive: true, checks: [], score: 100 }) }));
 
 import { publishStoreAction } from "@/lib/actions/onboarding-actions";
-import { saveCustomiserDraftAction } from "@/lib/actions/storefront-content-actions";
 import { toPreviewParam } from "@/lib/preview";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { loadThemePage } from "@/lib/themes/page";
@@ -26,24 +25,6 @@ describe("Draft, preview and live shop", () => {
   });
   beforeEach(() => void (session.id = fx.storeA.ownerId));
   afterAll(() => fx.cleanup());
-
-  const look = (publishNow: boolean) => {
-    const fd = new FormData();
-    const values = { primaryColor: "#123456", secondaryColor: "#654321", logoUrl: "", heroHeadline: "Tried out", heroSubtext: "Sub", productCardStyle: "DETAILED", announcementEnabled: "on", announcementText: "Sale", publishNow: String(publishNow) };
-    Object.entries(values).forEach(([k, v]) => fd.set(k, v));
-    return saveCustomiserDraftAction(fx.storeA.id, { error: null, success: null }, fd);
-  };
-  const live = () => getStoreByParam(fx.storeA.subdomain);
-  const preview = () => getStoreByParam(toPreviewParam(fx.storeA.id));
-
-  it("simple templates: a draft changes the preview only, publishing changes the shop", async () => {
-    const before = await live();
-    expect((await look(false)).error).toBeNull();
-    expect(await live()).toMatchObject({ theme: before!.theme, productCardStyle: before!.productCardStyle, announcementEnabled: false, announcementText: null });
-    expect(await preview()).toMatchObject({ theme: { primaryColor: "#123456", heroHeadline: "Tried out" }, productCardStyle: "DETAILED", announcementEnabled: true, announcementText: "Sale" });
-    expect((await look(true)).error).toBeNull();
-    expect(await live()).toMatchObject({ theme: { primaryColor: "#123456" }, productCardStyle: "DETAILED", announcementEnabled: true });
-  });
 
   it("going live for the first time opens the shop with the look of the preview", async () => {
     const id = fx.storeB.id;

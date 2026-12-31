@@ -4,7 +4,7 @@ import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-sto
 
 /** C0 N-3, N-6, N-7: store address rows, preview access and real HTTP status codes. */
 const session = vi.hoisted(() => ({ id: "", email: "o@test.local", name: "O", sessionVersion: 1 }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn(), unstable_cache: (load: unknown) => load }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);
@@ -19,6 +19,7 @@ import { createStoreAction } from "@/lib/actions/store-actions";
 import { removeDomainByIdAction, setCustomDomainAction, verifyDomainByIdAction } from "@/lib/actions/domain-actions";
 import { toPreviewParam } from "@/lib/preview";
 import { checkStorefrontGate } from "@/lib/storefront-gate";
+import { loadThemePage } from "@/lib/themes/page";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { syncStoreHostnames } from "../../scripts/sync-store-hostnames";
 
@@ -61,16 +62,17 @@ describe("Store hosts, status codes and preview", () => {
   it("shows a draft with unpublished changes to its own members only", async () => {
     await prisma.store.update({
       where: { id: fx.storeA.id },
-      data: { status: "DRAFT", draftTheme: { primaryColor: "#123456", heroHeadline: "Draft headline" } },
+      data: { status: "DRAFT", draftTheme: { primaryColor: "#123456", secondaryColor: "#111111", logoUrl: "", heroHeadline: "Draft headline", heroSubtext: "Not yet" } },
     });
     const param = toPreviewParam(fx.storeA.id);
     expect(await getStoreByParam(param)).toBeNull();
     session.id = fx.storeB.ownerId;
     expect(await getStoreByParam(param)).toBeNull();
     session.id = fx.storeA.ownerId;
-    expect((await getStoreByParam(param))?.theme).toMatchObject({ heroHeadline: "Draft headline" });
-    // The public address never shows the draft.
-    expect((await getStoreByParam(fx.storeA.subdomain))?.theme).not.toMatchObject({ heroHeadline: "Draft headline" });
+    // What was prepared in the form of the old templates is in the preview, and never at the public address.
+    const home = async (at: string) => JSON.stringify((await loadThemePage((await getStoreByParam(at))!, at, "home")).sections);
+    expect(await home(param)).toContain("Draft headline");
+    expect(await home(fx.storeA.subdomain)).not.toContain("Draft headline");
     await prisma.storeMember.updateMany({ where: { storeId: fx.storeA.id }, data: { isActive: false } });
     expect(await getStoreByParam(param)).toBeNull();
     await prisma.storeMember.updateMany({ where: { storeId: fx.storeA.id }, data: { isActive: true } });

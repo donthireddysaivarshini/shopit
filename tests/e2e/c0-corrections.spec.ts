@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fillCheckout, openDemoStoreDashboard, storeUrl } from "./helpers";
+import { addDemoProduct, fillCheckout, openDemoStoreDashboard, storeUrl } from "./helpers";
 
 /** C0 acceptance in a real browser: AC-VAR-01, AC-HOST-02/03/04, AC-AUTH-03, AC-CUS-02, N-6. */
 
@@ -8,10 +8,7 @@ test("a variant the merchant removes disappears from the shop and from an open b
   const shopper = await (await browser.newContext()).newPage();
 
   // The shopper puts the 6-pack in the bag first.
-  await shopper.goto(storeUrl("demo", "/products/cold-brew-bundle-pack-of-3"));
-  await shopper.getByRole("button", { name: /6-pack/ }).click();
-  await shopper.getByRole("button", { name: /Add to cart/i }).click();
-  await expect(shopper.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 20_000 });
+  await addDemoProduct(shopper, "cold-brew-bundle-pack-of-3", "6-pack");
 
   const storeId = await openDemoStoreDashboard(page);
   await page.goto(`/dashboard/stores/${storeId}/products`);
@@ -23,7 +20,7 @@ test("a variant the merchant removes disappears from the shop and from an open b
 
   await shopper.goto(storeUrl("demo", "/products/cold-brew-bundle-pack-of-3"));
   await expect(shopper.getByRole("heading", { name: /Cold Brew Bundle/ })).toBeVisible({ timeout: 20_000 });
-  await expect(shopper.getByRole("button", { name: /6-pack/ })).toHaveCount(0);
+  await expect(shopper.getByRole("radio", { name: /6-pack/ })).toHaveCount(0);
 
   await shopper.goto(storeUrl("demo", "/cart"));
   await expect(shopper.getByRole("region", { name: "Not available" })).toContainText("Cold Brew Bundle", { timeout: 20_000 });
@@ -37,7 +34,7 @@ test("one store host never shows another store, the dashboard or an internal add
     expect(res?.status(), path).toBe(404);
   }
   await page.goto(storeUrl("demo"));
-  await expect(page.getByRole("link", { name: "Demo Coffee Co." }).first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("link", { name: /^Demo Coffee Co\./ }).first()).toBeVisible({ timeout: 20_000 });
   const links = await page.locator("a[href]").evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
   expect(links.length).toBeGreaterThan(3);
   expect(links.filter((href) => href.includes("/storefront/"))).toEqual([]);
@@ -45,9 +42,7 @@ test("one store host never shows another store, the dashboard or an internal add
 
 test("a guest opens their own order; nobody else can with the order id", async ({ page, browser }) => {
   test.setTimeout(120_000);
-  await page.goto(storeUrl("demo", "/products/colombia-supremo"));
-  await page.getByRole("button", { name: /Add to cart/i }).click();
-  await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 20_000 });
+  await addDemoProduct(page, "colombia-supremo");
   await page.goto(storeUrl("demo", "/checkout"));
   await fillCheckout(page, "Guest Buyer");
   await page.getByRole("radio", { name: /Mock Gateway/ }).check();
@@ -72,9 +67,9 @@ test("the customiser shows a working preview that only the team can open", async
   test.setTimeout(150_000);
   const storeId = await openDemoStoreDashboard(page);
   await page.goto(`/dashboard/stores/${storeId}/customize`);
-  const preview = page.frameLocator('iframe[title="Live storefront preview"]');
-  await expect(preview.getByRole("status")).toContainText(/Preview/, { timeout: 30_000 });
-  await expect(preview.getByRole("link", { name: "Demo Coffee Co." }).first()).toBeVisible();
+  const preview = page.frameLocator('iframe[title="Preview of your store"]');
+  await expect(preview.getByRole("status").first()).toContainText(/Preview/, { timeout: 30_000 });
+  await expect(preview.getByRole("link", { name: /^Demo Coffee Co\./ }).first()).toBeVisible();
 
   const stranger = await (await browser.newContext()).newPage();
   await stranger.goto(`/preview/${storeId}`);

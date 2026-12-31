@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ThemeListing, listingMetadata, redirectOldSlug, requireSectionedStore } from "@/components/storefront/theme-listing";
+import { ThemeListing, listingMetadata, redirectOldSlug, requireStore } from "@/components/storefront/theme-listing";
 import { ListingBanner } from "@/components/storefront/listing-banner";
 import { RichText } from "@/components/storefront/rich-text";
 import type { SearchParams } from "@/lib/catalog/listing";
@@ -18,7 +18,7 @@ const find = (storeId: string, slug: string) =>
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { subdomain, slug } = await params;
-  const store = await requireSectionedStore(subdomain);
+  const store = await requireStore(subdomain);
   const category = await find(store.id, slug);
   if (!category) return {};
   return listingMetadata({ title: category.name, seoTitle: category.seoTitle, description: category.seoDescription || category.description, path: `/category/${slug}`, params: await searchParams });
@@ -26,7 +26,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
 export default async function CategoryPage({ params, searchParams }: Props) {
   const { subdomain, slug } = await params;
-  const store = await requireSectionedStore(subdomain);
+  const store = await requireStore(subdomain);
   const category = (await find(store.id, slug)) ?? (await redirectOldSlug(store, subdomain, "CATEGORY", slug));
   const to = (s: string) => storefrontPath(subdomain, `/category/${s}`);
   return (

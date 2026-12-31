@@ -1,6 +1,6 @@
 import { defineSection } from "../core/define";
 import { s } from "../core/settings";
-import { frame, FREE, noImage } from "../shared/sections";
+import { frame, FREE, noImage } from "../shared/section-parts";
 
 export const foodHero = defineSection({
   type: "food_hero", name: "Welcome", allowedIn: ["home"], max: 1, needs: ["ordering"],

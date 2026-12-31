@@ -2,14 +2,12 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { getCanonicalOrigin } from "@/lib/storefront-seo";
-import { getManifest } from "@/templates/registry";
 import { buildSitemapXml } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
 /** Lists that have something to show. The older templates have no pages for them. */
 async function listingUrls(store: { id: string; template: { key: string } }, baseUrl: string) {
-  if (!getManifest(store.template.key)) return [];
   const visible = { status: "ACTIVE" as const, isActive: true, deletedAt: null };
   const [categories, collections] = await Promise.all([
     prisma.category.findMany({

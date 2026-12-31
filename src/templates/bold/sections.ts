@@ -1,12 +1,12 @@
 import { defineSection } from "../core/define";
 import { s } from "../core/settings";
-import { frame, FREE, noImage, scheme } from "../shared/sections";
+import { frame, FREE, noImage, scheme } from "../shared/section-parts";
 
 export const campaign = defineSection({
   type: "campaign", name: "Campaign", allowedIn: FREE, max: 3,
   settings: [
     s.image("image", "Photo", { info: "Best size: 2000 × 1300 pixels." }), s.image("mobileImage", "Photo for phones"),
-    s.text("heading", "Large words", 60), s.text("text", "Text", 160), s.text("buttonLabel", "Button", 30), s.link("buttonLink", "Button link"), s.text("secondLabel", "Second button", 30), s.link("secondLink", "Second button link"),
+    s.text("heading", "Large words", 80), s.text("text", "Text", 160), s.text("buttonLabel", "Button", 30), s.link("buttonLink", "Button link"), s.text("secondLabel", "Second button", 30), s.link("secondLink", "Second button link"),
     s.range("overlayOpacity", "Darken the photo", 0, 60, 25, { step: 5, unit: "%" }),
   ],
   isEmpty: ({ settings }) => noImage(settings.image) && !settings.heading,

@@ -4,30 +4,23 @@ import { isDemoStore } from "@/lib/demo-stores";
 import { isPreviewParam } from "@/lib/preview";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { getCanonicalOrigin } from "@/lib/main-address";
-import { parseStoreTheme } from "@/lib/theme";
-import { isSectioned, loadThemePage } from "@/lib/themes/page";
+import { loadThemePage } from "@/lib/themes/page";
+import { openingWords } from "@/templates/shared/opening";
 import { loadTrackers } from "@/lib/tracking/load";
-import { isSafeMediaUrl } from "@/lib/validation";
 
 export { getCanonicalOrigin } from "@/lib/main-address";
 
 type Brand = { description?: string; share?: string; icon?: string };
 
-function legacyBrand(raw: unknown): Brand {
-  const theme = parseStoreTheme(raw);
-  const logo = theme.logoUrl && isSafeMediaUrl(theme.logoUrl) ? theme.logoUrl : undefined;
-  return { description: theme.heroSubtext, share: logo, icon: logo };
-}
-
-/** The words of the first slide, and the pictures the merchant chose for the browser tab and shared links. */
+/** The first words of the home page, and the pictures the merchant chose for the browser tab and shared links. */
 async function sectionedBrand(store: Parameters<typeof loadThemePage>[0], param: string): Promise<Brand> {
   const { globals, sections } = await loadThemePage(store, param, "home");
-  const slide = sections.find((s) => s.type === "hero_slider")?.blocks[0]?.settings as { heading?: string; subheading?: string; desktopImage?: { url: string } | null } | undefined;
+  const opening = openingWords(sections);
   const { favicon, logo, socialImage } = globals.brand;
   const icon = favicon ?? logo;
   return {
-    description: [slide?.heading, slide?.subheading].filter(Boolean).join(". ") || undefined,
-    share: (socialImage ?? slide?.desktopImage ?? logo)?.url,
+    description: [opening.heading, opening.text].filter(Boolean).join(". ") || undefined,
+    share: (socialImage ?? opening.image ?? logo)?.url,
     icon: icon ? thumbnailUrl(icon.url) : undefined,
   };
 }
@@ -36,7 +29,7 @@ async function sectionedBrand(store: Parameters<typeof loadThemePage>[0], param:
 export async function storeMetadata(param: string): Promise<Metadata> {
   const store = await getStoreByParam(param);
   if (!store) return { robots: { index: false } };
-  const { description, share, icon } = isSectioned(store) ? await sectionedBrand(store, param) : legacyBrand(store.theme);
+  const { description, share, icon } = await sectionedBrand(store, param);
   const { SEARCH_CONSOLE: verification } = await loadTrackers(store.id);
   return {
     metadataBase: new URL(await getCanonicalOrigin(store)),

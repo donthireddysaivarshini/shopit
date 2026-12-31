@@ -1,49 +1,11 @@
-import { defineSection, type ProductQuery, type StoredSettings } from "../core/define";
-import { COLOR_SCHEMES, s, type ResolvedImage } from "../core/settings";
+import { defineSection } from "../core/define";
+import { s } from "../core/settings";
+import { ALIGN, frame, FREE, headings, noImage, productSource, scheme } from "./section-parts";
 
 /**
  * The sections every template can use: its settings, items and limits
  * (FASHION_TEMPLATE_SPECIFICATION §4-§8). No store content belongs in this file.
  */
-const SCHEME_LABELS = { default: "Page colours", muted: "Soft background", inverse: "Dark band", accent: "Accent colour" };
-const SPACES = [
-  { value: "none", label: "None" },
-  { value: "small", label: "Small" },
-  { value: "medium", label: "Medium" },
-  { value: "large", label: "Large" },
-] as const;
-export const ALIGN = [
-  { value: "left", label: "Left" },
-  { value: "center", label: "Centre" },
-  { value: "right", label: "Right" },
-] as const;
-
-export const scheme = (fallback: (typeof COLOR_SCHEMES)[number] = "default") =>
-  s.select("colorScheme", "Colours", [
-    { value: "default", label: SCHEME_LABELS.default },
-    { value: "muted", label: SCHEME_LABELS.muted },
-    { value: "inverse", label: SCHEME_LABELS.inverse },
-    { value: "accent", label: SCHEME_LABELS.accent },
-  ], fallback);
-
-/** Settings that every free section has (§5). */
-export const frame = (colorScheme: (typeof COLOR_SCHEMES)[number] = "default", space: (typeof SPACES)[number]["value"] = "medium") =>
-  [
-    scheme(colorScheme),
-    s.select("paddingTop", "Space above", SPACES, space),
-    s.select("paddingBottom", "Space below", SPACES, space),
-    s.select("visibility", "Show on", [
-      { value: "all", label: "All screens" },
-      { value: "desktop", label: "Computers only" },
-      { value: "mobile", label: "Phones only" },
-    ], "all"),
-    s.checkbox("animate", "Fade in while scrolling", true),
-  ] as const;
-export const headings = (heading = "", subheading = "") => [s.text("heading", "Heading", 80, heading), s.text("subheading", "Text below the heading", 160, subheading)] as const;
-
-export const FREE = ["home", "page"] as const;
-export const noImage = (image: ResolvedImage | null) => image === null;
-
 export const announcementBar = defineSection({
   type: "announcement_bar",
   name: "Announcement bar",
@@ -172,20 +134,6 @@ export const editorialQuote = defineSection({
   settings: [s.text("quote", "Quote", 140), s.checkbox("showRules", "Lines beside the quote", true), ...frame("default", "large")],
   isEmpty: ({ settings }) => !settings.quote,
 });
-
-export const productSource = (st: StoredSettings): ProductQuery | null => {
-  const limit = Number(st.limit);
-  switch (st.source) {
-    case "newest":
-    case "best_selling":
-    case "on_sale":
-      return { source: st.source, limit };
-    case "manual":
-      return { source: "manual", productIds: st.products as string[], limit };
-    default:
-      return st.collection ? { source: "collection", collection: String(st.collection), limit } : null;
-  }
-};
 
 export const productCarousel = defineSection({
   type: "product_carousel",
@@ -525,19 +473,3 @@ export const notFoundMain = defineSection({
   required: true,
   settings: [s.text("heading", "Heading", 80, "This page does not exist"), s.text("text", "Text", 200, "It may have moved. Search for a product or go back to the shop."), s.image("image", "Photo")],
 });
-
-/**
- * The product page of a template that does not sell clothes: the same switches, other first values, and
- * parts that fit what is sold. "specs" is the sheet of details in groups, "facts" the marks of a dish.
- */
-export function productMainWith(first: Record<string, unknown>, titles: { description: string; specs?: string; facts?: string }) {
-  const settings = productMain.settings.map((def) => (def.id in first ? { ...def, default: first[def.id] } : def)) as unknown as typeof productMain.settings;
-  const title = (label: string) => [s.text("title", "Title", 60, label)] as const;
-  const blocks = [
-    { type: "description", name: "Product details", max: 1, settings: title(titles.description) },
-    ...(titles.specs ? [{ type: "specs", name: "Specifications", max: 1, settings: title(titles.specs) }] : []),
-    ...(titles.facts ? [{ type: "facts", name: "Diet, allergens and more", max: 1, settings: title(titles.facts) }] : []),
-    ...productMain.blocks.filter((b) => ["shipping_returns", "text", "page"].includes(b.type)),
-  ];
-  return { ...productMain, settings, blocks, startWith: blocks.filter((b) => !["text", "page"].includes(b.type)).map((b) => ({ type: b.type })) } as unknown as typeof productMain;
-}

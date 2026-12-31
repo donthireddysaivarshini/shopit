@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { fillCheckout, openDemoStoreDashboard, storeUrl } from "./helpers";
+import { addDemoProduct, fillCheckout, openDemoStoreDashboard, storeUrl } from "./helpers";
 
 /** Phase 8: AC-CART-02, AC-CHK-02, 03, 05, AC-DISC-01, on a phone. */
 test("merchant makes a discount, shopper uses it in the bag and orders once with two clicks", async ({ page, browser }) => {
@@ -15,10 +15,7 @@ test("merchant makes a discount, shopper uses it in the bag and orders once with
   await expect(page.getByText("15% off, once per customer")).toBeVisible({ timeout: 25_000 });
 
   const shopper = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
-  await shopper.goto(storeUrl("demo"));
-  await shopper.getByRole("link", { name: /Ethiopia Yirgacheffe/i }).first().click();
-  await shopper.getByRole("button", { name: /Add to cart/i }).click();
-  await expect(shopper.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 25_000 });
+  await addDemoProduct(shopper, "ethiopia-yirgacheffe");
   await shopper.goto(storeUrl("demo", "/cart"));
   await shopper.getByRole("button", { name: /One more of/ }).click();
   await expect(shopper.getByRole("group", { name: /Quantity of/ }).locator("output")).toHaveText("2", { timeout: 20_000 });

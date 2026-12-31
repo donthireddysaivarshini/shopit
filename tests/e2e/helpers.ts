@@ -79,3 +79,11 @@ export async function createAndConfirmPolicies(page: Page, storeId: string): Pro
 export function openStore(storeId: string): void {
   execFileSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "tests/e2e/fixtures/open-store.ts", storeId]);
 }
+
+/** Puts a product of the seeded coffee shop into the bag, from its page. */
+export async function addDemoProduct(page: Page, slug: string, choose?: string): Promise<void> {
+  await page.goto(storeUrl("demo", `/products/${slug}`));
+  if (choose) await page.getByRole("radio", { name: new RegExp(choose) }).locator("..").click();
+  await page.getByRole("main").getByRole("button", { name: "Add to bag" }).first().click();
+  await expect(page.getByRole("status").filter({ hasText: "Added to bag" })).toBeVisible({ timeout: 25_000 });
+}

@@ -222,8 +222,9 @@ function BoldCard({ product, globals, sizes }: CardProps) {
 export const isVegetarian = (diet: string) => /^(veg|vegan)$/i.test(diet);
 /** The marks shoppers in India look for first. The word is always there too: colour alone says nothing to some. */
 export function DietMark({ diet, withText = false }: { diet: string; withText?: boolean }) {
-  const colour = isVegetarian(diet) ? "#0b7a2f" : /egg/i.test(diet) ? "#a86a00" : "#8a2a1c";
-  const meat = /non/i.test(diet);
+  const colour = isVegetarian(diet) ? "#0b7a2f" : "#7a3b1d";
+  // FSSAI: a green dot, or a brown triangle. Food with egg carries the triangle too; the word says which.
+  const meat = !isVegetarian(diet);
   return (
     <span className="inline-flex items-center gap-1.5 text-xs">
       <span role="img" aria-label={withText ? undefined : diet} aria-hidden={withText || undefined} className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] border-2 bg-white" style={{ borderColor: colour }}>

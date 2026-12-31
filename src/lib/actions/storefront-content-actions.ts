@@ -1,97 +1,16 @@
 "use server";
 
-import { revalidatePath, updateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { merchantAddressTx, queueStoreEmailTx } from "@/lib/notifications/queue";
-import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
-import { ForbiddenError, requireStorePermission } from "@/lib/dal";
+import { requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
-import { themeSchema } from "@/lib/theme";
-import { syncLegacyLook, themeTag } from "@/lib/themes/store-themes";
 import { isDemoStore } from "@/lib/demo-stores";
-import { isCardStyle, type SimpleExtras } from "@/lib/themes/simple-draft";
-import { isSafeHttpUrl } from "@/lib/validation";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
 
 export type ContentActionState = { error: string | null; success: string | null };
-
-export async function saveCustomiserDraftAction(
-  storeId: string,
-  _prevState: ContentActionState,
-  formData: FormData
-): Promise<ContentActionState> {
-  void _prevState;
-  let actorId: string;
-  let templateKey: string;
-  try {
-    const ctx = await requireStorePermission(storeId, "THEME_WRITE");
-    actorId = ctx.user.id;
-    templateKey = ctx.store.template.key;
-  } catch (err) {
-    if (err instanceof ForbiddenError) return { error: err.message, success: null };
-    throw err;
-  }
-
-  const parsed = themeSchema.safeParse({
-    primaryColor: formData.get("primaryColor"),
-    secondaryColor: formData.get("secondaryColor"),
-    logoUrl: formData.get("logoUrl") ?? "",
-    heroHeadline: formData.get("heroHeadline"),
-    heroSubtext: formData.get("heroSubtext"),
-  });
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Invalid theme inputs.", success: null };
-  }
-
-  const draftTemplateId = String(formData.get("templateId") ?? "").trim() || null;
-  const rawCardStyle = String(formData.get("productCardStyle") ?? "");
-  const productCardStyle = isCardStyle(rawCardStyle) ? rawCardStyle : "MINIMAL";
-  const announcementEnabled = formData.get("announcementEnabled") === "on";
-  const announcementText = String(formData.get("announcementText") ?? "").trim().slice(0, 140) || null;
-  const rawAnnLink = String(formData.get("announcementLink") ?? "").trim();
-  const announcementLink =
-    rawAnnLink && (rawAnnLink.startsWith("/") || isSafeHttpUrl(rawAnnLink)) ? rawAnnLink : null;
-
-  const maintenanceMode = formData.get("maintenanceMode") === "on";
-  const maintenanceMessage = String(formData.get("maintenanceMessage") ?? "").trim().slice(0, 250) || null;
-
-  const publishNow = formData.get("publishNow") === "true";
-
-  if (draftTemplateId) {
-    const tpl = await prisma.template.findUnique({ where: { id: draftTemplateId }, select: { id: true, key: true } });
-    if (tpl) templateKey = tpl.key;
-    if (!tpl) return { error: "Selected template does not exist.", success: null };
-  }
-
-  const extras: SimpleExtras = { productCardStyle, announcementEnabled, announcementText, announcementLink, maintenanceMode, maintenanceMessage };
-  await prisma.store.update({
-    where: { id: storeId },
-    data: {
-      ...(publishNow
-        ? { theme: parsed.data, ...extras, ...(draftTemplateId ? { templateId: draftTemplateId } : {}), draftTheme: Prisma.DbNull, draftTemplateId: null }
-        : { draftTheme: { ...parsed.data, ...extras }, draftTemplateId }),
-    },
-  });
-
-  const look = { theme: parsed.data, announcementEnabled, announcementText, announcementLink };
-  if (await syncLegacyLook({ storeId, templateKey, userId: actorId }, look, publishNow)) updateTag(themeTag(storeId));
-
-  await logActivity({
-    storeId,
-    actorUserId: actorId,
-    action: publishNow ? "THEME_PUBLISHED" : "THEME_DRAFT_SAVED",
-    entityType: "Store",
-    entityId: storeId,
-  });
-
-  revalidatePath(`/dashboard/stores/${storeId}/customize`);
-  return {
-    error: null,
-    success: publishNow ? "Published. Shoppers see the new design now." : "Saved. Only you see it until you publish.",
-  };
-}
 
 export async function addThemeSectionAction(
   storeId: string,

@@ -56,7 +56,7 @@ function toCard(p: CardRow, subdomainParam: string, ratings: Map<string, { avera
     shortDescription: p.shortDescription,
     highlights: marked.flatMap(({ key, label, unit }) => {
       const value = values[key];
-      return value === undefined || value === "" || value === false ? [] : [{ label, value: value === true ? "Yes" : [value, unit].filter(Boolean).join(" ") }];
+      return value === undefined || value === "" || value === false || value === null ? [] : [{ label, value: value === true ? "Yes" : [value, unit].filter(Boolean).join(" ") }];
     }).slice(0, 4),
     diet: typeof values.dietary === "string" && values.dietary ? values.dietary : null,
     launchAt: p.launchAt && p.launchAt.getTime() > now ? p.launchAt.toISOString() : null,

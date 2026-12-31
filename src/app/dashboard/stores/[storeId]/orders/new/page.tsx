@@ -2,6 +2,7 @@ import Link from "next/link";
 import { checkPagePermission } from "@/lib/dal";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
+import { CHOICE_GROUPS, toChoiceGroups } from "@/lib/catalog/choices";
 import { SELLABLE_VARIANTS } from "@/lib/catalog/sellable";
 import { ManualOrderForm, type ManualOrderProductOption } from "@/components/dashboard/manual-order-form";
 
@@ -14,7 +15,7 @@ export default async function NewManualOrderPage({ params }: { params: Promise<{
 
   const products = await prisma.product.findMany({
     where: { storeId, deletedAt: null },
-    include: { variants: SELLABLE_VARIANTS },
+    include: { variants: SELLABLE_VARIANTS, modifierGroups: CHOICE_GROUPS },
     orderBy: { name: "asc" },
     take: 200,
   });
@@ -23,6 +24,7 @@ export default async function NewManualOrderPage({ params }: { params: Promise<{
     id: p.id,
     name: p.name,
     priceInPaise: p.priceInPaise,
+    groups: toChoiceGroups(p.modifierGroups),
     variants: p.variants.map((v) => ({
       id: v.id,
       label: v.title || `${v.optionName}: ${v.optionValue}`,

@@ -1,6 +1,7 @@
 import { deals } from "../classic/sections";
 import { createTemplate, section } from "../shared/build";
 import { electronicsHeader } from "../shared/header-sections";
+import { productMainWith } from "../shared/product-main";
 import * as shared from "../shared/sections";
 import * as own from "./sections";
 
@@ -16,7 +17,7 @@ export const electronicsManifest = createTemplate({
   },
   sections: {
     header: electronicsHeader, spotlight: own.spotlight, brandRow: own.brandRow, compareTable: own.compareTable, deals,
-    product: shared.productMainWith({ galleryLayout: "bottom" }, { description: "Overview", specs: "Specifications" }),
+    product: productMainWith({ galleryLayout: "bottom" }, { description: "Overview", specs: "Specifications" }),
   },
   home: (defs) => {
     const hero = section(defs.hero_slider, { aspectDesktop: "21/9" });

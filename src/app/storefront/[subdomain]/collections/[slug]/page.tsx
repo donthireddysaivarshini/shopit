@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ThemeListing, listingMetadata, redirectOldSlug, requireSectionedStore } from "@/components/storefront/theme-listing";
+import { ThemeListing, listingMetadata, redirectOldSlug, requireStore } from "@/components/storefront/theme-listing";
 import { ListingBanner } from "@/components/storefront/listing-banner";
 import { RichText } from "@/components/storefront/rich-text";
 import type { SearchParams } from "@/lib/catalog/listing";
@@ -12,7 +12,7 @@ const find = (storeId: string, slug: string) => prisma.collection.findFirst({ wh
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { subdomain, slug } = await params;
-  const store = await requireSectionedStore(subdomain);
+  const store = await requireStore(subdomain);
   const collection = await find(store.id, slug);
   if (!collection) return {};
   return listingMetadata({ title: collection.name, seoTitle: collection.seoTitle, description: collection.seoDescription || collection.description, path: `/collections/${slug}`, params: await searchParams });
@@ -20,7 +20,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
 export default async function CollectionPage({ params, searchParams }: Props) {
   const { subdomain, slug } = await params;
-  const store = await requireSectionedStore(subdomain);
+  const store = await requireStore(subdomain);
   const collection = (await find(store.id, slug)) ?? (await redirectOldSlug(store, subdomain, "COLLECTION", slug));
   const path = storefrontPath(subdomain, `/collections/${slug}`);
   return (

@@ -137,27 +137,6 @@ export async function updateStoreProfileAction(storeId: string, _prev: FormState
   }
 }
 
-const CARD_STYLES = ["MINIMAL", "IMAGE_FOCUSED", "QUICK_ADD", "DETAILED"] as const;
-
-export async function updateProductCardStyleAction(storeId: string, formData: FormData): Promise<void> {
-  const { user } = await requireStorePermission(storeId, "THEME_WRITE");
-  const style = String(formData.get("productCardStyle") ?? "");
-  if (!CARD_STYLES.includes(style as (typeof CARD_STYLES)[number])) return;
-
-  await prisma.store.update({
-    where: { id: storeId },
-    data: { productCardStyle: style as (typeof CARD_STYLES)[number] },
-  });
-  await logActivity({
-    storeId,
-    actorUserId: user.id,
-    action: "CARD_STYLE_UPDATED",
-    entityType: "Store",
-    entityId: storeId,
-    metadata: { style },
-  });
-  revalidatePath(`/dashboard/stores/${storeId}/customize`);
-}
 
 export async function updateStoreCustomFieldsAction(
   storeId: string,

@@ -18,8 +18,7 @@ test("Merchant customizes announcement, publishes CMS page & shopper sees announ
 
   // Customizer page renders split-screen preview
   await page.goto(`/dashboard/stores/${storeId}/customize`);
-  await expect(page.getByRole("heading", { name: "Storefront Customiser" })).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('iframe[title="Live storefront preview"]')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('iframe[title="Preview of your store"]')).toBeVisible({ timeout: 20_000 });
 
   // Shopper can submit inquiry via storefront /contact
   await page.goto(storeUrl("demo", "/contact"));

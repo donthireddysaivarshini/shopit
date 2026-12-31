@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { storeUrl } from "./helpers";
+import { addDemoProduct, storeUrl } from "./helpers";
 
 /** Phase 7: AU-CUS-01, AU-CUS-09, AC-CUS-03. The whole way of a shopper with an account, on a phone. */
 test.use({ viewport: { width: 390, height: 844 } });
@@ -12,10 +12,7 @@ test("bag as a guest, account by email, address, checkout with the saved address
   const email = `e2e_shopper_${Date.now()}@test.local`;
   const shop = (path: string) => storeUrl("demo", path);
 
-  await page.goto(shop("/"));
-  await page.getByRole("link", { name: /Ethiopia Yirgacheffe/i }).first().click();
-  await page.getByRole("button", { name: /Add to cart/i }).click();
-  await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 25_000 });
+  await addDemoProduct(page, "ethiopia-yirgacheffe");
   await page.goto(shop("/cart"));
   await expect(page.getByText(/free shipping/i)).toBeVisible({ timeout: 15_000 });
   await page.getByLabel("Coupon code").fill("WELCOME10");

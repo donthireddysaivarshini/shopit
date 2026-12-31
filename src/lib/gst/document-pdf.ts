@@ -1,3 +1,4 @@
+import { readOrderingSettings } from "@/lib/store-settings";
 import { prisma } from "@/lib/db";
 import { amountInWords, PdfPage } from "@/lib/gst/pdf";
 import { creditNoteLines, type CreditNoteLine } from "@/lib/gst/invoices";
@@ -11,7 +12,7 @@ export const day = (d: Date) => d.toLocaleDateString("en-IN", { day: "2-digit", 
 export const state = (code: string | null) => (code ? `${INDIAN_STATE_CODES[code] ?? "State"} (${code})` : "-");
 
 export async function invoicePdf(storeId: string, orderId: string, creditNoteId?: string): Promise<DocumentFile | null> {
-  const invoice = await prisma.invoice.findFirst({ where: { storeId, orderId }, include: { lines: { orderBy: { id: "asc" } }, order: true, store: { select: { name: true, profile: true, taxSettings: true } } } });
+  const invoice = await prisma.invoice.findFirst({ where: { storeId, orderId }, include: { lines: { orderBy: { id: "asc" } }, order: true, store: { select: { name: true, settings: true, profile: true, taxSettings: true } } } });
   if (!invoice) return null;
   const note = creditNoteId ? await prisma.creditNote.findFirst({ where: { id: creditNoteId, storeId, orderId } }) : null;
   if (creditNoteId && !note) return null;
@@ -23,6 +24,9 @@ export async function invoicePdf(storeId: string, orderId: string, creditNoteId?
   const seller = (store.profile?.registeredAddress ?? {}) as { addressLine?: string; city?: string; pincode?: string };
   const buyer = (order.billingAddress ?? order.shippingAddress ?? {}) as { recipientName?: string; addressLine?: string; addressLine2?: string | null; landmark?: string | null; city?: string; state?: string; pincode?: string };
 
+  // Food businesses have to print it on every bill.
+  const { fssai } = readOrderingSettings(store.settings);
+
   const p = new PdfPage();
   const middle = 310;
   p.text(p.left, note ? "CREDIT NOTE" : withTax ? "TAX INVOICE" : "BILL OF SUPPLY", { size: 16, bold: true }).text(p.right, number, { size: 12, bold: true, align: "right" }).down(20);
@@ -33,7 +37,7 @@ export async function invoicePdf(storeId: string, orderId: string, creditNoteId?
   const top = p.y;
   p.text(p.left, "Sold by", { bold: true }).down(13);
   const legal = store.taxSettings?.legalName || store.profile?.businessLegalName;
-  for (const part of [legal || store.name, legal && legal !== store.name ? store.name : "", seller.addressLine, [seller.city, seller.pincode].filter(Boolean).join(" "), `State: ${state(invoice.sellerStateCode)}`, invoice.sellerGstin && `GSTIN: ${invoice.sellerGstin}`]) if (part) p.paragraph(p.left, part, 250);
+  for (const part of [legal || store.name, legal && legal !== store.name ? store.name : "", seller.addressLine, [seller.city, seller.pincode].filter(Boolean).join(" "), `State: ${state(invoice.sellerStateCode)}`, invoice.sellerGstin && `GSTIN: ${invoice.sellerGstin}`, fssai && `FSSAI licence: ${fssai}`]) if (part) p.paragraph(p.left, part, 250);
   const bottom = p.y;
   p.y = top;
   p.text(middle, "Billed to", { bold: true }).down(13);

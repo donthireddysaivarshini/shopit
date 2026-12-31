@@ -1,6 +1,6 @@
 import { defineSection } from "../core/define";
 import { s } from "../core/settings";
-import { frame, FREE, noImage } from "../shared/sections";
+import { frame, FREE, noImage } from "../shared/section-parts";
 
 const side = s.select("imageSide", "Photo on the", [{ value: "left", label: "Left" }, { value: "right", label: "Right" }], "left");
 

@@ -1,6 +1,6 @@
 import { defineSection } from "../core/define";
 import { s } from "../core/settings";
-import { frame, FREE, headings, noImage } from "../shared/sections";
+import { frame, FREE, headings, noImage } from "../shared/section-parts";
 
 /** Large offer with up to two smaller ones beside it, as a shop window. */
 export const offerHero = defineSection({

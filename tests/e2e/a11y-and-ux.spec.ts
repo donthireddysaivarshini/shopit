@@ -13,7 +13,7 @@ test.describe("Phase 19 UX, Keyboard Command Palette & Accessibility Smoke", () 
     await expect(page.locator("h1").first()).toBeVisible({ timeout: 15000 });
 
     await page.goto(storeUrl("demo"));
-    await expect(page.getByRole("link", { name: "Demo Coffee Co." }).first()).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("link", { name: /^Demo Coffee Co\./ }).first()).toBeVisible({ timeout: 15000 });
 
     await page.goto("/login");
     await page.getByLabel("Email").fill("demo@shopit.app");

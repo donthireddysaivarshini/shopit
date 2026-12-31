@@ -5,7 +5,7 @@ import { ProductGrid } from "../shared/cards";
 import { Band, Container, Heading, Photo, SectionTitle, SmartLink } from "../shared/ui";
 import type { budgets, deals, offerHero } from "./sections";
 
-export function OfferHero({ section }: SectionProps<typeof offerHero>) {
+export function OfferHero({ section, leading }: SectionProps<typeof offerHero>) {
   const { settings: s } = section;
   const offers = section.blocks.filter((b) => b.settings.title || b.settings.image);
   return (
@@ -15,7 +15,7 @@ export function OfferHero({ section }: SectionProps<typeof offerHero>) {
           {s.image && <Photo image={s.image} priority sizes="(min-width: 1024px) 66vw, 100vw" className="absolute inset-0 h-full w-full" />}
           {/* The words stand on a plate, so they can be read on every photo. */}
           <div className="relative mt-auto flex w-full max-w-lg flex-col gap-3 bg-(--c-primary) p-6 md:m-6 md:rounded-(--r-corner) md:p-8">
-            <Heading level={1} size="lg">{s.heading}</Heading>
+            <Heading level={leading ? 1 : 2} size="lg">{s.heading}</Heading>
             {s.text && <p>{s.text}</p>}
             {s.buttonLink && s.buttonLabel && <SmartLink link={s.buttonLink} className="inline-flex min-h-11 w-fit items-center rounded-(--r-button) bg-(--c-accent) px-6 text-sm font-semibold text-(--c-accent-text)">{s.buttonLabel}</SmartLink>}
           </div>

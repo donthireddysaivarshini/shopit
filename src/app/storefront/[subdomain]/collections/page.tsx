@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireSectionedStore } from "@/components/storefront/theme-listing";
+import { requireStore } from "@/components/storefront/theme-listing";
 import { toResolvedImage } from "@/lib/catalog/product-cards";
 import { prisma } from "@/lib/db";
 import { pageMetadata } from "@/lib/storefront-seo";
@@ -13,7 +13,7 @@ export const metadata: Metadata = pageMetadata({ title: "Collections", path: "/c
 /** Published collections that have something to show (SF-PLP-04). */
 export default async function CollectionsPage({ params }: { params: Promise<{ subdomain: string }> }) {
   const { subdomain } = await params;
-  const store = await requireSectionedStore(subdomain);
+  const store = await requireStore(subdomain);
   const visible = { status: "ACTIVE" as const, isActive: true, deletedAt: null };
   const collections = await prisma.collection.findMany({
     where: { storeId: store.id, isActive: true, products: { some: { product: visible } } },

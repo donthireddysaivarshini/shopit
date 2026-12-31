@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import bcrypt from "bcryptjs";
+import { starterKitFor } from "@/lib/starter/kits";
 import { prisma } from "@/lib/db";
 
 const mockedSessionUser = vi.hoisted(() => ({
@@ -9,7 +10,7 @@ const mockedSessionUser = vi.hoisted(() => ({
   sessionVersion: 1,
 }));
 
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn(), unstable_cache: (load: unknown) => load }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);
@@ -193,9 +194,9 @@ describe("Phase 4 Auth v2 & Onboarding Wizard (Integration)", () => {
 
     // Samples are for looking at, not for selling.
     expect((await loadSampleProductsAction(storeId)).error).toBeNull();
-    expect(await prisma.product.count({ where: { storeId, isSample: true } })).toBe(6);
+    expect(await prisma.product.count({ where: { storeId, isSample: true } })).toBe(starterKitFor("food").products.length);
     expect(await open()).toEqual(["active_product", "no_samples", "payment_method", "policies", "shipping_setup"]);
-    expect((await publish()).error).toMatch(/Remove the 6 sample/);
+    expect((await publish()).error).toMatch(new RegExp(`Remove the ${starterKitFor("food").products.length} sample`));
     await removeSampleProductsAction(storeId);
     expect(await prisma.product.count({ where: { storeId, isSample: true } })).toBe(0);
     const product = await prisma.product.create({ data: { storeId, name: "Coffee", slug: "coffee", description: "d", priceInPaise: 40000, inventory: 0 } });

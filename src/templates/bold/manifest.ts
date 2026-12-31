@@ -1,5 +1,6 @@
 import { createTemplate, section } from "../shared/build";
 import { boldHeader } from "../shared/header-sections";
+import { productMainWith } from "../shared/product-main";
 import * as shared from "../shared/sections";
 import * as own from "./sections";
 
@@ -16,7 +17,7 @@ export const boldManifest = createTemplate({
   without: ["hero_slider"],
   sections: {
     header: boldHeader, campaign: own.campaign, ticker: own.ticker, launch: own.launch, splitCampaign: own.splitCampaign,
-    product: shared.productMainWith({ galleryLayout: "stacked", imageFit: "cover", showSku: false }, { description: "The product", specs: "Details" }),
+    product: productMainWith({ galleryLayout: "stacked", imageFit: "cover", showSku: false }, { description: "The product", specs: "Details" }),
   },
   home: () => [
     ["hero", section(own.campaign, { heading: "Move loud", buttonLabel: "Shop now", buttonLink: { kind: "all_products" } })],

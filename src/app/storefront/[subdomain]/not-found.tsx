@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getActionStore } from "@/lib/request-store";
-import { isSectioned, loadThemePage } from "@/lib/themes/page";
+import { loadThemePage } from "@/lib/themes/page";
 import type { SectionOf } from "@/templates/core/define";
 import type { notFoundMain } from "@/templates/shared/sections";
 import { Heading, Photo } from "@/templates/shared/ui";
@@ -8,7 +8,7 @@ import { Heading, Photo } from "@/templates/shared/ui";
 /** The words come from the store's design. A page that is not found has no parameters, so the store comes from the host. */
 export default async function StoreNotFound() {
   const target = await getActionStore("").catch(() => null);
-  if (!target || !isSectioned(target.store)) {
+  if (!target) {
     return (
       <div className="mx-auto max-w-lg px-4 py-24 text-center">
         <h1 className="text-2xl font-semibold">This page does not exist</h1>

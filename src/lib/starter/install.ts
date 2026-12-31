@@ -1,14 +1,17 @@
+import { randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
+import { toIndiaInput } from "@/lib/catalog/launch";
+import { addSpecSetTx, FIRST_SPEC_SET } from "@/lib/catalog/spec-sets";
 import { refreshStoreCollections } from "@/lib/catalog/collections";
 import { readProductForm } from "@/lib/catalog/product-input";
 import { createProduct } from "@/lib/catalog/product-service";
 import { prisma } from "@/lib/db";
 import { slugify } from "@/lib/store-resolution";
 import { setFirstDesign } from "@/lib/themes/store-themes";
-import { newSection } from "@/templates/core/document";
 import type { ThemeDocument } from "@/templates/core/define";
 import { getManifest } from "@/templates/registry";
-import { ALL_KITS, STARTER_LOOKS, starterKitFor, type StarterKit, type StarterProduct } from "./kits";
+import { DESIGNS, demoWords } from "./designs";
+import { ALL_KITS, starterKitFor, type StarterKit, type StarterProduct } from "./kits";
 import { STARTER_PHOTOS, starterPhotoUrl, type StarterPhoto } from "./photos";
 
 /** Photos of the starter content as records of this store; the files themselves are shared. */
@@ -25,7 +28,7 @@ async function addPhotos(storeId: string, wanted: { name: StarterPhoto; alt: str
 const photosOf = (p: StarterProduct) => (p.colours ? p.colours.map((c) => c.photo) : p.photos);
 
 /** The same form the dashboard sends, so samples pass the same checks as real products. */
-function productForm(p: StarterProduct, ids: { category?: string; sizeChart?: string; collections: string[]; photo: (name: StarterPhoto) => string }): FormData {
+function productForm(p: StarterProduct, ids: { fresh: boolean; groups: string[]; category?: string; sizeChart?: string; collections: string[]; photo: (name: StarterPhoto) => string }): FormData {
   const colours = p.colours?.map((c) => c.name) ?? [null];
   const sizes = p.sizes ?? [null];
   const rows = colours.flatMap((Colour) =>
@@ -36,19 +39,45 @@ function productForm(p: StarterProduct, ids: { category?: string; sizeChart?: st
       inventory: p.soldOut?.includes([Colour, Size].filter(Boolean).join("/")) ? 0 : 8 + i * 2,
     }))
   );
+  if (p.priced) {
+    const { name, values } = p.priced;
+    rows.splice(0, rows.length, ...values.map(([value, price], i) => ({ optionValues: { [name]: value } as Record<string, string>, priceRupees: price, mrpRupees: p.mrp ? p.mrp + price - p.price : null, inventory: ids.fresh ? 0 : 8 + i * 2 })));
+  }
   const options = [
+    ...(p.priced ? [{ name: p.priced.name, values: p.priced.values.map(([value]) => value) }] : []),
     ...(p.colours ? [{ name: "Colour", values: p.colours.map((c) => ({ value: c.name, swatchHex: c.hex })) }] : []),
     ...(p.sizes ? [{ name: "Size", values: p.sizes }] : []),
   ];
   const media = p.colours ? p.colours.map((c) => ({ mediaId: ids.photo(c.photo), optionName: "Colour", optionValue: c.name })) : p.photos.map((name) => ({ mediaId: ids.photo(name) }));
   const form = new FormData();
-  const values = {
+  const values: Record<string, string> = {
     name: p.name, description: p.description, shortDescription: p.short, priceRupees: String(p.price), mrpRupees: String(p.mrp ?? ""), inventory: options.length > 0 ? "0" : "12", status: "ACTIVE",
+    trackInventory: ids.fresh ? "off" : "on", brand: p.brand ?? "", modifierGroupIdsJson: JSON.stringify(ids.groups),
+    ...(p.launchInDays ? { launchAt: `${toIndiaInput(new Date(Date.now() + p.launchInDays * 86_400_000)).slice(0, 10)}T18:00` } : {}),
+    ...(p.serving ? { servingFrom: p.serving.from, servingTo: p.serving.to } : {}),
     countryOfOrigin: "India", tags: p.tags ?? "", categoryId: ids.category ?? "", sizeChartId: p.sizes && ids.sizeChart ? ids.sizeChart : "", mediaJson: JSON.stringify(media),
     optionsJson: JSON.stringify(options), variantsJson: JSON.stringify(options.length > 0 ? rows : []), collectionIdsJson: JSON.stringify(ids.collections),
   };
   for (const [key, value] of Object.entries(values)) form.set(key, value);
+  for (const day of p.serving?.days ?? []) form.append("servingDays", String(day));
   return form;
+}
+
+/** Choice groups of the kit; one the store has under the same name is used as it is. */
+async function addChoices(storeId: string, kit: StarterKit): Promise<Map<string, string>> {
+  const known = await prisma.modifierGroup.findMany({ where: { storeId }, select: { id: true, name: true } });
+  const ids = new Map(known.map((g) => [g.name, g.id]));
+  for (const [i, group] of (kit.choices ?? []).entries()) {
+    if (ids.has(group.name)) continue;
+    const created = await prisma.modifierGroup.create({
+      data: {
+        storeId, name: group.name, minChoices: group.min, maxChoices: group.max, sortOrder: known.length + i,
+        options: { create: group.options.map(([name, price, isDefault], sortOrder) => ({ id: randomBytes(6).toString("hex"), name, priceInPaise: price * 100, isDefault: isDefault === true, sortOrder })) },
+      },
+    });
+    ids.set(group.name, created.id);
+  }
+  return ids;
 }
 
 /** Categories and sample products. What the store already has under the same address stays as it is. */
@@ -65,6 +94,16 @@ export async function addSampleCatalogue(storeId: string, userId: string, templa
   const chart = kit.sizeChart && kit.products.some((p) => p.sizes)
     ? ((await prisma.sizeChart.findFirst({ where: { storeId, name: kit.sizeChart.name }, select: { id: true } })) ?? (await prisma.sizeChart.create({ data: { storeId, ...kit.sizeChart }, select: { id: true } })))
     : null;
+  const groups = await addChoices(storeId, kit);
+  await prisma.$transaction(async (tx) => {
+    const first = Object.keys(FIRST_SPEC_SET).find((key) => starterKitFor(key) === kit);
+    if (first) await addSpecSetTx(tx, storeId, FIRST_SPEC_SET[first], null);
+    const own = await tx.category.findMany({ where: { storeId }, select: { id: true, slug: true } });
+    for (const { set, category } of kit.specSets ?? []) {
+      const found = own.find((c) => c.slug === category);
+      if (found) await addSpecSetTx(tx, storeId, set, found.id);
+    }
+  });
   const [categories, bestSellers, fields] = await Promise.all([
     prisma.category.findMany({ where: { storeId }, select: { id: true, slug: true } }),
     prisma.collection.findFirst({ where: { storeId, slug: "best-sellers" }, select: { id: true } }),
@@ -78,6 +117,8 @@ export async function addSampleCatalogue(storeId: string, userId: string, templa
     if (taken.has(slugify(p.name))) continue;
     const { input, error } = readProductForm(
       productForm(p, {
+        fresh: kit.fresh === true,
+        groups: (p.choices ?? []).flatMap((name) => groups.get(name) ?? []),
         category: categories.find((c) => c.slug === p.category)?.id,
         // The chart has women's sizes, not bangle sizes.
         sizeChart: p.sizes?.includes("M") ? chart?.id : undefined,
@@ -86,7 +127,7 @@ export async function addSampleCatalogue(storeId: string, userId: string, templa
       })
     );
     if (error !== null) throw new Error(`Starter product "${p.name}": ${error}`);
-    const details = Object.fromEntries(Object.entries({ fabric: p.fabric, care_instructions: p.care }).filter(([key, value]) => value && fields.some((f) => f.key === key))) as Record<string, string>;
+    const details = Object.fromEntries(Object.entries({ fabric: p.fabric, care_instructions: p.care, ...p.specs }).filter(([key, value]) => value && fields.some((f) => f.key === key))) as Record<string, string | number | boolean>;
     await createProduct(storeId, userId, input, details, async (tx, id) => void (await tx.product.update({ where: { id }, data: { isSample: true } })));
     added++;
   }
@@ -110,62 +151,43 @@ async function fillMenus(storeId: string, kit: StarterKit): Promise<void> {
   await prisma.menuItem.createMany({ data: menus.flatMap((m) => (items[m.handle] ?? []).map((item, sortOrder) => ({ ...item, storeId, menuId: m.id, sortOrder }))) });
 }
 
-/** The home page of the fashion template, finished: pictures, words and links to this store's own records. */
-async function designFashion(storeId: string, document: ThemeDocument): Promise<void> {
-  const photos = await addPhotos(storeId, (["hero-wide", "hero-tall", "hero2-wide", "hero2-tall", "loom"] as const).map((name) => ({ name, alt: "", folder: "theme" })));
-  const image = (name: StarterPhoto, alt: string) => ({ mediaId: photos.get(name)!, alt });
-  const dupattas = await prisma.category.findFirst({ where: { storeId, slug: "dupattas" }, select: { id: true } });
-
-  Object.assign(document.settings.colors, { primary: "#3b1a26", primaryText: "#ffffff", accent: "#e0a93b", accentText: "#1f1208", background: "#fffdfa", surface: "#f6efe6", border: "#e6dccd", text: "#1f1417", mutedText: "#66565a" });
-  const { home } = document.templates;
-  const slides = home.sections.hero;
-  const first = slides.blocks!["slide-1"];
-  const second = structuredClone(first);
-  Object.assign(first.settings, { desktopImage: image("hero-wide", "Folded sarees in five colours"), mobileImage: image("hero-tall", "Burgundy skirt with a woven border"), heading: "The new season.", subheading: "Sarees, kurtas and festive pieces, chosen one by one.", buttonLabel: "Shop now", buttonLink: { kind: "all_products" }, overlayOpacity: 35 });
-  Object.assign(second.settings, { desktopImage: image("hero2-wide", "Twisted dupattas in bright colours"), mobileImage: image("hero2-tall", "Twisted dupattas in bright colours"), heading: "Colour goes with everything", subheading: "Dupattas for plain days.", buttonLabel: "See dupattas", buttonLink: dupattas ? { kind: "category", id: dupattas.id } : { kind: "all_products" }, overlayOpacity: 40 });
-  slides.blocks = { "slide-1": first, "slide-2": second };
-  slides.blockOrder = ["slide-1", "slide-2"];
-  home.sections.categories.settings.desktopColumns = "4";
-  home.sections["quote-1"].settings.quote = "Rooted in craft. Worn every day.";
-  home.sections["quote-2"].settings.quote = "Every piece has its own hand.";
-  Object.assign(home.sections.story.settings, { eyebrow: "Our idea", heading: "Cloth first", image: image("loom", "A handloom with threads in many colours"), buttonLabel: "See all products", buttonLink: { kind: "all_products" } });
-  Object.assign(Object.values(home.sections.story.blocks!)[0].settings, { quote: "A good piece of clothing starts long before the needle.", label: "What we look for", text: "We look at the cloth, the colour and the finish, in that order. What feels right in the hand is what gets worn again and again." });
-  document.groups.header.sections.announcement.blocks!["message-1"].settings.text = "Free delivery above {free_shipping_threshold}";
-  Object.assign(Object.values(document.groups.footer.sections.footer.blocks!).find((b) => b.type === "brand")!.settings, { tagline: "Clothes with a hand in them." });
+async function drawDesign(storeId: string, templateKey: string, document: ThemeDocument, demo: boolean): Promise<void> {
+  const design = DESIGNS[templateKey];
+  const [photos, categories, products] = await Promise.all([
+    addPhotos(storeId, design.photos.map((name) => ({ name, alt: "", folder: "theme" }))),
+    prisma.category.findMany({ where: { storeId }, select: { id: true, slug: true } }),
+    prisma.product.findMany({ where: { storeId, deletedAt: null }, select: { id: true, name: true } }),
+  ]);
+  design.draw(document, {
+    image: (name, alt) => ({ mediaId: photos.get(name)!, alt }),
+    category: (slug) => { const found = categories.find((c) => c.slug === slug); return found ? { kind: "category", id: found.id } : null; },
+    product: (name) => products.find((p) => p.name === name)?.id ?? "",
+  });
+  if (demo) demoWords(templateKey, document);
 }
 
-/** Words that would be untrue in a real shop, so only the demo has them. */
-function designDemoExtras(document: ThemeDocument): void {
-  const { home } = document.templates;
-  const manifest = getManifest("fashion")!;
-  Object.assign(home.sections.journey.settings, { eyebrow: "Example timeline", heading: "From thread to wardrobe" });
-  const stages = [["The thread", "Yarn is dyed in small lots."], ["The loom", "Weavers set the pattern, thread by thread."], ["The needle", "Borders and yokes are finished by hand."], ["Your wardrobe", "Packed, checked and sent to you."]];
-  const quotes = [["The colour is even better than in the photo.", "Example customer", "Hyderabad"], ["Fits well, and the size guide was right.", "Example customer", "Pune"], ["I wore it to two weddings already.", "Example customer", "Kochi"]];
-  const blocksOf = (type: string, block: string, values: Record<string, unknown>[]) => {
-    const base = Object.values(newSection(manifest.sections[type]).blocks!)[0];
-    const entries = values.map((v, i) => [`${block}-${i + 1}`, { ...structuredClone(base), settings: { ...base.settings, ...v } }] as const);
-    return { blocks: Object.fromEntries(entries), blockOrder: entries.map(([id]) => id) } as Pick<ThemeDocument["templates"]["home"]["sections"][string], "blocks" | "blockOrder">;
-  };
-  Object.assign(home.sections.journey, blocksOf("brand_timeline", "stage", stages.map(([title, text]) => ({ title, text }))));
-  Object.assign(home.sections["customer-love"], blocksOf("testimonials", "testimonial", quotes.map(([quote, name, location]) => ({ quote, name, location }))));
+/** A kitchen starts with hours and delivery switched on; what the merchant set already stays. */
+async function openKitchen(storeId: string, demo: boolean): Promise<void> {
+  const { settings } = await prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { settings: true } });
+  const current = (settings ?? {}) as Record<string, unknown>;
+  if (current.ordering) return;
+  const day = demo ? { from: "07:00", to: "23:45" } : { from: "11:00", to: "22:00" };
+  await prisma.store.update({ where: { id: storeId }, data: { settings: { ...current, ordering: { mode: "FRESH", delivery: true, pickup: demo, prepMinutes: 30, daysAhead: 1, hours: Array.from({ length: 7 }, () => [day]) } } } });
 }
 
 /** Everything a new store starts with. Safe to run again: it never replaces what is already there. */
 export async function installStarterKit(input: { storeId: string; userId: string; templateKey: string; demo?: boolean }): Promise<void> {
   const { storeId, userId, templateKey, demo = false } = input;
+  const kit = starterKitFor(templateKey);
   await addSampleCatalogue(storeId, userId, templateKey);
-  await fillMenus(storeId, starterKitFor(templateKey));
+  await fillMenus(storeId, kit);
+  if (kit.fresh) await openKitchen(storeId, demo);
 
   const manifest = getManifest(templateKey);
-  if (manifest && templateKey === "fashion") {
-    const document = manifest.preset();
-    await designFashion(storeId, document);
-    if (demo) designDemoExtras(document);
-    await setFirstDesign(storeId, templateKey, document);
-  } else if (STARTER_LOOKS[templateKey]) {
-    const look = { ...STARTER_LOOKS[templateKey], logoUrl: "" };
-    await prisma.store.update({ where: { id: storeId }, data: { theme: look } });
-  }
+  if (!manifest) return;
+  const document = manifest.preset();
+  await drawDesign(storeId, templateKey, document, demo);
+  await setFirstDesign(storeId, templateKey, document);
 }
 
 /** Takes the samples away, and the starter categories nobody used. Ordered samples stay in the records. */

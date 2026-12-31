@@ -12,7 +12,8 @@ import { placeOrderTx } from "@/lib/orders/place-order";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { OutOfStockError } from "@/lib/inventory";
-import { cartLineKey } from "@/lib/cart";
+import { itemKey } from "@/lib/cart";
+import { cleanNote, MAX_CHOICES } from "@/lib/catalog/choices";
 import { InvoiceNotPossibleError, issueInvoice } from "@/lib/gst/invoices";
 import { cancelOrder } from "@/lib/orders/cancel";
 import { addOrderEventTx, confirmOrder, lockOrderTx, ORDER_TX, OrderError, type Actor } from "@/lib/orders/service";
@@ -123,7 +124,7 @@ const manualOrderSchema = z.object({
       ctx.addIssue({ code: "custom", message: "Add at least one product." });
       return z.NEVER;
     }
-  }).pipe(z.array(z.object({ productId: z.string().min(1, "Select a product.").max(60), variantId: z.string().max(60).optional(), quantity: z.number().int().min(1).max(99) })).min(1, "Add at least one product.").max(50, "At most 50 different items.")),
+  }).pipe(z.array(z.object({ productId: z.string().min(1, "Select a product.").max(60), variantId: z.string().max(60).optional(), quantity: z.number().int().min(1).max(99), optionIds: z.array(z.string().max(40)).max(MAX_CHOICES).default([]), note: z.string().max(500).default("").transform(cleanNote) })).min(1, "Add at least one product.").max(50, "At most 50 different items.")),
   source: z.enum(["MANUAL", "WHATSAPP"]).default("MANUAL"),
   /** Cash at the door, paid already, or paid later by bank or UPI. */
   payment: z.enum(["COD", "PAID", "LATER"]).default("COD"),
@@ -155,12 +156,12 @@ export async function createManualOrderAction(storeId: string, _prev: OrderFormS
   // Staff may sell a product that is hidden from the storefront and more than a shopper may take, but never a removed variant.
   if (data.payment === "PAID" && (data.paymentReference?.length ?? 0) < 3) return { error: "Enter the bank or UPI reference of the payment." };
   const lines = [...data.lines.reduce((all, l) => {
-    const key = cartLineKey(l.productId, l.variantId);
+    const key = itemKey(l);
     return all.set(key, { ...l, variantId: l.variantId || undefined, quantity: (all.get(key)?.quantity ?? 0) + l.quantity });
   }, new Map<string, (typeof data.lines)[number]>()).values()];
   const bag = await checkItems(store, lines, { forStaff: true });
   if (bag.unavailable[0]) return { error: `${bag.unavailable[0].name}: ${bag.unavailable[0].message}` };
-  const short = bag.lines.find((l) => l.quantity < (lines.find((w) => cartLineKey(w.productId, w.variantId) === l.key)?.quantity ?? 0));
+  const short = bag.lines.find((l) => l.quantity < (lines.find((w) => itemKey(w) === l.key)?.quantity ?? 0));
   if (short) return { error: `Insufficient stock: only ${short.max} of ${short.name}.` };
 
   const stateCode = stateCodeOf(data.state)!;

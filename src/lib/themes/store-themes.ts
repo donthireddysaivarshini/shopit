@@ -5,6 +5,7 @@ import { DEFAULT_THEME, parseStoreTheme, type StoreTheme as LegacyTheme } from "
 import { readableOn } from "@/templates/core/colors";
 import type { TemplateManifest, ThemeDocument } from "@/templates/core/define";
 import { checkDocument, readDocument, type ThemeProblem } from "@/templates/core/document";
+import { findOpening } from "@/templates/core/opening";
 import { outsideUrl, type LinkValue } from "@/templates/core/settings";
 import { getManifest } from "@/templates/registry";
 
@@ -59,24 +60,17 @@ function announcementLinkValue(raw: string | null, ids: { pages: Map<string, str
 }
 
 /** Writes logo, colours, first slide and announcement into a document. Everything else stays. */
-export function applyLegacyLook(document: ThemeDocument, look: LegacyLook, media: LegacyMedia, link: LinkValue | null): ThemeDocument {
+export function applyLegacyLook(manifest: TemplateManifest, document: ThemeDocument, look: LegacyLook, media: LegacyMedia, link: LinkValue | null): ThemeDocument {
   const next = structuredClone(document);
   const { theme } = look;
   Object.assign(next.settings.colors, { primary: theme.primaryColor.toLowerCase(), primaryText: readableOn(theme.primaryColor) });
   next.settings.brand.logo = media.logoId ? { mediaId: media.logoId, alt: "" } : null;
 
-  const hero = Object.values(next.templates.home.sections).find((s) => s.type === "hero_slider");
-  const slide = hero?.blocks?.[hero.blockOrder?.[0] ?? ""];
-  if (slide) {
-    Object.assign(slide.settings, { heading: theme.heroHeadline, subheading: theme.heroSubtext.slice(0, 160) });
-    if (!slide.settings.desktopImage && media.heroId) slide.settings.desktopImage = { mediaId: media.heroId, alt: "" };
-  }
-
-  // Templates that open with one large picture keep the words in the section itself.
-  const opening = hero ? undefined : Object.values(next.templates.home.sections).find((s) => "heading" in s.settings && "image" in s.settings);
+  const opening = findOpening(manifest, next);
   if (opening) {
-    Object.assign(opening.settings, { heading: theme.heroHeadline.slice(0, 60), text: theme.heroSubtext.slice(0, 160) });
-    if (!opening.settings.image && media.heroId) opening.settings.image = { mediaId: media.heroId, alt: "" };
+    const { fields, settings } = opening;
+    Object.assign(settings, { [fields.heading]: theme.heroHeadline, [fields.text]: theme.heroSubtext.slice(0, 160) });
+    if (!settings[fields.image] && media.heroId) settings[fields.image] = { mediaId: media.heroId, alt: "" };
   }
 
   const bar = Object.values(next.groups.header.sections).find((s) => s.type === "announcement_bar");
@@ -89,7 +83,7 @@ export function applyLegacyLook(document: ThemeDocument, look: LegacyLook, media
   return next;
 }
 
-type LegacyStore = { id: string; theme: unknown } & Omit<LegacyLook, "theme">;
+type LegacyStore = { id: string; theme: unknown; draftTheme?: unknown } & Omit<LegacyLook, "theme">;
 
 /** The photo the old template showed: the first photo of the newest product. */
 async function legacyParts(db: Tx, store: LegacyStore, theme: LegacyTheme): Promise<{ media: LegacyMedia; link: LinkValue | null }> {
@@ -111,13 +105,22 @@ async function documentFromLegacy(db: Tx, manifest: TemplateManifest, store: Leg
   const theme = parseStoreTheme(store.theme);
   const preset = manifest.preset();
   // A store that never touched the old customiser gets the design of the template as it is.
-  const first = parseStoreTheme((await db.template.findUnique({ where: { key: manifest.key }, select: { defaultTheme: true } }))?.defaultTheme);
-  if ([DEFAULT_THEME, first].some((untouched) => JSON.stringify(theme) === JSON.stringify(untouched)) && !store.announcementEnabled) return preset;
+  // The first look of whichever template it was made with counts as untouched too, so changing the template brings a whole new design.
+  const looks = (await db.template.findMany({ select: { defaultTheme: true } })).map((t) => parseStoreTheme(t.defaultTheme));
+  if ([DEFAULT_THEME, ...looks].some((untouched) => JSON.stringify(theme) === JSON.stringify(untouched)) && !store.announcementEnabled) return preset;
   const { media, link } = await legacyParts(db, store, theme);
-  return applyLegacyLook(preset, { ...store, theme }, media, link);
+  return applyLegacyLook(manifest, preset, { ...store, theme }, media, link);
 }
 
-const LEGACY_FIELDS = { id: true, theme: true, announcementEnabled: true, announcementText: true, announcementLink: true } as const;
+/** What the merchant had prepared in the old form and not published yet. */
+function unpublishedLook(store: LegacyStore): LegacyStore {
+  const draft = store.draftTheme as (LegacyTheme & Partial<Omit<LegacyLook, "theme">>) | null | undefined;
+  if (!draft || typeof draft !== "object") return store;
+  const { announcementEnabled = store.announcementEnabled, announcementText = store.announcementText, announcementLink = store.announcementLink } = draft;
+  return { ...store, theme: draft, announcementEnabled, announcementText, announcementLink };
+}
+
+const LEGACY_FIELDS = { id: true, theme: true, draftTheme: true, announcementEnabled: true, announcementText: true, announcementLink: true } as const;
 
 /** Creates the two documents of a store when they do not exist yet. Safe to call at any time. */
 export async function ensureStoreThemeTx(tx: Tx, storeId: string, templateKey: string): Promise<void> {
@@ -131,9 +134,9 @@ export async function ensureStoreThemeTx(tx: Tx, storeId: string, templateKey: s
   if (logoUrl && !(await tx.mediaAsset.findFirst({ where: { storeId, url: logoUrl }, select: { id: true } }))) {
     await tx.mediaAsset.create({ data: { storeId, url: logoUrl, folder: "theme" } });
   }
-  const document = asJson(await documentFromLegacy(tx, manifest, store));
-  const row = { storeId, templateKey, schemaVersion: manifest.schemaVersion, document };
-  await tx.storeTheme.createMany({ data: [{ ...row, role: "DRAFT" }, { ...row, role: "PUBLISHED", publishedAt: new Date() }], skipDuplicates: true });
+  const [document, draft] = [asJson(await documentFromLegacy(tx, manifest, store)), asJson(await documentFromLegacy(tx, manifest, unpublishedLook(store)))];
+  const row = { storeId, templateKey, schemaVersion: manifest.schemaVersion };
+  await tx.storeTheme.createMany({ data: [{ ...row, role: "DRAFT", document: draft }, { ...row, role: "PUBLISHED", document, publishedAt: new Date() }], skipDuplicates: true });
 }
 
 /** The finished design a new store starts with. Refused as soon as anybody changed or published something. */
@@ -176,7 +179,7 @@ export async function getThemeDocument(storeId: string, templateKey: string, rol
   if (stored) return readDocument(manifest, stored);
   // A store from before this table existed: the same document that ensureStoreThemeTx would save.
   const store = await prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: LEGACY_FIELDS });
-  return documentFromLegacy(prisma, manifest, store);
+  return documentFromLegacy(prisma, manifest, role === "DRAFT" ? unpublishedLook(store) : store);
 }
 
 export async function getThemeForEditing(storeId: string, templateKey: string) {
@@ -225,35 +228,6 @@ export async function saveThemeDraft(actor: Actor, input: unknown, baseRevision:
       select: { revision: true },
     });
   });
-}
-
-/** Changes the draft with the old customiser form. It has no revision, so it reads and writes under the lock. */
-export async function saveLegacyLook(actor: Actor, look: LegacyLook): Promise<void> {
-  const manifest = manifestOrFail(actor.templateKey);
-  await prisma.$transaction(async (tx) => {
-    const { draft } = await lockTheme(tx, actor);
-    const { storeId } = actor;
-    if (look.theme.logoUrl && !(await tx.mediaAsset.findFirst({ where: { storeId, url: look.theme.logoUrl }, select: { id: true } }))) {
-      await tx.mediaAsset.create({ data: { storeId, url: look.theme.logoUrl, folder: "theme" } });
-    }
-    const { media, link } = await legacyParts(tx, { id: storeId, ...look }, look.theme);
-    const document = applyLegacyLook(readDocument(manifest, draft.document), look, media, link);
-    await tx.storeTheme.update({
-      where: { id: draft.id },
-      data: { document: asJson(document), schemaVersion: manifest.schemaVersion, revision: { increment: 1 }, updatedByUserId: actor.userId },
-    });
-  });
-}
-
-/**
- * The setup wizard and the old customiser know only five fields. For a template made of sections they
- * change the same things in its document. Returns true when the shop itself changed.
- */
-export async function syncLegacyLook(actor: Actor, look: LegacyLook, publish: boolean): Promise<boolean> {
-  if (!getManifest(actor.templateKey)) return false;
-  await saveLegacyLook(actor, look);
-  if (publish) await publishTheme(actor);
-  return publish;
 }
 
 /** Callers empty the cache afterwards with updateTag(themeTag(storeId)). */

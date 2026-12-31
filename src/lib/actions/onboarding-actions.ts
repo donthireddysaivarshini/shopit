@@ -5,9 +5,7 @@ import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
-import { readSimpleDraft } from "@/lib/themes/simple-draft";
 import { publishTheme, ThemeError, themeTag } from "@/lib/themes/store-themes";
-import { getManifest } from "@/templates/registry";
 import { loadReadiness } from "@/lib/launch";
 import { sampleKitOf } from "@/lib/onboarding";
 import { addSampleCatalogue, removeSamples } from "@/lib/starter/install";
@@ -158,7 +156,7 @@ export async function publishStoreAction(
 
   // The first time, the shop opens with the look the merchant prepared in the preview.
   const store = await prisma.store.findUniqueOrThrow({ where: { id: storeId }, include: { template: { select: { key: true } } } });
-  if (!store.publishedAt && getManifest(store.template.key)) {
+  if (!store.publishedAt) {
     try {
       await publishTheme({ storeId, templateKey: store.template.key, userId: actorId });
       updateTag(themeTag(storeId));
@@ -166,9 +164,6 @@ export async function publishStoreAction(
       if (err instanceof ThemeError) return { error: `The design cannot be published yet: ${err.message}`, success: null };
       throw err;
     }
-  } else if (!store.publishedAt && store.draftTheme) {
-    const { theme, extras } = readSimpleDraft(store);
-    await prisma.store.update({ where: { id: storeId }, data: { theme, ...extras, ...(store.draftTemplateId ? { templateId: store.draftTemplateId } : {}) } });
   }
 
   await prisma.$transaction(async (tx) => {

@@ -11,6 +11,7 @@ import type { ThemeDocument } from "@/templates/core/define";
 import type { ThemeProblem } from "@/templates/core/document";
 import * as edit from "@/templates/core/edit";
 import type { SettingDef } from "@/templates/core/settings";
+import { findOpening } from "@/templates/core/opening";
 import { getManifest } from "@/templates/registry";
 import { PreviewFrame } from "./preview-frame";
 import { SettingField, type EditorChoices, type FieldContext } from "./setting-field";
@@ -62,18 +63,16 @@ export function BrandStep({ storeId, templateKey, document: savedDocument, revis
     return <SettingField key={`${group}.${id}`} def={{ ...def, label, info } as SettingDef} value={doc.settings[group][id]} context={context} onChange={change} />;
   };
 
-  const { home } = doc.templates;
-  const heroId = home.order.find((id) => home.sections[id].type === "hero_slider" && !home.sections[id].disabled);
-  const slideId = heroId && home.sections[heroId].blockOrder?.find((id) => !home.sections[heroId].blocks![id].disabled);
-  const slideDefs = (manifest.sections.hero_slider.blocks as readonly { type: string; settings: readonly SettingDef[] }[])[0].settings;
-  const heroField = (id: string, label: string, info?: string) => {
-    const def = slideDefs.find((s) => s.id === id)!;
-    return (
+  const opening = findOpening(manifest, doc);
+  const openingField = (field: keyof NonNullable<typeof opening>["fields"], label: string, info?: string) => {
+    const id = opening!.fields[field];
+    const def = opening!.defs.find((s) => s.id === id);
+    return id && def ? (
       <SettingField
-        key={id} def={{ ...def, label, info } as SettingDef} value={home.sections[heroId!].blocks![slideId!].settings[id]} context={context}
-        onChange={(value) => setDoc(edit.setSetting(doc, "home", heroId!, slideId!, id, value))}
+        key={id} def={{ ...def, label, info } as SettingDef} value={opening!.settings[id]} context={context}
+        onChange={(value) => setDoc(edit.setSetting(doc, "home", opening!.sectionId, opening!.blockId, id, value))}
       />
-    );
+    ) : null;
   };
 
   async function publish() {
@@ -100,13 +99,13 @@ export function BrandStep({ storeId, templateKey, document: savedDocument, revis
         </section>
         <section aria-label="First thing shoppers see" className={group}>
           <h2 className="text-base font-semibold">First thing shoppers see</h2>
-          {heroId && slideId ? (
+          {opening ? (
             <>
-              {heroField("heading", "Headline")}
-              {heroField("subheading", "Text below it")}
-              {heroField("desktopImage", "Photo", "A wide photo, best 2400 × 1030.")}
-              {heroField("mobileImage", "Photo for phones", "An upright photo. Empty: the photo above.")}
-              {heroField("buttonLabel", "Text on the button")}
+              {openingField("heading", "Headline")}
+              {openingField("text", "Text below it")}
+              {openingField("image", "Photo", "A wide photo, at least 1600 pixels.")}
+              {openingField("mobileImage", "Photo for phones", "An upright photo. Empty: the photo above.")}
+              {openingField("button", "Text on the button")}
             </>
           ) : <p className="text-sm text-neutral-600">The big photo is hidden. You can show it again in the full editor.</p>}
         </section>

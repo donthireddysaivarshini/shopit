@@ -1,5 +1,6 @@
 import { createTemplate, section, withBlocks } from "../shared/build";
 import { foodHeader } from "../shared/header-sections";
+import { productMainWith } from "../shared/product-main";
 import * as shared from "../shared/sections";
 import * as own from "./sections";
 
@@ -16,7 +17,7 @@ export const foodManifest = createTemplate({
   without: ["hero_slider", "brand_timeline"],
   sections: {
     header: foodHeader, foodHero: own.foodHero, menuCard: own.menuCard, visitUs: own.visitUs,
-    product: shared.productMainWith({ showBuyNow: false, showWishlist: false, showSku: false, showPincodeCheck: false, galleryLayout: "bottom", imageFit: "cover" }, { description: "About this dish", facts: "Good to know" }),
+    product: productMainWith({ showBuyNow: false, showWishlist: false, showSku: false, showPincodeCheck: false, galleryLayout: "bottom", imageFit: "cover" }, { description: "About this dish", facts: "Good to know" }),
   },
   home: () => [
     ["hero", section(own.foodHero, { heading: "Hungry? We are cooking." })],

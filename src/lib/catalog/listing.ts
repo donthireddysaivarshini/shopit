@@ -207,7 +207,7 @@ export function applyListing(rows: ListingRow[], f: ListingFilters, context: Lis
   const slugOf = new Map([...(context.categories ?? [])].map(([, c]) => [key(c.name), c.slug]));
   const facets = [...groups].map(([group, values]): Facet => ({
     group,
-    label: context.labels?.[group] ?? { size: "Size", color: "Colour", brand: "Brand", category: "Category" }[group] ?? group.replace(/^(opt|cf)_/, "").replace(/[-_]+/g, " "),
+    label: context.labels?.[group] ?? { size: "Size", color: "Colour", brand: "Brand", category: "Category" }[group] ?? group.replace(/^(opt|cf)_/, "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase()),
     values: [...values]
       .map(([value, { label, ids }]): FacetValue => {
         const stored = group === "category" ? (slugOf.get(value) ?? value) : value;

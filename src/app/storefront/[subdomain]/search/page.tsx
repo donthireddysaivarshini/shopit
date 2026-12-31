@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { requireSectionedStore } from "@/components/storefront/theme-listing";
+import { requireStore } from "@/components/storefront/theme-listing";
 import { listingQuery, parseListingParams, type SearchParams } from "@/lib/catalog/listing";
 import { cleanSearch, getListing } from "@/lib/catalog/listing-data";
 import { findProductCards } from "@/lib/catalog/product-cards";
@@ -33,7 +33,7 @@ function SearchBox({ path, q }: { path: string; q: string }) {
 
 export default async function SearchPage({ params, searchParams }: Props) {
   const [{ subdomain }, sp] = await Promise.all([params, searchParams]);
-  const store = await requireSectionedStore(subdomain);
+  const store = await requireStore(subdomain);
   const path = storefrontPath(subdomain, "/search");
   const q = queryOf(sp);
 

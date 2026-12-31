@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fillCheckout, storeUrl } from "./helpers";
+import { addDemoProduct, fillCheckout, storeUrl } from "./helpers";
 
 test.describe("Phase 11 Integrations Hub & COD Checkout", () => {
   test("merchant enables COD with fee -> shopper places COD order -> confirmation renders COD copy", async ({
@@ -35,10 +35,7 @@ test.describe("Phase 11 Integrations Hub & COD Checkout", () => {
     }
 
     // 2. Shopper adds item & checks out with COD
-    await page.goto(storeUrl("demo"));
-    await page.getByRole("link", { name: /Ethiopia Yirgacheffe/i }).first().click();
-    await page.getByRole("button", { name: /Add to cart/i }).click();
-    await expect(page.getByRole("button", { name: /Added/i })).toBeVisible({ timeout: 15000 });
+    await addDemoProduct(page, "ethiopia-yirgacheffe");
 
     await page.goto(storeUrl("demo", "/checkout"));
     await fillCheckout(page, "COD Shopper", "cod@example.com");

@@ -2,6 +2,7 @@ import { AccessDenied } from "@/components/dashboard/access-denied";
 import { PrintButton } from "@/components/dashboard/print-button";
 import { checkPagePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
+import { receivingText } from "@/lib/ordering/hours";
 
 export const metadata = { title: "Packing slips" };
 
@@ -28,8 +29,9 @@ export default async function PackingSlipsPage({ params, searchParams }: { param
               <address className="my-5 not-italic leading-relaxed">{[a.recipientName ?? order.customerName, a.addressLine, a.addressLine2, a.landmark, `${a.city ?? ""} ${a.pincode ?? ""}`, a.state, a.phone ?? order.customerPhone].filter(Boolean).map((line, i) => <span key={i} className="block">{line}</span>)}</address>
               <table className="w-full">
                 <thead><tr className="border-b border-black text-left"><th className="py-2">Item</th><th>SKU</th><th className="text-right">Pieces</th></tr></thead>
-                <tbody>{order.items.map((i) => <tr key={i.id} className="border-b border-neutral-300"><td className="py-2">{i.productNameSnapshot}{i.variantLabelSnapshot && ` (${i.variantLabelSnapshot})`}</td><td>{i.skuSnapshot}</td><td className="text-right">{i.quantity}</td></tr>)}</tbody>
+                <tbody>{order.items.map((i) => <tr key={i.id} className="border-b border-neutral-300"><td className="py-2">{i.productNameSnapshot}{i.variantLabelSnapshot && ` (${i.variantLabelSnapshot})`}{i.note && <span className="block italic">“{i.note}”</span>}</td><td>{i.skuSnapshot}</td><td className="text-right">{i.quantity}</td></tr>)}</tbody>
               </table>
+              {receivingText(order) && <p className="mt-4 font-bold">{receivingText(order)}</p>}
               {order.customerNote && <p className="mt-4">Note from the customer: {order.customerNote}</p>}
             </article>
           );

@@ -25,9 +25,10 @@ function Screen({ image, mobileImage, priority = false, sizes }: { image: Resolv
   );
 }
 
-export function Campaign({ section }: SectionProps<typeof campaign>) {
+export function Campaign({ section, leading }: SectionProps<typeof campaign>) {
   const { settings: s } = section;
   const photo = s.image ?? s.mobileImage;
+  const Title = leading ? "h1" : "h2";
   return (
     <section data-section={section.id} aria-label={s.heading || "Campaign"} className={clsx("relative flex min-h-[78svh] items-end overflow-hidden", photo ? "text-white" : "bg-(--c-accent) text-(--c-accent-text)")}>
       <Screen image={s.image} mobileImage={s.mobileImage} priority sizes="100vw" />
@@ -35,7 +36,7 @@ export function Campaign({ section }: SectionProps<typeof campaign>) {
       {/* The lower edge is always dark enough for white words. */}
       {photo && <div aria-hidden className="absolute inset-x-0 bottom-0 h-3/4 bg-linear-to-t from-black/75 to-transparent" />}
       <div className="relative mx-auto w-full max-w-(--container) space-y-6 px-4 pt-32 pb-10 md:px-6 md:pb-14">
-        {s.heading && <h1 className={clsx(huge, "text-[clamp(3.25rem,13vw,11rem)]")}>{s.heading}</h1>}
+        {s.heading && <Title className={clsx(huge, "text-[clamp(3.25rem,13vw,11rem)]")}>{s.heading}</Title>}
         <div className="flex flex-wrap items-end justify-between gap-6">
           {s.text && <p className="max-w-lg text-[1.15em]">{s.text}</p>}
           <div className="flex flex-wrap gap-3"><Action link={s.buttonLink} label={s.buttonLabel} /><Action second link={s.secondLink} label={s.secondLabel} /></div>

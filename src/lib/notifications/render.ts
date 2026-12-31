@@ -7,11 +7,9 @@ import { receivingText } from "@/lib/ordering/hours";
 import { createOrderAccessToken } from "@/lib/order-access";
 import { readNotificationSettings } from "@/lib/store-settings";
 import { getAppOrigin, getStorefrontUrl } from "@/lib/storefront-url";
-import { DEFAULT_THEME, parseStoreTheme } from "@/lib/theme";
 import { getThemeDocument } from "@/lib/themes/store-themes";
 import { isSafeMediaUrl } from "@/lib/validation";
 import { readableOn } from "@/templates/core/colors";
-import { getManifest } from "@/templates/registry";
 
 export type RenderedEmail = Omit<EmailMessage, "to" | "idempotencyKey"> & { html: string };
 /** The email is not sent, with the reason for the log. */
@@ -26,19 +24,16 @@ type Look = { storeName: string; colour: string; logoUrl: string | null; seller:
 async function loadLook(storeId: string): Promise<Look> {
   const store = await prisma.store.findUniqueOrThrow({ where: { id: storeId }, include: { template: { select: { key: true } }, profile: true, taxSettings: true, domains: { where: { type: "CUSTOM", isPrimary: true, status: "VERIFIED", sslStatus: "ACTIVE" }, select: { hostname: true } } } });
   const origin = getStorefrontUrl(store.subdomain, store.domains[0]?.hostname);
-  let { primaryColor: colour, logoUrl: logo } = parseStoreTheme(store.theme) as { primaryColor: string; logoUrl: string | null };
-  if (getManifest(store.template.key)) {
-    const { settings } = await getThemeDocument(store.id, store.template.key, "PUBLISHED", { cached: false });
-    const all = settings as unknown as { colors?: { primary?: string }; brand?: { logo?: { mediaId?: string } | string | null } };
-    colour = all.colors?.primary ?? "#000000";
-    const id = typeof all.brand?.logo === "string" ? all.brand.logo : all.brand?.logo?.mediaId;
-    logo = id ? ((await prisma.mediaAsset.findFirst({ where: { id, storeId }, select: { url: true } }))?.url ?? null) : null;
-  }
+  const { settings } = await getThemeDocument(store.id, store.template.key, "PUBLISHED", { cached: false });
+  const all = settings as unknown as { colors?: { primary?: string }; brand?: { logo?: { mediaId?: string } | string | null } };
+  const colour = all.colors?.primary ?? "#000000";
+  const id = typeof all.brand?.logo === "string" ? all.brand.logo : all.brand?.logo?.mediaId;
+  const logo = id ? ((await prisma.mediaAsset.findFirst({ where: { id, storeId }, select: { url: true } }))?.url ?? null) : null;
   const own = readNotificationSettings(store.settings);
   const address = (store.profile?.registeredAddress ?? {}) as { addressLine?: string; city?: string; pincode?: string };
   const gstin = store.taxSettings?.gstin || store.profile?.gstin;
   return {
-    storeName: store.name, senderName: own.senderName || store.name, replyTo: own.replyTo || store.profile?.supportEmail || null, origin, colour: COLOUR.test(colour) ? colour : DEFAULT_THEME.primaryColor,
+    storeName: store.name, senderName: own.senderName || store.name, replyTo: own.replyTo || store.profile?.supportEmail || null, origin, colour: COLOUR.test(colour) ? colour : "#000000",
     logoUrl: logo && isSafeMediaUrl(logo) ? new URL(logo, origin).toString() : null,
     seller: [`Sold by ${store.taxSettings?.legalName || store.profile?.businessLegalName || store.name}`, [address.addressLine, address.city, address.pincode].filter(Boolean).join(", "), gstin ? `GSTIN ${gstin}` : "", [store.profile?.supportEmail, store.profile?.supportPhone].filter(Boolean).join(", ")].filter(Boolean),
   };

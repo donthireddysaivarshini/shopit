@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { visitStore } from "../lib/request-context";
-import { buildProductWhere } from "@/lib/product-discovery";
 
 const mockedSessionUser = vi.hoisted(() => ({
   id: "",
@@ -17,7 +16,6 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 import {
-  saveCustomiserDraftAction,
   submitContactMessageAction,
 } from "@/lib/actions/storefront-content-actions";
 import { moderateReviewAction } from "@/lib/actions/review-actions";
@@ -84,36 +82,6 @@ describe("Phase 8 Customiser Draft/Publish, CMS Pages, Filter & Review Moderatio
     }
   });
 
-  it("saves draft theme without overwriting live theme until published", async () => {
-    mockedSessionUser.id = userId;
-    mockedSessionUser.email = `${suffix}@test.local`;
-
-    const draftFd = new FormData();
-    draftFd.set("primaryColor", "#ef4444");
-    draftFd.set("secondaryColor", "#111827");
-    draftFd.set("heroHeadline", "Draft Headline");
-    draftFd.set("heroSubtext", "Draft Subtext");
-    draftFd.set("announcementEnabled", "on");
-    draftFd.set("announcementText", "Monsoon Sale");
-    draftFd.set("publishNow", "false");
-
-    const draftRes = await saveCustomiserDraftAction(storeId, { error: null, success: null }, draftFd);
-    expect(draftRes.error).toBeNull();
-
-    const afterDraft = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
-    expect((afterDraft.draftTheme as { heroHeadline: string }).heroHeadline).toBe("Draft Headline");
-    expect((afterDraft.theme as { heroHeadline: string }).heroHeadline).not.toBe("Draft Headline");
-
-    // Publish live
-    draftFd.set("publishNow", "true");
-    const pubRes = await saveCustomiserDraftAction(storeId, { error: null, success: null }, draftFd);
-    expect(pubRes.error).toBeNull();
-
-    const afterPub = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
-    expect((afterPub.theme as { heroHeadline: string }).heroHeadline).toBe("Draft Headline");
-    expect(afterPub.announcementEnabled).toBe(true);
-  });
-
   it("moderates reviews, and saves shopper contact messages", async () => {
     mockedSessionUser.id = userId;
 
@@ -128,11 +96,5 @@ describe("Phase 8 Customiser Draft/Publish, CMS Pages, Filter & Review Moderatio
     contactFd.set("message", "Do you ship gift wrapped?");
     expect((await submitContactMessageAction(suffix, { error: null, success: null }, contactFd)).error).toBeNull();
     expect(await prisma.contactSubmission.count({ where: { storeId } })).toBe(1);
-  });
-
-  it("pushes price range and in-stock filters cleanly into Prisma query", async () => {
-    const whereInStock = buildProductWhere(storeId, { minPrice: "200", maxPrice: "600", inStock: "1" });
-    const count = await prisma.product.count({ where: whereInStock });
-    expect(count).toBe(0); // Ceramic Mug has inventory: 0
   });
 });

@@ -20,12 +20,9 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => (session.id ? { user: session } : null)) }));
 
-import { saveCustomiserDraftAction } from "@/lib/actions/storefront-content-actions";
 import { discardThemeDraftAction, publishThemeAction, restoreThemeVersionAction, saveThemeDraftAction, saveThemeVersionAction } from "@/lib/actions/theme-actions";
-import { findMediaUsage } from "@/lib/media";
 import { resolvePlaces } from "@/lib/themes/resolve";
 import { getThemeDocument, getThemeForEditing, themeTag } from "@/lib/themes/store-themes";
-import { getTemplateComponents } from "@/lib/template-registry";
 import type { ThemeDocument } from "@/templates/core/define";
 import { fashionManifest } from "@/templates/fashion/manifest";
 import type { ThemeGlobals } from "@/templates/shared/globals";
@@ -187,25 +184,6 @@ describe("Phase 4: store designs", () => {
     await prisma.user.delete({ where: { id: staff.id } });
   });
 
-  it("the old customiser changes the same design: a draft first, then live", async () => {
-    const photo = await prisma.mediaAsset.create({ data: { storeId: a, url: "https://a.example/logo.webp" } });
-    const save = (publishNow: string) => {
-      const fd = new FormData();
-      Object.entries({ primaryColor: "#0F766E", secondaryColor: "#111827", logoUrl: photo.url, heroHeadline: "Old form", heroSubtext: "Sub", announcementEnabled: "on", announcementText: "Free delivery above {free_shipping_threshold}", announcementLink: "/contact", publishNow }).forEach(([k, v]) => fd.set(k, v));
-      return saveCustomiserDraftAction(a, { error: null, success: null }, fd);
-    };
-    await save("false");
-    expect(await html(a)).not.toContain("Old form");
-    await save("true");
-    expect(await html(a)).toContain("Old form");
-    const live = await getThemeDocument(a, "fashion", "PUBLISHED");
-    expect(live.settings).toMatchObject({ colors: { primary: "#0f766e", primaryText: "#ffffff" }, brand: { logo: { mediaId: photo.id } } });
-    const store = await prisma.store.findUniqueOrThrow({ where: { id: a } });
-    const { sections } = await resolvePlaces(fashionManifest, live, ["header"], { store, subdomainParam: "x", preview: false });
-    expect(sections.header[0].blocks[0].settings).toMatchObject({ text: "Free delivery above ₹999", link: { href: "/contact" } });
-    expect((await findMediaUsage(a, photo)).map((u) => u.label)).toContain("Store design");
-  });
-
   it("a fashion store from before this table keeps its colour and words", async () => {
     await prisma.storeTheme.deleteMany({ where: { storeId: b } });
     await prisma.store.update({ where: { id: b }, data: { theme: { primaryColor: "#123456", secondaryColor: "#111111", logoUrl: "", heroHeadline: "Since 1999", heroSubtext: "Hello" } } });
@@ -239,10 +217,5 @@ describe("Phase 4: store designs", () => {
         if (full && words.length > 0 && !sections.home[0].empty && def.type !== "recently_viewed") expect(out, def.type).toContain("T-heading");
       }
     }
-  });
-
-  it("the other five templates still have their own components", () => {
-    const keys = ["minimal", "classic", "bold", "food", "electronics"];
-    expect(new Set(keys.map((k) => getTemplateComponents(k).Home)).size).toBe(5);
   });
 });

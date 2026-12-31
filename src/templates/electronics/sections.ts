@@ -1,6 +1,6 @@
 import { defineSection } from "../core/define";
 import { s } from "../core/settings";
-import { frame, FREE, headings } from "../shared/sections";
+import { frame, FREE, headings } from "../shared/section-parts";
 
 export const spotlight = defineSection({
   type: "spotlight", name: "Product in detail", allowedIn: FREE, max: 3,

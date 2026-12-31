@@ -9,13 +9,13 @@ import type { foodHero, menuCard, visitUs } from "./sections";
 const line = "inline-flex items-center gap-2";
 const icon = { className: "h-4 w-4 shrink-0", "aria-hidden": true } as const;
 
-export function FoodHero({ section }: SectionProps<typeof foodHero>) {
+export function FoodHero({ section, leading }: SectionProps<typeof foodHero>) {
   const { settings: s, data: { ordering: o } } = section;
   return (
     <Band id={section.id} settings={s} wide label={s.heading || "Welcome"}>
       <div className={clsx("mx-auto grid max-w-(--container) items-center", s.image && "md:grid-cols-2")}>
         <div className="flex flex-col items-start gap-5 px-4 py-10 md:px-6 md:py-16 lg:pr-16">
-          <Heading level={1} size="xl">{s.heading}</Heading>
+          <Heading level={leading ? 1 : 2} size="xl">{s.heading}</Heading>
           {s.text && <p className="max-w-md text-[1.1em] leading-relaxed text-(--quiet)">{s.text}</p>}
           {s.buttonLabel && <SmartLink link={s.buttonLink ?? { href: "#menu", newTab: false }} className="inline-flex min-h-13 items-center rounded-(--r-button) bg-(--c-primary) px-8 font-semibold text-(--c-primary-text)">{s.buttonLabel}</SmartLink>}
           {s.showStatus && o?.fresh && (

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-stores";
 
 /** Phase 1: AC-HOST-01, AC-SEO (canonical, sitemap, robots, noindex). */
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn(), unstable_cache: (load: unknown) => load }));
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 
 import { GET as robots } from "@/app/api/storefront/[subdomain]/robots.txt/route";

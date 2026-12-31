@@ -4,11 +4,7 @@ import { AccessDenied } from "@/components/dashboard/access-denied";
 import { ThemeEditor } from "@/components/dashboard/theme-editor/theme-editor";
 import { loadEditorData } from "@/lib/themes/editor-data";
 import { listThemeVersions } from "@/lib/themes/store-themes";
-import { getManifest } from "@/templates/registry";
-import { SimpleDesign } from "@/components/dashboard/simple-design";
-import { getStorefrontUrl, storefrontHostLabel } from "@/lib/storefront-url";
 
-/** Templates made of sections. The older ones keep the simple form below. */
 async function SectionedEditor({ storeId, templateKey }: { storeId: string; templateKey: string }) {
   const visible = { storeId, status: "ACTIVE" as const, isActive: true, deletedAt: null };
   const [{ theme, choices, library }, versions, templates, product, page, policy] = await Promise.all([
@@ -47,23 +43,5 @@ export default async function CustomizeStorePage({ params }: { params: Promise<{
   if (!ctx.allowed) {
     return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="customize store theme" />;
   }
-  const { store } = ctx;
-  if (getManifest(store.template.key)) return <SectionedEditor storeId={storeId} templateKey={store.template.key} />;
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-extrabold text-neutral-900">Storefront Customiser</h1>
-        <p className="mt-1 text-sm text-neutral-500">
-          The preview shows your unpublished changes. Shoppers see them at{" "}
-          <a href={getStorefrontUrl(store.subdomain)} target="_blank" rel="noreferrer" className="underline">
-            {storefrontHostLabel(store.subdomain)}
-          </a>{" "}
-          only after you publish.
-        </p>
-      </div>
-
-      <SimpleDesign store={store} />
-    </div>
-  );
+  return <SectionedEditor storeId={storeId} templateKey={ctx.store.template.key} />;
 }

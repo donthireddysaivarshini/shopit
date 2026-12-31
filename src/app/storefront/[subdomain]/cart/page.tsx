@@ -15,7 +15,7 @@ import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { storefrontPath } from "@/lib/storefront-url";
-import { isSectioned, loadThemePage } from "@/lib/themes/page";
+import { loadThemePage } from "@/lib/themes/page";
 import { Sections } from "@/templates/shared/render";
 import { Container } from "@/templates/shared/ui";
 
@@ -30,9 +30,9 @@ export default async function CartPage({ params }: { params: Promise<{ subdomain
   const to = (path: string) => storefrontPath(subdomain, path);
   const missing = quote.missingForFreeShippingInPaise;
   const net = quote.totals.itemsInPaise - quote.totals.discountInPaise;
-  // In the fashion template the merchant arranges this page in the editor, as every other page.
-  const theme = isSectioned(store) ? await loadThemePage(store, subdomain, "cart") : null;
-  const show = (theme?.sections.find((s) => s.type === "cart_main")?.settings ?? {}) as { showFreeShippingBar?: boolean; showCoupon?: boolean };
+  // The merchant arranges this page in the editor, as every other page.
+  const theme = await loadThemePage(store, subdomain, "cart");
+  const show = (theme.sections.find((s) => s.type === "cart_main")?.settings ?? {}) as { showFreeShippingBar?: boolean; showCoupon?: boolean };
 
   const content = (
     <div>
@@ -93,7 +93,6 @@ export default async function CartPage({ params }: { params: Promise<{ subdomain
       )}
     </div>
   );
-  if (!theme) return content;
   return (
     <div data-full-width>
       <Sections sections={theme.sections} globals={theme.globals} preview={theme.preview} promises={theme.promises} main={{ cart_main: <Container className="py-8 md:py-12">{content}</Container> }} />

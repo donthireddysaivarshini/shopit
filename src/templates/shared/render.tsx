@@ -8,10 +8,11 @@ import * as classic from "../classic/parts";
 import * as electronics from "../electronics/parts";
 import * as food from "../food/parts";
 import * as minimal from "../minimal/parts";
+import { openingSection } from "./opening";
 import * as home from "./sections/home";
 import { RecentlyViewed } from "./sections/recent";
 
-type Common = { globals: ThemeGlobals; preview: boolean; promises: string[]; /** The product this page is about. */ exclude?: string };
+type Common = { globals: ThemeGlobals; preview: boolean; promises: string[]; /** The product this page is about. */ exclude?: string; /** This section carries the main heading of the page. */ leading?: boolean };
 export type SectionProps<D> = Common & { section: SectionOf<D> };
 
 /** Which component draws which section. Main parts of pages are drawn by their page. */
@@ -42,10 +43,11 @@ const COMPONENTS: Record<string, ComponentType<any>> = {
 };
 
 export function Sections({ sections, main, ...rest }: Common & { sections: RenderedSection[]; main?: Record<string, React.ReactNode> }) {
+  const leading = openingSection(sections)?.id;
   return sections.map((section) => {
     if (main && section.type in main) return <Fragment key={section.id}>{main[section.type]}</Fragment>;
     if (section.empty) return <home.EmptySection key={section.id} id={section.id} name={getManifest(rest.globals.design ?? "fashion")!.sections[section.type].name} />;
     const Component = COMPONENTS[section.type];
-    return Component ? <Component key={section.id} section={section} {...rest} /> : null;
+    return Component ? <Component key={section.id} section={section} leading={section.id === leading} {...rest} /> : null;
   });
 }
