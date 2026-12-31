@@ -15,6 +15,7 @@ const RULES: { table: string; days: number; column: string; and?: string }[] = [
   { table: "WebhookEventLog", days: 90, column: "receivedAt", and: `status <> 'RECEIVED'` },
   // Addresses that refuse mail are not written to again, so these rows stay.
   { table: "NotificationLog", days: 90, column: "createdAt", and: `status NOT IN ('BOUNCED', 'COMPLAINED', 'QUEUED', 'SENDING')` },
+  { table: "ProductAlert", days: 30, column: "notifiedAt" },
   { table: "AbandonedCart", days: 60, column: "updatedAt" },
   { table: "OtpChallenge", days: 1, column: "expiresAt" },
   { table: "PasswordResetToken", days: 1, column: "expiresAt" },

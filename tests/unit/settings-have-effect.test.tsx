@@ -11,12 +11,13 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({}
 vi.mock("next/font/local", async () => ({ default: (await import("../lib/fonts-mock")).default }));
 
 // Shows what the browser remembers; here one product.
-vi.mock("@/templates/fashion/shop-client", async (real) => ({ ...(await real<object>()), RecentlyViewedList: ({ render }: { render: (p: unknown[]) => unknown }) => render([product]) }));
+vi.mock("@/templates/shared/shop-client", async (real) => ({ ...(await real<object>()), RecentlyViewedList: ({ render }: { render: (p: unknown[]) => unknown }) => render([product]) }));
 
 import { defaultSettings } from "@/templates/core/document";
 import type { SettingDef } from "@/templates/core/settings";
-import { fashionManifest, type FashionGlobals } from "@/templates/fashion/manifest";
-import { Sections } from "@/templates/fashion/render";
+import { fashionManifest } from "@/templates/fashion/manifest";
+import type { ThemeGlobals } from "@/templates/shared/globals";
+import { Sections } from "@/templates/shared/render";
 
 const image = { url: "/x.webp", alt: "x", width: 100, height: 100, blurDataUrl: null, position: "50% 50%" };
 const link = { href: "/products", newTab: false };
@@ -35,7 +36,7 @@ const filled = (def: SettingDef): unknown => {
 };
 type Def = { type: string; name: string; settings: readonly SettingDef[]; blocks: readonly { type: string; settings: readonly SettingDef[] }[] };
 const sectionOf = (type: string) => fashionManifest.sections[type] as unknown as Def;
-const globals = Object.fromEntries(fashionManifest.globals.map((g) => [g.id, defaultSettings(g.settings)])) as unknown as FashionGlobals;
+const globals = Object.fromEntries(fashionManifest.globals.map((g) => [g.id, defaultSettings(g.settings)])) as unknown as ThemeGlobals;
 
 /** Every choice of every select and both states of every box, one at a time. */
 function variants(defs: readonly SettingDef[]): Record<string, unknown>[] {

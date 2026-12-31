@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { FashionListing, listingMetadata, redirectOldSlug, requireSectionedStore } from "@/components/storefront/fashion-listing";
+import { ThemeListing, listingMetadata, redirectOldSlug, requireSectionedStore } from "@/components/storefront/theme-listing";
 import { ListingBanner } from "@/components/storefront/listing-banner";
 import { RichText } from "@/components/storefront/rich-text";
 import type { SearchParams } from "@/lib/catalog/listing";
@@ -24,7 +24,7 @@ export default async function CollectionPage({ params, searchParams }: Props) {
   const collection = (await find(store.id, slug)) ?? (await redirectOldSlug(store, subdomain, "COLLECTION", slug));
   const path = storefrontPath(subdomain, `/collections/${slug}`);
   return (
-    <FashionListing
+    <ThemeListing
       store={store} param={subdomain} params={await searchParams} base={{ kind: "collection", id: collection.id }} path={path} heading={collection.name}
       crumbs={[{ name: "Home", href: storefrontPath(subdomain) }, { name: "Collections", href: storefrontPath(subdomain, "/collections") }, { name: collection.name, href: path }]}
       banner={<ListingBanner storeId={store.id} mediaId={collection.imageMediaId} />}

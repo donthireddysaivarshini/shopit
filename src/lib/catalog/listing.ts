@@ -134,7 +134,7 @@ export type ListingContext = {
   defaultSort: ListingSort;
 };
 
-const SIZES = ["xxxs", "xxs", "xs", "s", "m", "l", "xl", "xxl", "2xl", "xxxl", "3xl", "4xl", "5xl", "6xl", "free size", "one size"];
+const SIZES = ["xxxs", "xxs", "xs", "s", "m", "l", "xl", "xxl", "2xl", "xxxl", "3xl", "4xl", "5xl", "6xl", "free size", "one size", "half", "full", "small", "regular", "medium", "large"];
 
 function compareSizes(order: string[]) {
   const own = new Map(order.map((v, i) => [key(v), i]));

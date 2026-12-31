@@ -2,8 +2,8 @@ import Link from "next/link";
 import { getActionStore } from "@/lib/request-store";
 import { isSectioned, loadThemePage } from "@/lib/themes/page";
 import type { SectionOf } from "@/templates/core/define";
-import type { notFoundMain } from "@/templates/fashion/sections";
-import { Heading, Photo } from "@/templates/fashion/ui";
+import type { notFoundMain } from "@/templates/shared/sections";
+import { Heading, Photo } from "@/templates/shared/ui";
 
 /** The words come from the store's design. A page that is not found has no parameters, so the store comes from the host. */
 export default async function StoreNotFound() {

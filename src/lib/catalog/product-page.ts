@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { findProductCards, toResolvedImage } from "@/lib/catalog/product-cards";
+import { CHOICE_GROUPS } from "@/lib/catalog/choices";
 import type { PickerOption, PickerVariant } from "@/lib/catalog/variant-picker";
 import { reviewsAreOn } from "@/lib/review-service";
 import { prisma } from "@/lib/db";
@@ -13,6 +14,7 @@ const include = {
   options: { orderBy: { position: "asc" }, include: { values: { orderBy: { position: "asc" } } } },
   media: { orderBy: { position: "asc" }, include: { media: true, optionValue: { include: { option: true } } } },
   faqs: { orderBy: { sortOrder: "asc" } },
+  modifierGroups: CHOICE_GROUPS,
   sizeChart: true,
   category: { include: { parent: true } },
 } satisfies Prisma.ProductInclude;
@@ -34,11 +36,13 @@ export async function loadProductPage(storeId: string, slug: string, lowStockFro
     product.videoMediaId ? prisma.mediaAsset.findFirst({ where: { id: product.videoMediaId, storeId, kind: "VIDEO" } }) : null,
   ]);
   const held = new Map(holds.map((h) => [h.variantId, h._sum.quantity ?? 0]));
+  /** Before the launch it is shown and cannot be bought, whatever the stock says. */
+  const launched = (!product.launchAt || product.launchAt <= new Date()) && !(product.soldOutUntil && product.soldOutUntil > new Date());
   const unlimited = !product.trackInventory || product.continueSellingOutOfStock;
   const stock = (variantId: string | null, inventory: number) => {
     const free = Math.max(0, inventory - (held.get(variantId) ?? 0));
     // The exact number leaves the server only when the page says "Only 3 left" (SF-PDP-09).
-    return { canBuy: unlimited || free > 0, max: unlimited ? MAX_PER_LINE : Math.min(free, MAX_PER_LINE), left: !unlimited && free > 0 && free <= lowStockFrom ? free : null };
+    return { canBuy: launched && (unlimited || free > 0), max: unlimited ? MAX_PER_LINE : Math.min(free, MAX_PER_LINE), left: !unlimited && free > 0 && free <= lowStockFrom ? free : null };
   };
 
   const variants = product.variants.map((v): PickerVariant => {

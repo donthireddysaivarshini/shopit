@@ -3,7 +3,7 @@ import { storefrontPath } from "@/lib/storefront-url";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { RichText } from "@/components/storefront/rich-text";
-import { FashionTextPage } from "@/components/storefront/fashion-text-page";
+import { ThemeTextPage } from "@/components/storefront/theme-text-page";
 import { isSectioned } from "@/lib/themes/page";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { pageMetadata, plainExcerpt } from "@/lib/storefront-seo";
@@ -38,7 +38,7 @@ export default async function StorefrontPolicyPage({
   if (!policy || !policy.isPublished) notFound();
 
   if (isSectioned(store)) {
-    return <FashionTextPage store={store} param={subdomain} place="policy" title={policy.title} text={policy.contentMd} updatedAt={policy.updatedAt} path={storefrontPath(subdomain, `/policies/${policy.slug}`)} />;
+    return <ThemeTextPage store={store} param={subdomain} place="policy" title={policy.title} text={policy.contentMd} updatedAt={policy.updatedAt} path={storefrontPath(subdomain, `/policies/${policy.slug}`)} />;
   }
 
   return (

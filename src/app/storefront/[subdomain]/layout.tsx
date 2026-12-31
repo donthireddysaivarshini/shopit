@@ -7,7 +7,7 @@ import { storeMetadata } from "@/lib/storefront-seo";
 import type { Metadata } from "next";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { parseStoreTheme, themeCssVars } from "@/lib/theme";
-import { FashionShell } from "@/components/storefront/fashion-shell";
+import { ThemeShell } from "@/components/storefront/theme-shell";
 import { DemoNotice } from "@/components/storefront/demo-notice";
 import { isDemoStore } from "@/lib/demo-stores";
 import { PreviewBridge } from "@/components/storefront/preview-bridge";
@@ -57,11 +57,11 @@ export default async function StorefrontLayout({
   // Templates made of sections bring their own header, menus and footer.
   if (isSectioned(store)) {
     return (
-      <FashionShell store={store} param={subdomain} notice={notice}>
+      <ThemeShell store={store} param={subdomain} notice={notice}>
         {children}
         {!isPreview && <VisitCounter />}
         {tags && <Tags {...tags} param={subdomain} />}
-      </FashionShell>
+      </ThemeShell>
     );
   }
 

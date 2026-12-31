@@ -78,3 +78,7 @@ export function extractAndValidateCustomFields(
   }
   return { values, error: null };
 }
+
+/** Fields that belong to a product: all of the store, or only those of its category and the one above. */
+export const fieldsFor = <F extends Pick<CustomFieldDefinition, "categoryIds">>(definitions: F[], category: { id: string; parentId: string | null } | null): F[] =>
+  definitions.filter((d) => d.categoryIds.length === 0 || (category !== null && (d.categoryIds.includes(category.id) || (category.parentId !== null && d.categoryIds.includes(category.parentId)))));

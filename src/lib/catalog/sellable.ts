@@ -13,11 +13,12 @@ export const SELLABLE_VARIANTS = {
   orderBy: { sortOrder: "asc" },
 } as const;
 
-export type SellableIssue = "NOT_AVAILABLE" | "NOT_LAUNCHED" | "CHOOSE_OPTIONS";
+export type SellableIssue = "NOT_AVAILABLE" | "NOT_LAUNCHED" | "SOLD_OUT_TODAY" | "CHOOSE_OPTIONS";
 
 export const SELLABLE_MESSAGES: Record<SellableIssue, string> = {
   NOT_AVAILABLE: "This item is no longer available.",
   NOT_LAUNCHED: "This item is not on sale yet.",
+  SOLD_OUT_TODAY: "This is sold out for today.",
   CHOOSE_OPTIONS: "Please choose an option, such as size or colour.",
 };
 
@@ -34,6 +35,7 @@ type ProductLike<V extends VariantLike> = {
   deletedAt: Date | null;
   /** Shown before this time, sold after it. */
   launchAt?: Date | null;
+  soldOutUntil?: Date | null;
   priceInPaise: number;
   variants: V[];
 };
@@ -48,6 +50,7 @@ export function resolveSellableLine<V extends VariantLike>(
 ): SellableLine<V> {
   if (!product || !product.isActive || product.deletedAt) return { ok: false, issue: "NOT_AVAILABLE" };
   if (product.launchAt && product.launchAt > new Date()) return { ok: false, issue: "NOT_LAUNCHED" };
+  if (product.soldOutUntil && product.soldOutUntil > new Date()) return { ok: false, issue: "SOLD_OUT_TODAY" };
 
   if (variantId) {
     const variant = product.variants.find((v) => v.id === variantId && v.isActive);

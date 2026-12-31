@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { checkPagePermission } from "@/lib/dal";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
-import { getCategoryChoices, getOptionPresets, getPhotoLibrary } from "@/lib/catalog/form-data";
+import { getCategoryChoices, getChoiceGroupNames, getOptionPresets, getPhotoLibrary } from "@/lib/catalog/form-data";
 import { ProductForm } from "@/components/dashboard/product-form";
 
 export default async function EditProductPage({
@@ -16,7 +16,7 @@ export default async function EditProductPage({
     return <AccessDenied storeId={storeId} role={ctx.role} requiredPermissionLabel="edit products" />;
   }
 
-  const [product, customFieldDefinitions, categories, collections, sizeCharts, library, presets] = await Promise.all([
+  const [product, customFieldDefinitions, categories, collections, sizeCharts, library, presets, choiceGroups] = await Promise.all([
     prisma.product.findUnique({
       where: { id: productId, storeId },
       include: {
@@ -26,6 +26,7 @@ export default async function EditProductPage({
         options: { orderBy: { position: "asc" }, include: { values: { orderBy: { position: "asc" } } } },
         faqs: { orderBy: { sortOrder: "asc" } },
         collections: true,
+        modifierGroups: { orderBy: { sortOrder: "asc" }, select: { groupId: true } },
       },
     }),
     prisma.customFieldDefinition.findMany({ where: { storeId, scope: "PRODUCT" }, orderBy: { sortOrder: "asc" } }),
@@ -34,6 +35,7 @@ export default async function EditProductPage({
     prisma.sizeChart.findMany({ where: { storeId }, orderBy: { name: "asc" } }),
     getPhotoLibrary(storeId),
     getOptionPresets(storeId),
+    getChoiceGroupNames(storeId),
   ]);
   if (!product || product.deletedAt) notFound();
 
@@ -61,6 +63,8 @@ export default async function EditProductPage({
           sizeCharts={sizeCharts}
           library={library}
           presets={presets}
+          template={ctx.store.template.key}
+          choiceGroups={choiceGroups}
         />
       </div>
     </div>

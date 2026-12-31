@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { CustomFieldDefinition } from "@/generated/prisma/client";
 import { fieldFormName, parseCustomFieldValues, type CustomFieldValues } from "@/lib/custom-fields";
 import { Input, Label } from "@/components/ui/input";
@@ -15,10 +16,13 @@ export function DynamicCustomFields({
 
   return (
     <div className="space-y-4">
-      {definitions.map((def) => {
+      {definitions.map((def, i) => {
+        const heading = def.groupName && def.groupName !== definitions[i - 1]?.groupName ? <p className="border-t border-neutral-200 pt-4 text-sm font-semibold">{def.groupName}</p> : null;
         const name = fieldFormName(def.key);
         const currentValue = current[def.key];
+        const unit = def.unit ? ` (${def.unit})` : "";
 
+        const field = (() => {
         if (def.fieldType === "BOOLEAN") {
           return (
             <label key={def.id} className="flex items-center gap-2 text-sm text-neutral-700">
@@ -99,18 +103,21 @@ export function DynamicCustomFields({
         return (
           <div key={def.id}>
             <Label htmlFor={name}>
-              {def.label}
+              {def.label}{unit}
               {def.required && <span className="text-neutral-900"> *</span>}
             </Label>
             <Input
               id={name}
               name={name}
               type={def.fieldType === "NUMBER" ? "number" : "text"}
+              step={def.fieldType === "NUMBER" ? "any" : undefined}
               defaultValue={currentValue !== undefined ? String(currentValue) : ""}
               required={def.required}
             />
           </div>
         );
+        })();
+        return <Fragment key={def.id}>{heading}{field}</Fragment>;
       })}
     </div>
   );

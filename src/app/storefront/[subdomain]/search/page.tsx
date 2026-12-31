@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { requireSectionedStore } from "@/components/storefront/fashion-listing";
+import { requireSectionedStore } from "@/components/storefront/theme-listing";
 import { listingQuery, parseListingParams, type SearchParams } from "@/lib/catalog/listing";
 import { cleanSearch, getListing } from "@/lib/catalog/listing-data";
 import { findProductCards } from "@/lib/catalog/product-cards";
@@ -8,9 +8,10 @@ import { storefrontPath } from "@/lib/storefront-url";
 import { loadThemePage } from "@/lib/themes/page";
 import type { SectionOf } from "@/templates/core/define";
 import { TrackOnOpen } from "@/components/storefront/track-event";
-import { ListingView } from "@/templates/fashion/listing";
-import type { searchMain } from "@/templates/fashion/sections";
-import { Container, Heading, ProductGrid } from "@/templates/fashion/ui";
+import { ListingView } from "@/templates/shared/listing";
+import type { searchMain } from "@/templates/shared/sections";
+import { ProductGrid } from "@/templates/shared/cards";
+import { Container, Heading } from "@/templates/shared/ui";
 
 type Props = { params: Promise<{ subdomain: string }>; searchParams: Promise<SearchParams> };
 

@@ -1,10 +1,14 @@
-import type { ProductCardData, ResolvedLink, ResolvedSettings, SettingDef } from "./settings";
+import type { OrderingInfo, ProductCardData, ResolvedCategory, ResolvedLink, ResolvedSettings, SettingDef } from "./settings";
 
 export const PAGE_TEMPLATES = ["home", "collection", "product", "search", "cart", "page", "policy", "notFound"] as const;
 export type PageTemplateKey = (typeof PAGE_TEMPLATES)[number];
 export const GROUPS = ["header", "footer"] as const;
 export type GroupKey = (typeof GROUPS)[number];
 export type PlaceKey = PageTemplateKey | GroupKey;
+
+/** The templates there are. The name also says how shared parts draw themselves. */
+export const DESIGNS = ["fashion", "classic", "minimal", "bold", "food", "electronics"] as const;
+export type DesignKey = (typeof DESIGNS)[number];
 
 export type BlockDef = { type: string; name: string; max: number; settings: readonly SettingDef[] };
 
@@ -13,6 +17,16 @@ export type ProductQuery =
   | { source: "collection"; collection: string; limit: number }
   | { source: "newest" | "best_selling" | "on_sale"; limit: number }
   | { source: "manual"; productIds: readonly string[]; limit: number };
+
+/** Facts of the store a section shows besides products: loaded once, never typed in by the merchant. */
+export type SectionNeed = "menu" | "brands" | "ordering" | "catalog";
+export type SectionData = {
+  menu?: { category: ResolvedCategory; description: string; products: ProductCardData[] }[];
+  brands?: { name: string; href: string; count: number }[];
+  ordering?: OrderingInfo;
+  /** Address of the list of all products. */
+  catalog?: string;
+};
 
 export type StoredSettings = Record<string, unknown>;
 
@@ -29,6 +43,9 @@ export type SectionDef<S extends readonly SettingDef[] = readonly SettingDef[], 
   blocks: B;
   /** Blocks a new section starts with. */
   startWith?: readonly { type: B[number]["type"]; settings?: StoredSettings }[];
+  needs?: readonly SectionNeed[];
+  /** Its setting "categories" may be empty: then the top categories with a photo are shown. */
+  defaultCategories?: true;
   products?: (settings: StoredSettings) => ProductQuery | null;
   /** Nothing to show: hidden from shoppers, a placeholder in the editor. */
   isEmpty?: (section: ResolvedSection<S, B>) => boolean;
@@ -47,6 +64,7 @@ export type ResolvedSection<S extends readonly SettingDef[] = readonly SettingDe
   settings: ResolvedSettings<S>;
   blocks: ResolvedBlock<B>[];
   products: ProductCardData[];
+  data: SectionData;
   /** The page that lists all products of the section's source. */
   sourceLink: ResolvedLink | null;
 };
@@ -65,7 +83,7 @@ export type SettingsGroup = { id: string; label: string; settings: readonly Sett
 export type Migration = { from: number; up: (document: Record<string, unknown>) => Record<string, unknown> };
 
 export type TemplateManifest = {
-  key: string;
+  key: DesignKey;
   name: string;
   schemaVersion: number;
   globals: readonly SettingsGroup[];

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { createSystemMenusTx } from "@/lib/navigation";
+import { addSpecSetTx, FIRST_SPEC_SET } from "@/lib/catalog/spec-sets";
 import { ensureStoreThemeTx } from "@/lib/themes/store-themes";
 import { createSystemCollectionsTx } from "@/lib/catalog/collections";
 import { ForbiddenError, requireUser, requireStorePermission } from "@/lib/dal";
@@ -65,15 +66,9 @@ export async function createStoreAction(_prevState: FormState, formData: FormDat
     await createSystemCollectionsTx(tx, created.id);
     await createSystemMenusTx(tx, created.id);
     await ensureStoreThemeTx(tx, created.id, template.key);
-    if (template.key === "fashion") {
-      // Shown as "Fabric & care" on the product page; ordinary fields the merchant can change or delete.
-      await tx.customFieldDefinition.createMany({
-        data: [
-          { storeId: created.id, scope: "PRODUCT", key: "fabric", label: "Fabric", fieldType: "TEXT", sortOrder: 0 },
-          { storeId: created.id, scope: "PRODUCT", key: "care_instructions", label: "Care instructions", fieldType: "TEXTAREA", sortOrder: 1 },
-        ],
-      });
-    }
+    // Details that fit what is sold: fabric, diet, warranty. Ordinary fields the merchant can change or delete.
+    const firstFields = FIRST_SPEC_SET[template.key];
+    if (firstFields) await addSpecSetTx(tx, created.id, firstFields, null);
     await tx.storeMember.create({
       data: { storeId: created.id, userId: user.id, role: "OWNER", isActive: true },
     });

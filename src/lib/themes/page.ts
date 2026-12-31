@@ -8,11 +8,13 @@ import { getStorePromises } from "@/lib/store-promises";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { storefrontPath } from "@/lib/storefront-url";
 import { resolvePlaces, type RenderedSection } from "@/lib/themes/resolve";
+import { toOrderingInfo } from "@/lib/themes/section-data";
+import { readOrderingSettings } from "@/lib/store-settings";
 import { getThemeDocument } from "@/lib/themes/store-themes";
 import { getWishlist } from "@/lib/wishlist";
 import type { PageTemplateKey } from "@/templates/core/define";
-import type { FashionGlobals } from "@/templates/fashion/manifest";
-import type { FrameData } from "@/templates/fashion/layout";
+import type { ThemeGlobals } from "@/templates/shared/globals";
+import type { FrameData } from "@/templates/shared/layout";
 import { getManifest } from "@/templates/registry";
 
 type Store = NonNullable<Awaited<ReturnType<typeof getStoreByParam>>>;
@@ -27,7 +29,7 @@ async function load<P extends PageTemplateKey | "header" | "footer">(store: Stor
   const preview = isPreviewParam(param);
   const document = await documentFor(store.id, store.template.key, preview ? "DRAFT" : "PUBLISHED");
   const resolved = await resolvePlaces(getManifest(store.template.key)!, document, places, { store, subdomainParam: param, preview });
-  return { preview, sections: resolved.sections as Record<P, RenderedSection[]>, globals: resolved.globals as unknown as FashionGlobals };
+  return { preview, sections: resolved.sections as Record<P, RenderedSection[]>, globals: resolved.globals as unknown as ThemeGlobals };
 }
 
 /** The sections of one page. */
@@ -61,7 +63,7 @@ export async function loadThemeFrame(store: Store, param: string) {
   const frame: FrameData = {
     storeId: store.id,
     storeName: store.name,
-    paths: { home: path("/"), search: path("/search"), suggest: path("/api/search/suggest"), account: path("/account"), wishlist: path("/wishlist"), cart: path("/cart"), track: path("/track"), contact: path("/contact") },
+    paths: { home: path("/"), search: path("/search"), suggest: path("/api/search/suggest"), account: path("/account"), wishlist: path("/wishlist"), cart: path("/cart"), track: path("/track"), contact: path("/contact"), compare: path("/compare") },
     signedIn: Boolean(session),
     cartCount: cart.reduce((sum, item) => sum + item.quantity, 0),
     wishlistCount: wishlist.length,
@@ -70,6 +72,7 @@ export async function loadThemeFrame(store: Store, param: string) {
     seller: { legalName: profile?.businessLegalName ?? null, gstin: profile?.gstin ?? null },
     whatsappNumber: profile?.whatsappNumber ?? null,
     paymentMethods: [...new Set(payments.flatMap((p) => PAYMENT_NAMES[p.provider] ?? []))],
+    ordering: store.template.key === "food" ? toOrderingInfo(readOrderingSettings(store.settings), profile) : null,
     mustShowPoweredBy: !(plan && isSubscriptionEntitledNow(plan) && parseEntitlements(plan.plan.entitlements).removePoweredBy),
   };
   return { ...theme, frame, wishlist };

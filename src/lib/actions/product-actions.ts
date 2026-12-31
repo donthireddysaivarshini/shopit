@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { logActivity } from "@/lib/audit";
 import { assertEntitlement, EntitlementError } from "@/lib/entitlements";
-import { extractAndValidateCustomFields } from "@/lib/custom-fields";
+import { extractAndValidateCustomFields, fieldsFor } from "@/lib/custom-fields";
 import { refreshStoreCollections } from "@/lib/catalog/collections";
 import { readProductForm } from "@/lib/catalog/product-input";
 import {
@@ -29,7 +29,9 @@ async function readForm(storeId: string, formData: FormData) {
   const { input, error } = readProductForm(formData);
   if (error !== null) throw new ProductSaveError(error);
   const definitions = await prisma.customFieldDefinition.findMany({ where: { storeId, scope: "PRODUCT" } });
-  const { values, error: fieldError } = extractAndValidateCustomFields(formData, definitions);
+  // A laptop is not asked for the camera of a phone, and a required field of another category does not block it.
+  const category = input.fields.categoryId ? await prisma.category.findFirst({ where: { id: input.fields.categoryId, storeId }, select: { id: true, parentId: true } }) : null;
+  const { values, error: fieldError } = extractAndValidateCustomFields(formData, fieldsFor(definitions, category));
   if (fieldError) throw new ProductSaveError(fieldError);
   return { input, customFields: values };
 }

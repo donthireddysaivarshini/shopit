@@ -57,7 +57,10 @@ export async function anonymiseCustomerTx(tx: Prisma.TransactionClient, customer
   await tx.wishlistItem.deleteMany({ where: own });
   await tx.cart.deleteMany({ where: own });
   await tx.customerIdentity.deleteMany({ where: own });
-  if (customer.emailNormalized) await tx.newsletterSubscriber.deleteMany({ where: { storeId: customer.storeId, email: customer.emailNormalized } });
+  if (customer.emailNormalized) {
+    await tx.newsletterSubscriber.deleteMany({ where: { storeId: customer.storeId, email: customer.emailNormalized } });
+    await tx.productAlert.deleteMany({ where: { storeId: customer.storeId, email: customer.emailNormalized } });
+  }
   // The opinion stays, the person behind it does not.
   await tx.reviewMedia.deleteMany({ where: { review: own } });
   await tx.review.updateMany({ where: own, data: { authorName: "Customer", authorLocation: null } });

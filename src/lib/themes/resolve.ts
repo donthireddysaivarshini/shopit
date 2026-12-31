@@ -5,8 +5,9 @@ import { formatPaise } from "@/lib/money";
 import { loadMenus } from "@/lib/navigation";
 import { reviewsAreOn } from "@/lib/review-service";
 import { storefrontPath } from "@/lib/storefront-url";
+import { loadSectionData } from "@/lib/themes/section-data";
 import { placeList } from "@/templates/core/document";
-import type { BlockDef, PlaceKey, ProductQuery, ResolvedBlock, ResolvedSection, StoredSettings, TemplateManifest, ThemeDocument } from "@/templates/core/define";
+import type { BlockDef, DesignKey, PlaceKey, ProductQuery, ResolvedBlock, ResolvedSection, SectionData, SectionNeed, StoredSettings, TemplateManifest, ThemeDocument } from "@/templates/core/define";
 import { buildMenuTree, type MenuTreeNode } from "@/templates/core/menu-tree";
 import type { ImageValue, LinkValue, MenuNode, ProductCardData, ResolvedCategory, ResolvedCollection, ResolvedImage, ResolvedLink, SettingDef } from "@/templates/core/settings";
 
@@ -29,7 +30,7 @@ export async function resolvePlaces<P extends PlaceKey>(
   document: ThemeDocument,
   places: readonly P[],
   context: { store: ThemeStore; subdomainParam: string; preview: boolean }
-): Promise<{ globals: Record<string, StoredSettings>; sections: Record<P, RenderedSection[]> }> {
+): Promise<{ globals: Record<string, StoredSettings> & { design: DesignKey }; sections: Record<P, RenderedSection[]> }> {
   const { store, subdomainParam, preview } = context;
   const storeId = store.id;
   const path = (to: string) => storefrontPath(subdomainParam, to);
@@ -64,6 +65,7 @@ export async function resolvePlaces<P extends PlaceKey>(
   const queries = new Map<string, ProductQuery>();
   let wantsDefaultCategories = false;
   let wantsReviews = false;
+  const needs = new Set<SectionNeed>();
   for (const group of manifest.globals) collect(group.settings, document.settings[group.id]);
   for (const place of places) {
     for (const section of Object.values(placeList(document, place).sections)) {
@@ -76,7 +78,8 @@ export async function resolvePlaces<P extends PlaceKey>(
         queries.set(JSON.stringify(query), query);
         if (query.source === "collection") ids.collections.add(query.collection);
       }
-      if (section.type === "category_circles" && (section.settings.categories as string[]).length === 0) wantsDefaultCategories = true;
+      if (def.defaultCategories && (section.settings.categories as string[]).length === 0) wantsDefaultCategories = true;
+      for (const need of def.needs ?? []) needs.add(need);
       if (section.type === "testimonials" && section.settings.source === "reviews") wantsReviews = true;
     }
   }
@@ -131,6 +134,8 @@ export async function resolvePlaces<P extends PlaceKey>(
       ? prisma.category.findMany({ where: { storeId, isVisible: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true, slug: true, parentId: true } })
       : [],
   ]);
+
+  const data: SectionData = needs.size > 0 ? await loadSectionData(storeId, subdomainParam, needs) : {};
 
   // 3. Replace ids by data
   const mediaById = new Map(media.map((m) => [m.id, m]));
@@ -209,11 +214,12 @@ export async function resolvePlaces<P extends PlaceKey>(
       const def = manifest.sections[instance.type];
       const query: ProductQuery | null = def.products?.(instance.settings) ?? null;
       const settings = resolveSettings(def.settings, instance.settings);
-      if (instance.type === "category_circles" && (instance.settings.categories as string[]).length === 0) settings.categories = defaultCategories.map(toCategory);
+      if (def.defaultCategories && (instance.settings.categories as string[]).length === 0) settings.categories = defaultCategories.map(toCategory);
       const section = {
         id,
         type: instance.type,
         settings,
+        data: Object.fromEntries((def.needs ?? []).map((need) => [need, data[need]])),
         blocks: (instance.blockOrder ?? []).flatMap((blockId) => {
           const block = instance.blocks![blockId];
           if (block.disabled) return [];
@@ -236,7 +242,7 @@ export async function resolvePlaces<P extends PlaceKey>(
   };
 
   return {
-    globals: Object.fromEntries(manifest.globals.map((g) => [g.id, resolveSettings(g.settings, document.settings[g.id])])),
+    globals: { ...Object.fromEntries(manifest.globals.map((g) => [g.id, resolveSettings(g.settings, document.settings[g.id])])), design: manifest.key } as Record<string, StoredSettings> & { design: DesignKey },
     sections: Object.fromEntries(places.map((place) => [place, resolvePlace(place)])) as Record<P, RenderedSection[]>,
   };
 }

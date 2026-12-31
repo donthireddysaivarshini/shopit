@@ -13,6 +13,8 @@ export type ListingBase =
 
 type RawRow = {
   id: string; price: number; mrp: number | null; brand: string | null; categoryId: string | null; publishedAt: Date | null; salesCount: number;
+  /** Not launched yet, or finished for today. */
+  waiting: boolean;
   untracked: boolean; inventory: number; customFields: unknown; variants: { id: string; o: Record<string, string> | null; n: string; v: string; p: number | null; a: number; m: number | null; i: number }[] | null;
 };
 
@@ -44,6 +46,7 @@ export async function loadListingRows(storeId: string, base: ListingBase, fieldK
   const [rows, holds] = await Promise.all([
     prisma.$queryRaw<RawRow[]>`
       SELECT p.id, p."priceInPaise" AS price, p."mrpInPaise" AS mrp, p.brand, p."categoryId", p."publishedAt", p."salesCount", p.inventory, p."customFields",
+        (COALESCE(p."launchAt" > now(), false) OR COALESCE(p."soldOutUntil" > now(), false)) AS waiting,
         (NOT p."trackInventory" OR p."continueSellingOutOfStock") AS untracked,
         (SELECT json_agg(json_build_object('id', v.id, 'o', v."optionValues", 'n', v."optionName", 'v', v."optionValue", 'p', v."priceInPaise", 'a', v."priceAdjustmentInPaise", 'm', v."mrpInPaise", 'i', v.inventory))
            FROM "ProductVariant" v WHERE v."productId" = p.id AND v."isActive") AS variants
@@ -62,12 +65,12 @@ export async function loadListingRows(storeId: string, base: ListingBase, fieldK
     const fields = p.customFields && typeof p.customFields === "object" ? (p.customFields as Record<string, unknown>) : {};
     return {
       id: p.id, price: p.price, mrp: p.mrp, brand: p.brand, categoryId: p.categoryId, salesCount: p.salesCount, publishedAt: p.publishedAt?.getTime() ?? 0,
-      available: p.untracked || p.inventory - (held.get(`${p.id}:`) ?? 0) > 0,
+      available: !p.waiting && (p.untracked || p.inventory - (held.get(`${p.id}:`) ?? 0) > 0),
       variants: (p.variants ?? []).map((v) => {
         const options = v.o && Object.keys(v.o).length > 0 ? v.o : { [v.n]: v.v };
         return {
           options: Object.fromEntries(Object.entries(options).map(([name, value]) => [optionGroup(name), String(value)])),
-          price: v.p ?? p.price + v.a, mrp: v.m ?? p.mrp, available: p.untracked || v.i - (held.get(`${p.id}:${v.id}`) ?? 0) > 0,
+          price: v.p ?? p.price + v.a, mrp: v.m ?? p.mrp, available: !p.waiting && (p.untracked || v.i - (held.get(`${p.id}:${v.id}`) ?? 0) > 0),
         };
       }),
       fields: Object.fromEntries(fieldKeys.filter((k) => typeof fields[k] === "string" && fields[k]).map((k) => [k, String(fields[k])])),

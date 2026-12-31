@@ -16,7 +16,7 @@ const FIELD_TYPES = [
   { value: "COLOR_SWATCH", label: "Color swatch" },
 ] as const;
 
-export function CustomFieldBuilderForm({ storeId, scope }: { storeId: string; scope: "PRODUCT" | "STORE" }) {
+export function CustomFieldBuilderForm({ storeId, scope, groups = [], categories = [] }: { storeId: string; scope: "PRODUCT" | "STORE"; groups?: string[]; categories?: { id: string; name: string }[] }) {
   const boundAction = createCustomFieldDefinitionAction.bind(null, storeId, scope);
   const [state, formAction, pending] = useActionState(boundAction, initialState);
   const [fieldType, setFieldType] = useState<(typeof FIELD_TYPES)[number]["value"]>("TEXT");
@@ -60,6 +60,26 @@ export function CustomFieldBuilderForm({ storeId, scope }: { storeId: string; sc
             className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
           />
         </div>
+      )}
+
+      {scope === "PRODUCT" && (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="groupName">Group in the specifications (optional)</Label>
+              <Input id="groupName" name="groupName" maxLength={60} list="field-groups" placeholder="Display" />
+              <datalist id="field-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
+            </div>
+            {(fieldType === "NUMBER" || fieldType === "TEXT") && <div><Label htmlFor="unit">Unit (optional)</Label><Input id="unit" name="unit" maxLength={12} placeholder="GB, cm, hours" /></div>}
+          </div>
+          {categories.length > 0 && (
+            <fieldset>
+              <legend className="mb-1 text-sm font-medium">Only for these categories (none: for all products)</legend>
+              <div className="flex flex-wrap gap-x-5">{categories.map((c) => <label key={c.id} className="flex min-h-9 items-center gap-2 text-sm"><input type="checkbox" name="categoryIds" value={c.id} /> {c.name}</label>)}</div>
+            </fieldset>
+          )}
+          <label className="flex items-center gap-2 text-sm text-neutral-700"><input type="checkbox" name="isHighlight" /> Important: show it on product cards and next to the price</label>
+        </>
       )}
 
       <label className="flex items-center gap-2 text-sm text-neutral-700">

@@ -19,6 +19,24 @@ export async function getRecentlyViewedAction(param: string, ids: string[]): Pro
 
 const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email("Enter a valid email address."));
 
+/** "Tell me when I can buy it". The same answer for a known address, so nobody learns who asked before. */
+export async function notifyMeAction(param: string, productId: string, rawEmail: string): Promise<{ error: string | null }> {
+  const target = await getActionStore(param);
+  if (target && isDemoStore(target.store.subdomain)) return { error: "This is a demo shop, so your address was not saved." };
+  if (!target || target.isPreview) return { error: STORE_UNAVAILABLE };
+  const email = emailSchema.safeParse(rawEmail);
+  if (!email.success) return { error: email.error.issues[0].message };
+  if (!(await allowAttempt("notify-me", { limit: 10, windowSeconds: 3600 }))) return { error: TOO_MANY };
+  const product = await prisma.product.findFirst({ where: { id: String(productId), storeId: target.storeId, status: "ACTIVE", isActive: true, deletedAt: null }, select: { id: true } });
+  if (!product) return { error: "This product is no longer available." };
+  await prisma.productAlert.upsert({
+    where: { productId_email: { productId: product.id, email: email.data } },
+    create: { storeId: target.storeId, productId: product.id, email: email.data },
+    update: { notifiedAt: null },
+  });
+  return { error: null };
+}
+
 /** The answer is the same for a new and a known address, so nobody can find out who signed up (SF-HOME-06). */
 export async function subscribeNewsletterAction(param: string, rawEmail: string): Promise<{ error: string | null }> {
   const target = await getActionStore(param);

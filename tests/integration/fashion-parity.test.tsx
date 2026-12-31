@@ -27,9 +27,10 @@ import { loadProductPage } from "@/lib/catalog/product-page";
 import { detectVideoMime, removeVideoPlace } from "@/lib/storage";
 import { getThemeForEditing, publishTheme, saveThemeDraft } from "@/lib/themes/store-themes";
 import { resolvePlaces } from "@/lib/themes/resolve";
-import { fashionManifest, type FashionGlobals } from "@/templates/fashion/manifest";
-import { BrandTimeline, Testimonials } from "@/templates/fashion/sections/home";
-import { ProductCard } from "@/templates/fashion/ui";
+import { fashionManifest } from "@/templates/fashion/manifest";
+import type { ThemeGlobals } from "@/templates/shared/globals";
+import { BrandTimeline, Testimonials } from "@/templates/shared/sections/home";
+import { ProductCard } from "@/templates/shared/cards";
 
 const mp4 = (extra = "") => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(12), Buffer.from(extra, "latin1"), Buffer.alloc(64)]);
 const props = (node: ReactNode) => (isValidElement(node) ? ((node as ReactElement<{ children?: ReactNode; [key: string]: unknown }>).props) : {});
@@ -67,7 +68,7 @@ describe("The fashion template against the reference shop", () => {
     await prisma.productCollection.createMany({ data: rows.slice(0, 3).map((p, position) => ({ productId: p.id, collectionId: best.id, position })) });
     const cards = await findProductCards(a, fx.storeA.subdomain, { take: 9 });
     const card = { showBadges: true, imageRatio: "3/4" };
-    const badge = (name: string) => renderToStaticMarkup(<ProductCard product={cards.find((c) => c.name === name)!} globals={{ productCard: card } as unknown as FashionGlobals} />).match(/<span class="absolute top-0[^>]*>([^<]*)</)?.[1];
+    const badge = (name: string) => renderToStaticMarkup(<ProductCard product={cards.find((c) => c.name === name)!} globals={{ productCard: card } as unknown as ThemeGlobals} />).match(/<span class="absolute top-0[^>]*>([^<]*)</)?.[1];
     expect(["Gone", "Fresh", "Loved", "Cheap"].map(badge)).toEqual(["Sold out", "New", "Bestseller", "10% off"]);
   });
 

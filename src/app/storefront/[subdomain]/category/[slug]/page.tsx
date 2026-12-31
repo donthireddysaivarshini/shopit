@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { FashionListing, listingMetadata, redirectOldSlug, requireSectionedStore } from "@/components/storefront/fashion-listing";
+import { ThemeListing, listingMetadata, redirectOldSlug, requireSectionedStore } from "@/components/storefront/theme-listing";
 import { ListingBanner } from "@/components/storefront/listing-banner";
 import { RichText } from "@/components/storefront/rich-text";
 import type { SearchParams } from "@/lib/catalog/listing";
@@ -30,7 +30,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const category = (await find(store.id, slug)) ?? (await redirectOldSlug(store, subdomain, "CATEGORY", slug));
   const to = (s: string) => storefrontPath(subdomain, `/category/${s}`);
   return (
-    <FashionListing
+    <ThemeListing
       store={store} param={subdomain} params={await searchParams} base={{ kind: "category", ids: [category.id, ...category.children.map((c) => c.id)] }} path={to(slug)} heading={category.name}
       crumbs={[{ name: "Home", href: storefrontPath(subdomain) }, ...(category.parent ? [{ name: category.parent.name, href: to(category.parent.slug) }] : []), { name: category.name, href: to(slug) }]}
       banner={<ListingBanner storeId={store.id} mediaId={category.imageMediaId} />}

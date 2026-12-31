@@ -15,6 +15,9 @@ export async function getOptionPresets(storeId: string) {
   return presets.map((p) => ({ id: p.id, name: p.name, values: p.values as { value: string; swatchHex?: string }[] }));
 }
 
+/** Choices a dish or product can offer. */
+export const getChoiceGroupNames = (storeId: string) => prisma.modifierGroup.findMany({ where: { storeId }, orderBy: { sortOrder: "asc" }, select: { id: true, name: true } });
+
 /** Categories as a flat list for a select box: each parent followed by its children. */
 export async function getCategoryChoices(storeId: string) {
   const all = await prisma.category.findMany({
@@ -25,7 +28,7 @@ export async function getCategoryChoices(storeId: string) {
   return all
     .filter((c) => !c.parentId)
     .flatMap((parent) => [
-      { id: parent.id, name: parent.name },
-      ...all.filter((c) => c.parentId === parent.id).map((c) => ({ id: c.id, name: `${parent.name} › ${c.name}` })),
+      { id: parent.id, name: parent.name, parentId: null as string | null },
+      ...all.filter((c) => c.parentId === parent.id).map((c) => ({ id: c.id, name: `${parent.name} › ${c.name}`, parentId: c.parentId })),
     ]);
 }

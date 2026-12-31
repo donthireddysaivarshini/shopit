@@ -7,7 +7,7 @@ import { SELLABLE_PRODUCT_WHERE } from "@/lib/catalog/sellable";
 import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { findProductCards } from "@/lib/catalog/product-cards";
 import { isSectioned, loadThemePage } from "@/lib/themes/page";
-import { ProductGrid as FashionGrid } from "@/templates/fashion/ui";
+import { ProductGrid as ThemeGrid } from "@/templates/shared/cards";
 import { getWishlist } from "@/lib/wishlist";
 import { ProductGrid } from "@/components/storefront/discovery/product-grid";
 
@@ -25,7 +25,7 @@ export default async function WishlistPage({ params }: { params: Promise<{ subdo
       return (
         <div>
           <h1 className="mb-8 text-2xl font-semibold">Your wishlist</h1>
-          <FashionGrid products={cards.sort((a, b) => ids.indexOf(b.id) - ids.indexOf(a.id))} globals={globals} />
+          <ThemeGrid products={cards.sort((a, b) => ids.indexOf(b.id) - ids.indexOf(a.id))} globals={globals} />
         </div>
       );
     }

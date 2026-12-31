@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { FashionListing, listingMetadata, requireSectionedStore } from "@/components/storefront/fashion-listing";
+import { ThemeListing, listingMetadata, requireSectionedStore } from "@/components/storefront/theme-listing";
 import type { SearchParams } from "@/lib/catalog/listing";
 import { storefrontPath } from "@/lib/storefront-url";
 
@@ -14,7 +14,7 @@ export default async function AllProductsPage({ params, searchParams }: Props) {
   const store = await requireSectionedStore(subdomain);
   const path = storefrontPath(subdomain, "/products");
   return (
-    <FashionListing
+    <ThemeListing
       store={store} param={subdomain} params={await searchParams} base={{ kind: "all" }} path={path} heading="All products"
       crumbs={[{ name: "Home", href: storefrontPath(subdomain) }, { name: "All products", href: path }]} emptyText="No products here yet."
     />

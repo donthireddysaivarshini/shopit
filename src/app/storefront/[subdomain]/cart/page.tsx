@@ -16,8 +16,8 @@ import { getStoreByParam } from "@/lib/store-resolution";
 import { PRIVATE_PAGE } from "@/lib/storefront-seo";
 import { storefrontPath } from "@/lib/storefront-url";
 import { isSectioned, loadThemePage } from "@/lib/themes/page";
-import { Sections } from "@/templates/fashion/render";
-import { Container } from "@/templates/fashion/ui";
+import { Sections } from "@/templates/shared/render";
+import { Container } from "@/templates/shared/ui";
 
 export const metadata = { ...PRIVATE_PAGE, title: "Your cart" };
 

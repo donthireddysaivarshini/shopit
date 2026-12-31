@@ -80,9 +80,10 @@ export async function bookShipment(storeId: string, shipmentId: string, actor: A
     const now = await lockOrderTx(tx, storeId, order.id);
     const { count } = await tx.shipment.updateMany({ where: { id: shipmentId, status: "PENDING" }, data: { status: "BOOKED", awbNumber: booked.awbNumber, courierName: booked.courierName, labelUrl: booked.labelUrl, rawResponse: booked.raw as object | undefined } });
     if (count === 0) return; // the worker was faster
-    const message = `Packed for ${booked.courierName}${booked.awbNumber && `, tracking number ${booked.awbNumber}`}.`;
+    const pickup = now.fulfilmentType === "PICKUP";
+    const message = pickup ? "Your order is ready to collect." : `Packed for ${booked.courierName}${booked.awbNumber && `, tracking number ${booked.awbNumber}`}.`;
     await tx.shipmentEvent.create({ data: { shipmentId, status: "BOOKED", message } });
-    await addOrderEventTx(tx, now, { type: "SHIPMENT_CREATED", message, actor, visible: true, metadata: { shipmentId } });
+    await addOrderEventTx(tx, now, { type: "SHIPMENT_CREATED", message, actor, visible: true, metadata: { shipmentId, pickup } });
     await tx.order.update({ where: { id: order.id }, data: { courierName: booked.courierName, trackingNumber: booked.awbNumber } });
     await refreshFulfillmentTx(tx, order.id, actor);
     await tryIssueInvoiceTx(tx, storeId, order.id, actor);

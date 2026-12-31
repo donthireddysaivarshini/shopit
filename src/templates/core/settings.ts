@@ -26,6 +26,7 @@ export type SettingDef<Id extends string = string> =
 export const FONT_KEYS = [
   "jost", "dm-sans", "playfair-display", "poppins", "inter", "lato", "montserrat", "nunito-sans",
   "work-sans", "cormorant-garamond", "lora", "libre-baskerville", "marcellus", "karla",
+  "anton", "space-grotesk",
 ] as const;
 export type FontKey = (typeof FONT_KEYS)[number];
 
@@ -161,6 +162,25 @@ export type ProductCardData = {
   images: ResolvedImage[];
   swatches: { name: string; hex: string }[];
   rating: { average: number; count: number } | null;
+  categoryId: string | null;
+  brand: string | null;
+  shortDescription: string | null;
+  /** The few specifications the merchant marked as important. */
+  highlights: { label: string; value: string }[];
+  /** "Veg", "Non-veg", "Egg" or "Vegan" for food. */
+  diet: string | null;
+  /** Not for sale before this time. */
+  launchAt: string | null;
+  /** Nothing to choose: one click puts it into the bag. */
+  quickAdd: boolean;
+};
+
+/** Opening state and place of a shop that cooks to order. */
+export type OrderingInfo = {
+  fresh: boolean; open: boolean; text: string; delivery: boolean; pickup: boolean; prepMinutes: number;
+  /** Monday first; an empty text is a closed day. */
+  hours: { day: string; text: string; today: boolean }[];
+  address: string | null; phone: string | null; fssai: string;
 };
 
 export type ResolvedValue<D> = D extends { type: "select"; options: readonly { value: infer V }[] }

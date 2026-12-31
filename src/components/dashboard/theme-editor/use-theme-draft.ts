@@ -5,13 +5,13 @@ import { saveThemeDraftAction } from "@/lib/actions/theme-actions";
 import type { ThemeDocument } from "@/templates/core/define";
 import type { ThemeProblem } from "@/templates/core/document";
 import { isMessage, type ToEditor, type ToPreview } from "@/templates/core/preview-messages";
-import { globalStyle } from "@/templates/fashion/css";
-import type { FashionGlobals } from "@/templates/fashion/manifest";
+import { globalStyle } from "@/templates/shared/css";
+import type { ThemeGlobals } from "@/templates/shared/globals";
 
 export type SaveState = "saved" | "waiting" | "saving" | "failed" | "conflict";
 export const SAVE_TEXT: Record<SaveState, string> = { saved: "Saved", waiting: "Not saved yet", saving: "Saving...", failed: "Not saved", conflict: "Not saved" };
 const AUTOSAVE_MS = 1000;
-const cssOf = (doc: ThemeDocument) => globalStyle(doc.settings as unknown as FashionGlobals) as Record<string, string>;
+const cssOf = (doc: ThemeDocument) => globalStyle(doc.settings as unknown as ThemeGlobals) as Record<string, string>;
 
 /**
  * Keeps one design document, its saved draft and the preview frame the same. The frame is the real shop

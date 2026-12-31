@@ -3,6 +3,9 @@
 import { startTransition, useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { createProductAction, updateProductAction, type FormState } from "@/lib/actions/product-actions";
+import { toIndiaInput } from "@/lib/catalog/launch";
+import { fieldsFor } from "@/lib/custom-fields";
+import { readServingTimes, WEEKDAYS } from "@/lib/ordering/hours";
 import { TAX_CHOICES, taxChoiceValue } from "@/lib/gst/tax-rules";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -59,6 +62,7 @@ type FullProduct = Product & {
   options?: (ProductOption & { values: ProductOptionValue[] })[];
   faqs?: ProductFaq[];
   collections?: ProductCollection[];
+  modifierGroups?: { groupId: string }[];
   photos?: ProductPhotoDraft[];
   video?: { mediaId: string; url: string } | null;
 };
@@ -72,15 +76,20 @@ export function ProductForm({
   sizeCharts = [],
   library = [],
   presets = [],
+  template = "",
+  choiceGroups = [],
 }: {
   storeId: string;
   product?: FullProduct;
   customFieldDefinitions?: CustomFieldDefinition[];
-  categories?: { id: string; name: string }[];
+  categories?: { id: string; name: string; parentId?: string | null }[];
   collections?: Collection[];
   sizeCharts?: SizeChart[];
   library?: LibraryPhoto[];
   presets?: OptionPreset[];
+  /** Template of the store: a restaurant sees dishes, choices and serving times. */
+  template?: string;
+  choiceGroups?: { id: string; name: string }[];
 }) {
   const boundAction = product
     ? updateProductAction.bind(null, storeId, product.id)
@@ -89,7 +98,13 @@ export function ProductForm({
 
   const [photos, setPhotos] = useState<ProductPhotoDraft[]>(product?.photos ?? []);
   const [options, setOptions] = useState(() => toOptionDrafts(product?.options ?? [], product?.variants ?? []));
-  const [trackInventory, setTrackInventory] = useState(product ? product.trackInventory : true);
+  const [trackInventory, setTrackInventory] = useState(product ? product.trackInventory : template !== "food");
+  const food = template === "food";
+  const thing = food ? "dish" : "product";
+  const times = readServingTimes(product?.servingTimes);
+  const [categoryId, setCategoryId] = useState(product?.categoryId ?? "");
+  const [groupIds, setGroupIds] = useState(product?.modifierGroups?.map((g) => g.groupId) ?? []);
+  const fields = fieldsFor(customFieldDefinitions, categoryId ? { id: categoryId, parentId: categories.find((c) => c.id === categoryId)?.parentId ?? null } : null);
   const [status, setStatus] = useState<string>(product?.status ?? "ACTIVE");
 
   // Warn before leaving with unsaved changes; saving itself is not a warning.
@@ -140,14 +155,14 @@ export function ProductForm({
       }}
     >
       {product && <input type="hidden" name="expectedUpdatedAt" value={product.updatedAt.toISOString()} />}
-      <Part number={1} title="About the product">
+      <Part number={1} title={`About the ${thing}`}>
         <div>
-          <Label htmlFor="name">Product name</Label>
-          <Input id="name" name="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="For example: Cotton kurta with block print" required />
+          <Label htmlFor="name">{food ? "Name of the dish" : "Product name"}</Label>
+          <Input id="name" name="name" value={name} onChange={(e) => setName(e.target.value)} placeholder={food ? "For example: Garden pizza" : "For example: Cotton kurta with block print"} required />
         </div>
         <div>
           <Label htmlFor="description">Description</Label>
-          <textarea id="description" name="description" defaultValue={product?.description} required rows={4} placeholder="What is it, how does it feel, when to wear it?" className={textareaClasses} />
+          <textarea id="description" name="description" defaultValue={product?.description} required rows={4} placeholder={food ? "What is in it, how does it taste?" : "What is it, and why is it good?"} className={textareaClasses} />
           <Hint>Write **two stars** around words to make them bold, and start a line with - for a list.</Hint>
         </div>
         <div>
@@ -183,7 +198,7 @@ export function ProductForm({
       <Part number={3} title="Stock">
         {hasChoices ? (
           <>
-            <p className="text-sm text-neutral-700">This product has sizes or colours, so the stock is set for each of them in part 4.</p>
+            <p className="text-sm text-neutral-700">This {thing} comes in different ones, so the stock is set for each of them in part 4.</p>
             <input type="hidden" name="inventory" value={product?.inventory ?? 0} />
             <input type="hidden" name="sku" value={product?.sku ?? ""} />
           </>
@@ -217,11 +232,23 @@ export function ProductForm({
         </More>
       </Part>
 
-      <Part number={4} title="Sizes and colours" about="Only if the product comes in different ones. We make all combinations for you.">
+      <Part number={4} title={food ? "Sizes and choices" : template === "electronics" ? "Versions" : "Sizes and colours"} about={food ? "Sizes have their own price. Crust, toppings and other extras are choices." : "Only if the product comes in different ones. We make all combinations for you."}>
         <VariantEditor
-          storeId={storeId} productId={product?.id} productName={name} variants={product?.variants} options={options} onOptionsChange={setOptions} presets={presets} basePriceRupees={basePrice} trackInventory={trackInventory}
+          storeId={storeId} productId={product?.id} productName={name} template={template} variants={product?.variants} options={options} onOptionsChange={setOptions} presets={presets} basePriceRupees={basePrice} trackInventory={trackInventory}
         />
-        {sizeCharts.length > 0 && (
+        {(food || choiceGroups.length > 0) && (
+          <fieldset className="border-t border-neutral-200 pt-4">
+            <legend className="sr-only">Choices and extras</legend>
+            <input type="hidden" name="modifierGroupIdsJson" value={JSON.stringify(groupIds)} />
+            <p className="mb-2 text-sm font-medium">Choices and extras</p>
+            {choiceGroups.length === 0 ? <p className="text-sm text-neutral-700">Crust, toppings or milk? <Link href={`/dashboard/stores/${storeId}/menu/choices`} className="underline">Write your first choice</Link>, then tick it here.</p> : (
+              <div className="flex flex-wrap gap-x-6">
+                {choiceGroups.map((g) => <label key={g.id} className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={groupIds.includes(g.id)} onChange={(e) => setGroupIds((now) => (e.target.checked ? [...now, g.id] : now.filter((id) => id !== g.id)))} /> {g.name}</label>)}
+              </div>
+            )}
+          </fieldset>
+        )}
+        {!food && sizeCharts.length > 0 && (
           <div className="max-w-md">
             <Label htmlFor="sizeChartId">Size guide (optional)</Label>
             <select id="sizeChartId" name="sizeChartId" defaultValue={product?.sizeChartId ?? ""} className={selectClasses}>
@@ -239,7 +266,7 @@ export function ProductForm({
             {categories.length > 0 ? (
               <>
                 <Label htmlFor="categoryId">Category</Label>
-                <select id="categoryId" name="categoryId" defaultValue={product?.categoryId ?? ""} className={selectClasses}>
+                <select id="categoryId" name="categoryId" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={selectClasses}>
                   <option value="">No category</option>
                   {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
                 </select>
@@ -285,8 +312,23 @@ export function ProductForm({
       </Part>
 
       <Part number={6} title="More details" about="All optional. Open only what you need; the rest has sensible defaults.">
-        <More title="Fabric, care and other details" about="Fabric, washing, brand, type, tags">
-          <DynamicCustomFields definitions={customFieldDefinitions} values={product?.customFields} />
+        <More title="When it is sold" about={food ? "Only at breakfast, or from a certain day" : "A launch at a certain day and time"} open={Boolean(times || product?.launchAt)}>
+          <div className="max-w-xs">
+            <Label htmlFor="launchAt">On sale from (optional)</Label>
+            <Input id="launchAt" name="launchAt" type="datetime-local" defaultValue={toIndiaInput(product?.launchAt ?? null)} />
+            <Hint>Before this time shoppers see it with a countdown and can leave their email. India time.</Hint>
+          </div>
+          {food && (
+            <fieldset className="space-y-2">
+              <legend className="mb-1 text-sm font-medium">Served only between (optional)</legend>
+              <div className="flex items-center gap-2 text-sm"><Input name="servingFrom" type="time" aria-label="Served from" defaultValue={times?.from ?? ""} className="w-32" /> and <Input name="servingTo" type="time" aria-label="Served until" defaultValue={times?.to ?? ""} className="w-32" /></div>
+              <div className="flex flex-wrap gap-x-4">{WEEKDAYS.map((day, i) => <label key={day} className="flex min-h-9 items-center gap-1.5 text-sm"><input type="checkbox" name="servingDays" value={i + 1} defaultChecked={!times || times.days.includes(i + 1)} /> {day.slice(0, 3)}</label>)}</div>
+            </fieldset>
+          )}
+        </More>
+        <More title={food ? "Diet, allergens and spice" : template === "electronics" ? "Specifications and warranty" : "Material, care and other details"} about={fields.length > 0 ? fields.slice(0, 5).map((d) => d.label).join(", ") : "Brand, type, tags"} open={food}>
+          {customFieldDefinitions.length > fields.length && <Hint>{categoryId ? "These are the details for this category." : "Choose a category in part 5 to see the details that belong to it."}</Hint>}
+          <DynamicCustomFields definitions={fields} values={product?.customFields} />
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <Label htmlFor="brand">Brand</Label>

@@ -15,11 +15,12 @@ async function main() {
   const templates = await Promise.all([
     prisma.template.upsert({
       where: { key: "minimal" },
-      update: {},
+      update: { kind: "SECTIONED", description: "Few things, shown well: large photos, plenty of space and words that tell the story of an object." },
       create: {
         key: "minimal",
+        kind: "SECTIONED",
         name: "Minimal",
-        description: "Clean, centered, lots of whitespace. Great for boutique brands.",
+        description: "Few things, shown well: large photos, plenty of space and words that tell the story of an object.",
         previewImageUrl: "/templates/minimal.svg",
         defaultTheme: {
           primaryColor: "#16a34a",
@@ -32,11 +33,12 @@ async function main() {
     }),
     prisma.template.upsert({
       where: { key: "classic" },
-      update: {},
+      update: { kind: "SECTIONED", description: "A shop with many departments: search first, offers, budgets and filters, everything where shoppers expect it." },
       create: {
         key: "classic",
+        kind: "SECTIONED",
         name: "Classic",
-        description: "Traditional storefront with a bold header banner and product grid.",
+        description: "A shop with many departments: search first, offers, budgets and filters, everything where shoppers expect it.",
         previewImageUrl: "/templates/classic.svg",
         defaultTheme: {
           primaryColor: "#b45309",
@@ -49,11 +51,12 @@ async function main() {
     }),
     prisma.template.upsert({
       where: { key: "bold" },
-      update: {},
+      update: { kind: "SECTIONED", description: "Posters, very large words and launches with a countdown, for streetwear, sport and loud brands." },
       create: {
         key: "bold",
+        kind: "SECTIONED",
         name: "Bold",
-        description: "Dark, high-contrast, statement typography for streetwear & electronics.",
+        description: "Posters, very large words and launches with a countdown, for streetwear, sport and loud brands.",
         previewImageUrl: "/templates/bold.svg",
         defaultTheme: {
           primaryColor: "#f97316",
@@ -84,11 +87,12 @@ async function main() {
     }),
     prisma.template.upsert({
       where: { key: "food" },
-      update: {},
+      update: { kind: "SECTIONED", description: "A menu to order from: extras with prices, veg marks, opening hours, delivery and pickup." },
       create: {
         key: "food",
+        kind: "SECTIONED",
         name: "Food & Restaurant",
-        description: "Warm, appetizing, menu-style grid — built for cafés, bakeries, and restaurants.",
+        description: "A menu to order from: extras with prices, veg marks, opening hours, delivery and pickup.",
         previewImageUrl: "/templates/food.svg",
         defaultTheme: {
           primaryColor: "#ea580c",
@@ -101,11 +105,12 @@ async function main() {
     }),
     prisma.template.upsert({
       where: { key: "electronics" },
-      update: {},
+      update: { kind: "SECTIONED", description: "Facts first: specifications, filters by them, a comparison side by side, brands and warranty." },
       create: {
         key: "electronics",
+        kind: "SECTIONED",
         name: "Electronics",
-        description: "Dark, spec-forward, tech-store aesthetic with attribute badges and a configurator feel.",
+        description: "Facts first: specifications, filters by them, a comparison side by side, brands and warranty.",
         previewImageUrl: "/templates/electronics.svg",
         defaultTheme: {
           primaryColor: "#22d3ee",

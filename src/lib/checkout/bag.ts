@@ -55,7 +55,7 @@ export async function checkItems(store: { id: string; settings: unknown }, items
     const key = itemKey(item);
     const stockKey = cartLineKey(item.productId, item.variantId);
     const product = products.find((p) => p.id === item.productId);
-    const checked = resolveSellableLine(product && options.forStaff ? { ...product, isActive: true, launchAt: null } : product, item.variantId);
+    const checked = resolveSellableLine(product && options.forStaff ? { ...product, isActive: true, launchAt: null, soldOutUntil: null } : product, item.variantId);
     const refuse = (message: string) => bag.unavailable.push({ key, productId: item.productId, variantId: item.variantId ?? null, optionIds: item.optionIds ?? [], note: item.note ?? null, name: product?.name ?? "An item", message });
     if (!product || !checked.ok) {
       refuse(checked.ok ? SELLABLE_MESSAGES.NOT_AVAILABLE : SELLABLE_MESSAGES[checked.issue]);

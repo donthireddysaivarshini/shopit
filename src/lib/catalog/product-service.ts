@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import type { ProductInput, ProductOptionInput } from "@/lib/catalog/product-input";
 import { redirectSlugTx } from "@/lib/catalog/slugs";
@@ -23,6 +23,9 @@ async function checkReferences(tx: Tx, storeId: string, input: ProductInput): Pr
   }
   if (sizeChartId && !(await tx.sizeChart.findFirst({ where: { id: sizeChartId, storeId }, select: { id: true } }))) {
     throw new ProductSaveError("Selected size chart does not belong to this store.");
+  }
+  if (input.modifierGroupIds?.length && (await tx.modifierGroup.count({ where: { storeId, id: { in: input.modifierGroupIds } } })) !== input.modifierGroupIds.length) {
+    throw new ProductSaveError("One of the choices no longer exists. Reload the page and choose again.");
   }
   if (input.photos) {
     const ids = [...new Set(input.photos.map((p) => p.mediaId))];
@@ -147,6 +150,15 @@ async function saveDetailsTx(tx: Tx, storeId: string, productId: string, input: 
     await tx.productFaq.createMany({ data: input.faqs.map((faq, sortOrder) => ({ ...faq, productId, sortOrder })) });
   }
   if (input.collectionIds) await saveCollectionsTx(tx, storeId, productId, input.collectionIds);
+  if (input.modifierGroupIds) {
+    await tx.productModifierGroup.deleteMany({ where: { productId } });
+    await tx.productModifierGroup.createMany({ data: input.modifierGroupIds.map((groupId, sortOrder) => ({ productId, groupId, sortOrder })) });
+  }
+}
+
+function sellingData({ selling }: ProductInput) {
+  const { launchAt, servingTimes } = selling;
+  return { ...(launchAt !== undefined ? { launchAt } : {}), ...(servingTimes !== undefined ? { servingTimes: servingTimes ?? Prisma.DbNull } : {}) };
 }
 
 const TX = { timeout: 20_000 };
@@ -172,6 +184,7 @@ export async function createProduct(storeId: string, userId: string | null, inpu
       const product = await tx.product.create({
         data: {
           ...input.fields,
+          ...sellingData(input),
           storeId,
           slug: input.slug,
           status,
@@ -211,6 +224,7 @@ export async function updateProduct(
         where: { id: productId, storeId, ...(input.expectedUpdatedAt ? { updatedAt: input.expectedUpdatedAt } : {}) },
         data: {
           ...input.fields,
+          ...sellingData(input),
           status,
           isActive: status === "ACTIVE",
           publishedAt: existing.publishedAt ?? (status === "ACTIVE" ? new Date() : null),
@@ -318,6 +332,7 @@ export async function duplicateProduct(storeId: string, productId: string): Prom
           modifierGroups: { create: modifierGroups.map(({ groupId, sortOrder }) => ({ groupId, sortOrder })) },
           servingTimes: servingTimes ?? undefined,
           launchAt: null,
+          soldOutUntil: null,
           faqs: { create: faqs.map(({ question, answer, sortOrder }) => ({ question, answer, sortOrder })) },
           collections: { create: collections.map(({ collectionId, position }) => ({ collectionId, position })) },
         },

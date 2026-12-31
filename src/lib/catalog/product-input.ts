@@ -3,6 +3,8 @@ import { z } from "zod";
 import { MAX_VARIANT_COMBINATIONS } from "@/lib/catalog";
 import { MAX_PRODUCT_PHOTOS } from "@/lib/catalog/limits";
 import { combinationKey, type IncomingVariantInput } from "@/lib/catalog/variant-diff";
+import { readIndiaTime } from "@/lib/catalog/launch";
+import { servingTimes, type ServingTimes } from "@/lib/ordering/hours";
 import { rupeesToPaise } from "@/lib/money";
 import { slugify } from "@/lib/store-resolution";
 
@@ -87,6 +89,10 @@ export type ProductInput = {
   variants: { options: ProductOptionInput[]; rows: IncomingVariantInput[] } | null;
   faqs: { question: string; answer: string }[] | null;
   collectionIds: string[] | null;
+  /** When and how it is sold. Only what the form showed; the rest stays as it is. */
+  selling: { launchAt?: Date | null; servingTimes?: ServingTimes | null };
+  /** Choice groups in their order. Null: not on this form. */
+  modifierGroupIds: string[] | null;
   expectedUpdatedAt: Date | null;
 };
 
@@ -188,6 +194,23 @@ function readVariants(formData: FormData, declared: ProductOptionInput[], basePr
   return { options, rows: variants };
 }
 
+function readLaunch(raw: string): Date | null {
+  if (!raw.trim()) return null;
+  const at = readIndiaTime(raw.trim());
+  if (!at) throw new InputError("Enter the launch as a date and a time.");
+  return at;
+}
+
+/** Empty times: served whenever the kitchen is open. */
+function readServing(formData: FormData): ServingTimes | null {
+  const [from, to] = ["servingFrom", "servingTo"].map((key) => String(formData.get(key) ?? "").trim());
+  if (!from && !to) return null;
+  const days = formData.getAll("servingDays").map(Number);
+  const parsed = servingTimes.safeParse({ from, to, days: days.length > 0 ? days : [1, 2, 3, 4, 5, 6, 7] });
+  if (!parsed.success) throw new InputError("Enter from when to when the dish is served, for example 07:00 to 11:00.");
+  return parsed.data;
+}
+
 export function readProductForm(formData: FormData): { input: ProductInput; error: null } | { input: null; error: string } {
   try {
     const name = readText(formData, "name", "The name", 200);
@@ -270,6 +293,8 @@ export function readProductForm(formData: FormData): { input: ProductInput; erro
           ? readList(formData, "faqsJson", faqSchema, "FAQs", 15).filter((f) => f.question && f.answer)
           : null,
         collectionIds: formData.has("collectionIdsJson") ? readList(formData, "collectionIdsJson", z.string(), "collections", 200) : null,
+        selling: { ...(formData.has("launchAt") ? { launchAt: readLaunch(String(formData.get("launchAt"))) } : {}), ...(formData.has("servingFrom") ? { servingTimes: readServing(formData) } : {}) },
+        modifierGroupIds: formData.has("modifierGroupIdsJson") ? [...new Set(readList(formData, "modifierGroupIdsJson", z.string().min(1).max(40), "choices", 12))] : null,
         expectedUpdatedAt: Number.isNaN(expected.getTime()) ? null : expected,
       },
     };

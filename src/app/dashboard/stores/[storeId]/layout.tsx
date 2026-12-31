@@ -33,6 +33,7 @@ export default async function StoreDashboardLayout({
         storeStatus={ctx.store.status}
         role={ctx.role}
         storeOptions={storeOptions}
+        food={ctx.store.template.key === "food"}
         attention={await loadAttention(ctx.store.id, ctx.role)}
       />
       <CommandPalette storeId={ctx.store.id} role={ctx.role} />

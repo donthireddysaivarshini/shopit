@@ -4,8 +4,9 @@ import { PAGE_TEMPLATES, type TemplateManifest, type ThemeDocument } from "@/tem
 import { checkDocument, defaultSettings, migrateDocument, newSection, readDocument } from "@/templates/core/document";
 import { buildMenuTree } from "@/templates/core/menu-tree";
 import { linkValueSchema, settingSchema, videoValueSchema } from "@/templates/core/settings";
-import { globalStyle } from "@/templates/fashion/css";
-import { fashionManifest as manifest, type FashionGlobals } from "@/templates/fashion/manifest";
+import { globalStyle } from "@/templates/shared/css";
+import { fashionManifest as manifest } from "@/templates/fashion/manifest";
+import type { ThemeGlobals } from "@/templates/shared/globals";
 
 const edit = (change: (d: ThemeDocument) => void) => {
   const document = manifest.preset();
@@ -112,7 +113,7 @@ describe("setting values", () => {
   });
 
   it("writes only checked values into the CSS", () => {
-    const globals = Object.fromEntries(manifest.globals.map((g) => [g.id, defaultSettings(g.settings)])) as unknown as FashionGlobals;
+    const globals = Object.fromEntries(manifest.globals.map((g) => [g.id, defaultSettings(g.settings)])) as unknown as ThemeGlobals;
     const css = globalStyle(globals) as Record<string, string | number>;
     expect(css).toMatchObject({ "--c-primary": "#000000", "--c-accent": "#f5c800", "--r-corner": "0px", "--container": "1600px" });
     expect(Object.values(css).every((v) => v !== undefined && !/[;{}<>]/.test(String(v)))).toBe(true);

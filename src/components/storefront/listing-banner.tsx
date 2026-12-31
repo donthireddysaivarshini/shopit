@@ -1,6 +1,6 @@
 import { toResolvedImage } from "@/lib/catalog/product-cards";
 import { prisma } from "@/lib/db";
-import { Photo } from "@/templates/fashion/ui";
+import { Photo } from "@/templates/shared/ui";
 
 export async function ListingBanner({ storeId, mediaId }: { storeId: string; mediaId: string | null }) {
   const media = mediaId ? await prisma.mediaAsset.findFirst({ where: { id: mediaId, storeId } }) : null;

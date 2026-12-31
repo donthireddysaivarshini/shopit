@@ -685,6 +685,8 @@ model Product {
   /// Before this time shoppers see the product but cannot buy it.
   launchAt            DateTime?
   /// {days: [1..7], from: "07:00", to: "11:00"}: a dish that is served only then.
+  /// "Finished for today": not sold before this time.
+  soldOutUntil        DateTime?
   servingTimes        Json?
   modifierGroups      ProductModifierGroup[]
   alerts              ProductAlert[]

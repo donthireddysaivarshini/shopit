@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireSectionedStore } from "@/components/storefront/fashion-listing";
+import { requireSectionedStore } from "@/components/storefront/theme-listing";
 import { toResolvedImage } from "@/lib/catalog/product-cards";
 import { prisma } from "@/lib/db";
 import { pageMetadata } from "@/lib/storefront-seo";
 import { storefrontPath } from "@/lib/storefront-url";
-import { Breadcrumb } from "@/templates/fashion/listing";
-import { Container, Heading, Photo, PhotoPlaceholder } from "@/templates/fashion/ui";
+import { Breadcrumb } from "@/templates/shared/listing";
+import { Container, Heading, Photo, PhotoPlaceholder } from "@/templates/shared/ui";
 
 export const metadata: Metadata = pageMetadata({ title: "Collections", path: "/collections" });
 

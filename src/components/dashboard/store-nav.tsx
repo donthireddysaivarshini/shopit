@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import clsx from "clsx";
-import {
+import { ChefHat, UtensilsCrossed,
   BarChart3,
   Bell,
   CreditCard,
@@ -54,6 +54,7 @@ export function StoreNav({
   role,
   storeOptions,
   attention,
+  food,
 }: {
   storeId: string;
   storeName: string;
@@ -61,6 +62,8 @@ export function StoreNav({
   role: StoreRoleType;
   storeOptions: StoreSwitcherOption[];
   attention: Attention[];
+  /** The template for restaurants brings its own two pages. */
+  food: boolean;
 }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -69,6 +72,7 @@ export function StoreNav({
   const allNavItems: NavItem[] = [
     { label: "Home", href: base, icon: Home, permission: "DASHBOARD_VIEW", exact: true },
     { label: "Setup wizard", href: `${base}/onboarding`, icon: Rocket, permission: "THEME_WRITE" },
+    ...(food ? [{ label: "Kitchen", href: `${base}/kitchen`, icon: ChefHat, permission: "ORDERS_READ" as const }, { label: "Menu", href: `${base}/menu`, icon: UtensilsCrossed, permission: "CATALOG_READ" as const }] : []),
     { label: "Orders", href: `${base}/orders`, icon: ShoppingBag, permission: "ORDERS_READ" },
     { label: "Customers", href: `${base}/customers`, icon: UserCheck, permission: "CUSTOMERS_READ" },
     { label: "Returns & COD", href: `${base}/returns`, icon: RotateCcw, permission: "ORDERS_READ" },

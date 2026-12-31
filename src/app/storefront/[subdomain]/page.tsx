@@ -9,7 +9,7 @@ import { SELLABLE_PRODUCT_WHERE } from "@/lib/catalog/sellable";
 import { computeRatingStats } from "@/lib/reviews";
 import { isSectioned, loadThemePage } from "@/lib/themes/page";
 import type { RenderedSection } from "@/lib/themes/resolve";
-import { Sections } from "@/templates/fashion/render";
+import { Sections } from "@/templates/shared/render";
 import { getStorePromises } from "@/lib/store-promises";
 
 /** Filtered and sorted views stay out of the index and point to the plain page (SF-SEO-03). */

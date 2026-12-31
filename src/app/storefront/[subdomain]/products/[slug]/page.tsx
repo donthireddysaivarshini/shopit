@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { pageMetadata, plainExcerpt } from "@/lib/storefront-seo";
 import { storefrontPath } from "@/lib/storefront-url";
-import { FashionProductPage, fashionProductMetadata } from "@/components/storefront/fashion-product";
+import { ThemeProductPage, themeProductMetadata } from "@/components/storefront/theme-product";
 import { isSectioned } from "@/lib/themes/page";
 import { getTemplateComponents } from "@/lib/template-registry";
 import { getRelatedProducts } from "@/lib/related-products";
@@ -21,7 +21,7 @@ export async function generateMetadata({
   const { subdomain, slug } = await params;
   const store = await getStoreByParam(subdomain);
   if (!store) return {};
-  if (isSectioned(store)) return fashionProductMetadata(store, slug);
+  if (isSectioned(store)) return themeProductMetadata(store, slug);
   const product = await prisma.product.findFirst({
     where: { storeId: store.id, slug, ...SELLABLE_PRODUCT_WHERE },
     select: { name: true, slug: true, seoTitle: true, seoDescription: true, description: true, images: true },
@@ -45,7 +45,7 @@ export default async function StorefrontProductPage({
   const { subdomain, slug } = await params;
   const store = await getStoreByParam(subdomain);
   if (!store) notFound();
-  if (isSectioned(store)) return <FashionProductPage store={store} param={subdomain} slug={slug} searchParams={await searchParams} />;
+  if (isSectioned(store)) return <ThemeProductPage store={store} param={subdomain} slug={slug} searchParams={await searchParams} />;
 
   const product = await prisma.product.findUnique({
     where: { storeId_slug: { storeId: store.id, slug } },

@@ -4,6 +4,7 @@ import { createRedisWorkerConnection } from "../lib/redis";
 import { sendDuePurchases } from "../lib/tracking/server";
 import { checkDueDomains } from "../lib/domains/lifecycle";
 import { exitOnEnvProblems } from "../lib/env-check";
+import { queueAvailableEmails } from "../lib/notifications/available";
 import { queueLowStockEmails } from "../lib/notifications/low-stock";
 import { deliverNotification, sweepNotifications } from "../lib/notifications/outbox";
 import { releaseAbandonedCheckouts } from "../lib/orders/abandoned";
@@ -42,7 +43,10 @@ async function startWorker() {
   const notificationWorker = new Worker<NotificationJobData>(
     SHOPIT_QUEUES.NOTIFICATIONS,
     async (job: Job<NotificationJobData>) => {
-      if (job.name === "notification.sweep") return sweepNotifications();
+      if (job.name === "notification.sweep") {
+        await queueAvailableEmails();
+        return sweepNotifications();
+      }
       if (job.name === "notification.lowStock") return queueLowStockEmails();
       if (job.name === "tracking.purchases") return sendDuePurchases();
       return job.data.logId ? deliverNotification(job.data.logId) : null;

@@ -53,13 +53,16 @@ function toRow(v: ProductVariant, basePriceInPaise: number): VariantRow {
 const cell = "min-h-10 w-full min-w-0 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-sm focus:border-neutral-900 focus:outline-none disabled:bg-neutral-100 disabled:text-neutral-500";
 const pill = "inline-flex min-h-9 items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3 text-sm hover:border-black";
 const SIZE_LISTS = [["S", "M", "L", "XL"], ["XS", "S", "M", "L", "XL", "XXL"], ["28", "30", "32", "34", "36"], ["Free size"]];
+/** What other shops offer to choose, with values to start from. Dishes come in Small and Large, not in XL. */
+const DISH_SIZES = [["Small", "Medium", "Large"], ["Regular", "Large"], ["Half", "Full"]];
+const MORE_LISTS: Record<string, string[][]> = { storage: [["64 GB", "128 GB", "256 GB"], ["256 GB", "512 GB", "1 TB"]], memory: [["8 GB", "16 GB"], ["8 GB", "16 GB", "32 GB"]] };
 const COLOUR_LIST = ["Black", "White", "Red", "Pink", "Yellow", "Green", "Blue", "Maroon"];
 const isColour = (name: string) => PRODUCT_COLOUR_OPTION.test(name);
 const isSize = (name: string) => /size/i.test(name);
 
 /** One option, for example Size, with its values as small tags. */
-function OptionCard({ option, presets, saving, onChange, onRemove, onSaveList }: {
-  option: OptionDraft; presets: OptionPreset[]; saving: boolean; onChange: (next: OptionDraft) => void; onRemove: () => void; onSaveList: () => void;
+function OptionCard({ option, presets, saving, food, onChange, onRemove, onSaveList }: {
+  option: OptionDraft; food: boolean; presets: OptionPreset[]; saving: boolean; onChange: (next: OptionDraft) => void; onRemove: () => void; onSaveList: () => void;
 }) {
   const [text, setText] = useState("");
   const [naming, setNaming] = useState(option.name === "");
@@ -78,7 +81,7 @@ function OptionCard({ option, presets, saving, onChange, onRemove, onSaveList }:
     onChange({ ...option, name: name.trim() });
     setNaming(false);
   };
-  const suggestions = isSize(option.name) ? SIZE_LISTS : isColour(option.name) ? COLOUR_LIST.filter((c) => !option.values.some((v) => v.toLowerCase() === c.toLowerCase())).map((c) => [c]) : [];
+  const suggestions = isSize(option.name) ? (food ? DISH_SIZES : SIZE_LISTS) : isColour(option.name) ? COLOUR_LIST.filter((c) => !option.values.some((v) => v.toLowerCase() === c.toLowerCase())).map((c) => [c]) : (MORE_LISTS[option.name.toLowerCase()] ?? []);
 
   return (
     <div role="group" aria-label={option.name || "New option"} className="space-y-3 rounded-xl border border-neutral-200 p-4">
@@ -148,7 +151,9 @@ function OptionCard({ option, presets, saving, onChange, onRemove, onSaveList }:
   );
 }
 
-export function VariantEditor({ storeId, productId, productName, variants = [], options, onOptionsChange, presets, basePriceRupees, trackInventory }: {
+export function VariantEditor({ storeId, productId, productName, variants = [], options, onOptionsChange, presets, basePriceRupees, trackInventory, template = "" }: {
+  /** The template of the store: what it sells decides which choices are offered first. */
+  template?: string;
   storeId: string;
   productId?: string;
   productName: string;
@@ -201,7 +206,7 @@ export function VariantEditor({ storeId, productId, productName, variants = [], 
     <div className="space-y-4">
       {options.map((option, i) => (
         <OptionCard
-          key={i} option={option} presets={presets} saving={saving} onSaveList={() => savePreset(option)}
+          key={i} food={template === "food"} option={option} presets={presets} saving={saving} onSaveList={() => savePreset(option)}
           onChange={(next) => change(options.map((o, n) => (n === i ? next : o)), next.name === option.name ? rows : renameOption(rows, option.name, next.name))} onRemove={() => change(options.filter((_, n) => n !== i))}
         />
       ))}
@@ -209,8 +214,9 @@ export function VariantEditor({ storeId, productId, productName, variants = [], 
       {options.length < 3 && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-neutral-700">{options.length === 0 ? "Shoppers can choose a:" : "Add another choice:"}</span>
-          {!has(isSize) && <Button type="button" variant="secondary" className="px-4 py-2 text-sm" onClick={() => addOption("Size")}>+ Size</Button>}
-          {!has(isColour) && <Button type="button" variant="secondary" className="px-4 py-2 text-sm" onClick={() => addOption("Colour")}>+ Colour</Button>}
+          {template !== "electronics" && !has(isSize) && <Button type="button" variant="secondary" className="px-4 py-2 text-sm" onClick={() => addOption("Size")}>+ Size</Button>}
+          {template === "electronics" && ["Storage", "Memory"].filter((n) => !has((name) => name.toLowerCase() === n.toLowerCase())).map((n) => <Button key={n} type="button" variant="secondary" className="px-4 py-2 text-sm" onClick={() => addOption(n)}>+ {n}</Button>)}
+          {template !== "food" && !has(isColour) && <Button type="button" variant="secondary" className="px-4 py-2 text-sm" onClick={() => addOption("Colour")}>+ Colour</Button>}
           <Button type="button" variant="ghost" className="px-4 py-2 text-sm" onClick={() => addOption("")}>+ Something else</Button>
         </div>
       )}

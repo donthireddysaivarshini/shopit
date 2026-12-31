@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { SELLABLE_PRODUCT_WHERE } from "@/lib/catalog/sellable";
 import { reviewsAreOn } from "@/lib/review-service";
+import { parseCustomFieldValues } from "@/lib/custom-fields";
 import { prisma } from "@/lib/db";
 import { storefrontPath } from "@/lib/storefront-url";
 import type { ProductCardData, ResolvedImage } from "@/templates/core/settings";
@@ -11,6 +12,7 @@ const cardInclude = {
   media: { orderBy: { position: "asc" }, take: 2, include: { media: true } },
   variants: { where: { isActive: true }, select: { priceInPaise: true, priceAdjustmentInPaise: true, inventory: true } },
   collections: { where: { collection: { slug: "best-sellers", isActive: true } }, select: { collectionId: true } },
+  modifierGroups: { take: 1, select: { groupId: true } },
   options: { select: { values: { where: { swatchHex: { not: null } }, orderBy: { position: "asc" }, select: { value: true, swatchHex: true } } } },
 } satisfies Prisma.ProductInclude;
 
@@ -31,9 +33,10 @@ export function toResolvedImage(
   };
 }
 
-function toCard(p: CardRow, subdomainParam: string, ratings: Map<string, { average: number; count: number }>, now: number): ProductCardData {
+function toCard(p: CardRow, subdomainParam: string, ratings: Map<string, { average: number; count: number }>, now: number, marked: { key: string; label: string; unit: string | null }[]): ProductCardData {
   const prices = p.variants.map((v) => v.priceInPaise ?? p.priceInPaise + v.priceAdjustmentInPaise);
   const price = prices.length > 0 ? Math.min(...prices) : p.priceInPaise;
+  const values = parseCustomFieldValues(p.customFields);
   const stock = p.variants.length > 0 ? p.variants.some((v) => v.inventory > 0) : p.inventory > 0;
   return {
     id: p.id,
@@ -42,12 +45,22 @@ function toCard(p: CardRow, subdomainParam: string, ratings: Map<string, { avera
     priceInPaise: price,
     mrpInPaise: p.mrpInPaise && p.mrpInPaise > price ? p.mrpInPaise : null,
     hasPriceRange: new Set(prices).size > 1,
-    inStock: !p.trackInventory || p.continueSellingOutOfStock || stock,
+    inStock: !(p.soldOutUntil && p.soldOutUntil.getTime() > now) && (!p.trackInventory || p.continueSellingOutOfStock || stock),
     isNew: p.publishedAt !== null && now - p.publishedAt.getTime() < NEW_FOR_DAYS * 86_400_000,
     isBestSeller: p.collections.length > 0,
     images: p.media.map((m) => toResolvedImage(m.media, m.altOverride || m.media.alt || p.name)),
     swatches: p.options.flatMap((o) => o.values.map((v) => ({ name: v.value, hex: v.swatchHex! }))),
     rating: ratings.get(p.id) ?? null,
+    categoryId: p.categoryId,
+    brand: p.brand,
+    shortDescription: p.shortDescription,
+    highlights: marked.flatMap(({ key, label, unit }) => {
+      const value = values[key];
+      return value === undefined || value === "" || value === false ? [] : [{ label, value: value === true ? "Yes" : [value, unit].filter(Boolean).join(" ") }];
+    }).slice(0, 4),
+    diet: typeof values.dietary === "string" && values.dietary ? values.dietary : null,
+    launchAt: p.launchAt && p.launchAt.getTime() > now ? p.launchAt.toISOString() : null,
+    quickAdd: p.variants.length === 0 && p.modifierGroups.length === 0,
   };
 }
 
@@ -69,5 +82,6 @@ export async function findProductCards(
     : [];
   const ratings = new Map(reviews.map((r) => [r.productId, { average: r._avg.rating ?? 0, count: r._count }]));
   const now = Date.now();
-  return rows.map((row) => toCard(row, subdomainParam, ratings, now));
+  const marked = rows.length > 0 ? await prisma.customFieldDefinition.findMany({ where: { storeId, scope: "PRODUCT", isHighlight: true }, orderBy: { sortOrder: "asc" }, select: { key: true, label: true, unit: true } }) : [];
+  return rows.map((row) => toCard(row, subdomainParam, ratings, now, marked));
 }

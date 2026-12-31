@@ -72,6 +72,13 @@ export function applyLegacyLook(document: ThemeDocument, look: LegacyLook, media
     if (!slide.settings.desktopImage && media.heroId) slide.settings.desktopImage = { mediaId: media.heroId, alt: "" };
   }
 
+  // Templates that open with one large picture keep the words in the section itself.
+  const opening = hero ? undefined : Object.values(next.templates.home.sections).find((s) => "heading" in s.settings && "image" in s.settings);
+  if (opening) {
+    Object.assign(opening.settings, { heading: theme.heroHeadline.slice(0, 60), text: theme.heroSubtext.slice(0, 160) });
+    if (!opening.settings.image && media.heroId) opening.settings.image = { mediaId: media.heroId, alt: "" };
+  }
+
   const bar = Object.values(next.groups.header.sections).find((s) => s.type === "announcement_bar");
   if (bar) {
     if (look.announcementEnabled) delete bar.disabled;
@@ -104,7 +111,8 @@ async function documentFromLegacy(db: Tx, manifest: TemplateManifest, store: Leg
   const theme = parseStoreTheme(store.theme);
   const preset = manifest.preset();
   // A store that never touched the old customiser gets the design of the template as it is.
-  if (JSON.stringify(theme) === JSON.stringify(DEFAULT_THEME) && !store.announcementEnabled) return preset;
+  const first = parseStoreTheme((await db.template.findUnique({ where: { key: manifest.key }, select: { defaultTheme: true } }))?.defaultTheme);
+  if ([DEFAULT_THEME, first].some((untouched) => JSON.stringify(theme) === JSON.stringify(untouched)) && !store.announcementEnabled) return preset;
   const { media, link } = await legacyParts(db, store, theme);
   return applyLegacyLook(preset, { ...store, theme }, media, link);
 }

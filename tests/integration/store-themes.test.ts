@@ -27,8 +27,9 @@ import { resolvePlaces } from "@/lib/themes/resolve";
 import { getThemeDocument, getThemeForEditing, themeTag } from "@/lib/themes/store-themes";
 import { getTemplateComponents } from "@/lib/template-registry";
 import type { ThemeDocument } from "@/templates/core/define";
-import { fashionManifest, type FashionGlobals } from "@/templates/fashion/manifest";
-import { Sections } from "@/templates/fashion/render";
+import { fashionManifest } from "@/templates/fashion/manifest";
+import type { ThemeGlobals } from "@/templates/shared/globals";
+import { Sections } from "@/templates/shared/render";
 
 describe("Phase 4: store designs", () => {
   let fx: TwoStoreFixture;
@@ -46,7 +47,7 @@ describe("Phase 4: store designs", () => {
     const store = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
     const document = await getThemeDocument(storeId, "fashion", role);
     const { sections, globals } = await resolvePlaces(fashionManifest, document, ["home"], { store, subdomainParam: store.subdomain, preview: role === "DRAFT" });
-    return renderToStaticMarkup(createElement("div", null, createElement(Sections, { sections: sections.home, globals: globals as unknown as FashionGlobals, preview: role === "DRAFT", promises: [] })));
+    return renderToStaticMarkup(createElement("div", null, createElement(Sections, { sections: sections.home, globals: globals as unknown as ThemeGlobals, preview: role === "DRAFT", promises: [] })));
   };
   const addProduct = (storeId: string, name: string) =>
     prisma.product.create({ data: { storeId, name, slug: name.toLowerCase(), description: "d", priceInPaise: 129900, mrpInPaise: 199900, inventory: 3, publishedAt: new Date() } });
@@ -232,7 +233,7 @@ describe("Phase 4: store designs", () => {
         const document = fashionManifest.preset();
         document.templates.home = { order: ["x"], sections: { x: section } };
         const { sections, globals } = await resolvePlaces(fashionManifest, document, ["home"], { store, subdomainParam: "x", preview: true });
-        const out = renderToStaticMarkup(createElement("div", null, createElement(Sections, { sections: sections.home, globals: globals as unknown as FashionGlobals, preview: true, promises: ["Secure online payment"] })));
+        const out = renderToStaticMarkup(createElement("div", null, createElement(Sections, { sections: sections.home, globals: globals as unknown as ThemeGlobals, preview: true, promises: ["Secure online payment"] })));
         expect(out, def.type).not.toMatch(/undefined|\[object|NaN/);
         const words = Object.values(section.settings).filter((v): v is string => typeof v === "string" && v.startsWith("T-heading"));
         if (full && words.length > 0 && !sections.home[0].empty && def.type !== "recently_viewed") expect(out, def.type).toContain("T-heading");
