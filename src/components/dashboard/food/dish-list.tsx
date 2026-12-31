@@ -32,7 +32,7 @@ export function DishList({ storeId, dishes, canWrite }: { storeId: string; dishe
                   router.refresh();
                 });
               }} />
-              Sold out today<span className="sr-only">: {d.name}</span>
+              Sold out today<span className="sr-only"> for {d.name}</span>
             </label>
           </li>
         ))}

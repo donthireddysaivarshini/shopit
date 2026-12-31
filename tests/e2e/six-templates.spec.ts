@@ -7,6 +7,9 @@ const shot = (page: Page, name: string) => page.screenshot({ path: `two-shops-sc
 const main = (page: Page) => page.getByRole("main");
 
 async function healthy(page: Page, name: string) {
+  // Judged as it stands, not while it fades in; and once the new page has its title.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page).toHaveTitle(/\S/);
   const { violations } = await new AxeBuilder({ page }).exclude("iframe").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${name} ${v.id}: ${v.nodes[0].target} ${v.nodes[0].failureSummary?.slice(0, 160)}`)).toEqual([]);
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
@@ -167,8 +170,8 @@ test("a restaurant owner starts with a finished menu, adds a choice, opens the k
 
   await page.goto(`/dashboard/stores/${base}/menu`);
   await expect(page.getByRole("heading", { name: "Pizza" })).toBeVisible({ timeout: 40_000 });
-  await page.getByRole("checkbox", { name: "Sold out today: Garden Pizza" }).check();
-  await expect(page.getByRole("checkbox", { name: "Sold out today: Garden Pizza" })).toBeChecked({ timeout: 20_000 });
+  await page.getByRole("checkbox", { name: "Sold out today for Garden Pizza" }).check();
+  await expect(page.getByRole("checkbox", { name: "Sold out today for Garden Pizza" })).toBeChecked({ timeout: 20_000 });
   await shot(page, "food-menu-manager");
 
   await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Choices and extras" }).click();

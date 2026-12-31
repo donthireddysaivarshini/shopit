@@ -8,7 +8,7 @@ export const fashionManifest: TemplateManifest = createTemplate({
   name: "Fashion",
   home: () => {
     const hero = section(shared.heroSlider);
-    Object.assign(hero.blocks!["slide-1"].settings, { heading: "Welcome to our store", buttonLabel: "Shop now", buttonLink: { kind: "all_products" } });
+    Object.assign(hero.blocks!["slide-1"].settings, { heading: "The new season.", subheading: "Discover our latest styles.", buttonLabel: "Shop now", buttonLink: { kind: "all_products" } });
     return [
       ["hero", hero],
       ["categories", section(shared.categoryCircles)],

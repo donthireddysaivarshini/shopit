@@ -174,7 +174,7 @@ function FoodHeader({ section, globals, frame }: Props<typeof foodHeader>) {
             {s.showSearch && <SearchLink frame={frame} />}
             <Link href={frame.paths.account} aria-label={accountOf(frame).label} className="flex h-11 w-11 items-center justify-center max-lg:hidden"><User {...icon} /></Link>
             <Link href={frame.paths.cart} aria-label={frame.cartCount > 0 ? `Your order, ${frame.cartCount} item${frame.cartCount === 1 ? "" : "s"}` : "Your order"} className="inline-flex min-h-11 items-center gap-2 rounded-(--r-button) bg-(--c-primary) px-4 text-[13px] font-semibold text-(--c-primary-text)">
-              <ShoppingBag {...icon} /> <span className="max-sm:hidden">Your order</span>{frame.cartCount > 0 && <span>{frame.cartCount}</span>}
+              <ShoppingBag {...icon} /> <span className="max-sm:hidden">Your order</span>{frame.cartCount > 0 && <span aria-hidden>{frame.cartCount}</span>}
             </Link>
           </div>
         </div>
