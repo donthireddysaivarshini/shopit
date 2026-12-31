@@ -25,7 +25,8 @@ test("no page class runs a script that was put into it, and all pages still work
   const visit = async (url: string) => {
     blocked.length = 0;
     await page.goto(url, { timeout: 60_000 });
-    await page.waitForLoadState("networkidle");
+    // Time for the scripts of the page to run. Not "networkidle": the live shop previews on the home page never fall silent.
+    await page.waitForTimeout(2_000);
     expect(blocked, `${url}: a script of our own was blocked`).toEqual([]);
     expect(await tryToRun(page), url).toEqual([]);
   };
