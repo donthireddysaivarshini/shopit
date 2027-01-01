@@ -59,13 +59,13 @@ export function AfterSaleSettingsForm({ storeId, values }: { storeId: string; va
       </fieldset>
       <fieldset className={box}>
         <legend className="px-1 text-sm font-semibold">Exchanges</legend>
-        <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" name="exchangeEnabled" defaultChecked={values.exchangeEnabled} /> Offer an exchange too</label>
+        <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" name="exchangeEnabled" defaultChecked={values.exchangeEnabled} /> Shoppers can ask for an exchange</label>
         <div><Label htmlFor="exchangeWindowDays">Days after delivery</Label><Input id="exchangeWindowDays" name="exchangeWindowDays" type="number" min="1" max="90" required defaultValue={values.exchangeWindowDays} /></div>
         <p className="text-xs text-neutral-600 sm:col-span-2">The shopper writes the size or colour they want. You approve it and make the new order yourself.</p>
       </fieldset>
       <fieldset className={box}>
         <legend className="px-1 text-sm font-semibold">Damaged, faulty or wrong items</legend>
-        <p className="text-sm">Shoppers can always report these, also when returns are off. You look at each report; no money is promised.</p>
+        <p className="text-sm">Shoppers can always report these, also when returns are off. You look at each report; no money is promised. When returns are on, the time is never shorter than for a return.</p>
         <div><Label htmlFor="problemDays">Days to report after delivery</Label><Input id="problemDays" name="problemDays" type="number" min="1" max="30" required defaultValue={values.problemDays} /></div>
       </fieldset>
       <div className="sm:col-span-2">
