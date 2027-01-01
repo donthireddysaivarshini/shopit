@@ -5,6 +5,9 @@ import { createTwoStoreFixture, type TwoStoreFixture } from "../fixtures/two-sto
 
 /** Phase 14: AC-INT-04 without the real Google, IN-21, IN-22. All four steps through the real addresses. */
 vi.mock("next/headers", async () => (await import("../lib/request-context")).nextHeadersMock);
+const session = vi.hoisted(() => ({ id: "" }));
+vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); }, notFound: () => { throw new Error("NEXT_NOT_FOUND"); } }));
+vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session } : null) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn(), unstable_cache: (load: unknown) => load }));
 
 import { GET as callback } from "@/app/google/callback/route";
@@ -14,6 +17,8 @@ import { GET as leave } from "@/app/storefront/[subdomain]/account/google/route"
 import { GOOGLE_SIGNIN } from "@/lib/customers/google";
 import { getAuthenticatedShopper } from "@/lib/shopper-auth";
 import { getStorefrontUrl } from "@/lib/storefront-url";
+
+import { removeGoogleKeysAction, saveGoogleKeysAction, saveGoogleSignInAction } from "@/lib/actions/tracking-actions";
 
 const to = (res: Response) => new URL(res.headers.get("location")!);
 
@@ -135,6 +140,62 @@ describe("Google sign-in of shoppers", () => {
     await prisma.customer.updateMany({ where: { storeId: fx.storeA.id, email: email("asha") }, data: { status: "BLOCKED" } });
     cookieJar.clear();
     expect(to(await answer(await toGoogle())).searchParams.get("google")).toBe("failed");
+  });
+
+  it("a store can use its own Google client: checked, encrypted, only for itself, and customers keep their account", async () => {
+    const [a, b] = [fx.storeA.id, fx.storeB.id];
+    session.id = fx.storeA.ownerId;
+    const own = { clientId: "42-own.apps.googleusercontent.com", clientSecret: "GOCSPX-own-very-secret" };
+    const google = { token: "invalid_client", page: "https://accounts.google.com/v3/signin" };
+    const signIn = globalThis.fetch;
+    const real: string[] = [];
+    vi.stubGlobal("fetch", async (url: string | URL, init?: { body: URLSearchParams }) => {
+      if (init?.body?.get("code") === "shopit-check") {
+        real.push(init.body.get("redirect_uri")!);
+        return Response.json({ error: google.token }, { status: 400 });
+      }
+      if (String(url).startsWith("https://accounts.google.com/")) return Object.defineProperty(new Response("page"), "url", { value: google.page });
+      return signIn(url as string, init as never);
+    });
+    const row = () => prisma.merchantIntegration.findUniqueOrThrow({ where: { storeId_provider: { storeId: a, provider: GOOGLE_SIGNIN } } });
+
+    await prisma.customer.updateMany({ where: { storeId: a, email: email("asha") }, data: { status: "ACTIVE" } });
+    await arrive(to(await answer(await toGoogle())));
+    const before = (await signedIn())!.id;
+
+    expect((await saveGoogleKeysAction(a, { ...own, clientId: "nonsense" })).error).toMatch(/googleusercontent/);
+    expect((await saveGoogleKeysAction(a, own)).error).toMatch(/refuses these keys/);
+    expect((await row()).credentialsEnc).toBe("");
+    google.token = "invalid_grant";
+    google.page = "https://accounts.google.com/signin/oauth/error?redirect_uri_mismatch";
+    expect((await saveGoogleKeysAction(a, own)).error).toContain("http://localhost:3000/google/callback");
+    expect((await row()).isEnabled).toBe(false); // no button that leads to an error
+    expect((await saveGoogleSignInAction(a, true)).error).toMatch(/Authorized redirect URIs/);
+    google.page = "https://accounts.google.com/v3/signin";
+    expect(await saveGoogleSignInAction(a, true)).toMatchObject({ error: null });
+    expect(new Set(real)).toEqual(new Set(["http://localhost:3000/google/callback"]));
+    expect(JSON.stringify(await row())).not.toMatch(/GOCSPX|42-own/);
+
+    // Works also when Shopit has no client of its own; the same person is the same customer.
+    vi.stubEnv("AUTH_GOOGLE_ID", "");
+    vi.stubEnv("AUTH_GOOGLE_SECRET", "");
+    cookieJar.clear();
+    const q = await toGoogle();
+    expect(q.get("client_id")).toBe(own.clientId);
+    await arrive(to(await answer(q, { aud: own.clientId })));
+    expect([asked.at(-1)!.get("client_id"), asked.at(-1)!.get("client_secret")]).toEqual([own.clientId, own.clientSecret]);
+    expect((await signedIn())!.id).toBe(before);
+    // An answer made for another client is worth nothing, and the other store has no keys.
+    cookieJar.clear();
+    expect(to(await answer(await toGoogle(), { aud: "client-1" })).searchParams.get("google")).toBe("failed");
+    visitStore(fx.storeB.subdomain);
+    expect((await leave(req(`${getStorefrontUrl(fx.storeB.subdomain)}/account/google`), at(fx.storeB.subdomain))).status).toBe(404);
+    await expect(saveGoogleKeysAction(b, own)).rejects.toThrow("NEXT_NOT_FOUND");
+
+    expect(await removeGoogleKeysAction(a)).toMatchObject({ error: null });
+    expect(await row()).toMatchObject({ credentialsEnc: "", isEnabled: false });
+    expect((await saveGoogleSignInAction(a, true)).error).toMatch(/Enter your Google/);
+    await prisma.merchantIntegration.updateMany({ where: { storeId: a, provider: GOOGLE_SIGNIN }, data: { isEnabled: true } });
   });
 
   it("goes only to pages of the shop, only from its main address, and only when switched on", async () => {

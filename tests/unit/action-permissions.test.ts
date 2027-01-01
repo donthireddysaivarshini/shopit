@@ -49,7 +49,7 @@ const MERCHANT: Record<string, string> = {
   DASHBOARD_VIEW: "searchDashboard",
   DISCOUNTS_WRITE: "saveDiscount toggleDiscountActive deleteDiscount",
   DOMAINS_WRITE: "setCustomDomain verifyDomainById setPrimaryDomain removeDomainById",
-  INTEGRATIONS_WRITE: "savePaymentIntegration setPaymentMethodEnabled testPaymentIntegration setDefaultIntegration disconnectIntegration saveShippingIntegration testShippingIntegration saveAnalyticsIntegration saveProductFeed saveGoogleSignIn",
+  INTEGRATIONS_WRITE: "savePaymentIntegration setPaymentMethodEnabled testPaymentIntegration setDefaultIntegration disconnectIntegration saveShippingIntegration testShippingIntegration saveAnalyticsIntegration saveProductFeed saveGoogleSignIn saveGoogleKeys removeGoogleKeys",
   ORDERS_CANCEL_REFUND: "answerProblemReport processOrderRefund cancelOrder refundReturn updateReturnRequest collectReturn resolveExchange",
   ORDERS_READ: "refreshShipmentTracking",
   ORDERS_FULFILL:

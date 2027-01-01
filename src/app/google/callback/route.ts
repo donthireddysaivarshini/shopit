@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { askGoogle, hash, makeTicket, openGoogleAccount, openState, same, STATE_COOKIE, storeAllowsGoogle } from "@/lib/customers/google";
+import { askGoogle, googleClientOf, hash, makeTicket, openGoogleAccount, openState, same, STATE_COOKIE } from "@/lib/customers/google";
 import { prisma } from "@/lib/db";
 import { clearFlowCookie, readFlowCookie } from "@/lib/flow-cookies";
 import { getCanonicalOrigin } from "@/lib/storefront-seo";
@@ -17,9 +17,10 @@ export async function GET(request: Request) {
   const origin = await getCanonicalOrigin(store);
   const back = (why: "failed" | "email") => NextResponse.redirect(`${origin}/account/login?returnTo=${encodeURIComponent(state.returnTo)}&google=${why}`, 303);
   const code = query.get("code");
-  if (!code || !kept || !same(hash(kept.nonce), state.n) || !(await storeAllowsGoogle(store.id))) return back("failed");
+  const client = await googleClientOf(store.id);
+  if (!code || !kept || !same(hash(kept.nonce), state.n) || !client) return back("failed");
   try {
-    const person = await askGoogle(code, kept.nonce, kept.verifier);
+    const person = await askGoogle(client, code, kept.nonce, kept.verifier);
     if (!person) return back("failed");
     const customer = await openGoogleAccount(store.id, person);
     if (!customer) return back(person.email_verified ? "failed" : "email");

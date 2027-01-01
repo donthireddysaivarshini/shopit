@@ -23,10 +23,46 @@ export const STATE_COOKIE = "google_state";
 export const FLOW_SECONDS = 600;
 const CODE_SECONDS = 60;
 
-const credentials = () => (process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET ? { id: process.env.AUTH_GOOGLE_ID, secret: process.env.AUTH_GOOGLE_SECRET } : null);
-export const isGoogleConfigured = (): boolean => credentials() !== null;
-export async function storeAllowsGoogle(storeId: string): Promise<boolean> {
-  return isGoogleConfigured() && (await prisma.merchantIntegration.count({ where: { storeId, provider: GOOGLE_SIGNIN, isEnabled: true } })) > 0;
+export type GoogleClient = { id: string; secret: string };
+export const platformGoogleClient = (): GoogleClient | null => (process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET ? { id: process.env.AUTH_GOOGLE_ID, secret: process.env.AUTH_GOOGLE_SECRET } : null);
+/** Shopit has a Google client that stores without their own can use. */
+export const isGoogleConfigured = (): boolean => platformGoogleClient() !== null;
+
+const keysContext = (storeId: string) => `${storeId}:${GOOGLE_SIGNIN}`;
+export const sealGoogleKeys = (storeId: string, client: GoogleClient): string => encryptSecret(JSON.stringify(client), keysContext(storeId));
+export const openGoogleKeys = (storeId: string, sealed: string): GoogleClient => z.object({ id: z.string(), secret: z.string() }).parse(JSON.parse(decryptSecret(sealed, keysContext(storeId))));
+/**
+ * The client of the store itself, else the shared one of Shopit (ADR-048). A person has the same number at
+ * Google for every client, so changing between the two keeps the accounts of the customers.
+ */
+export async function googleClientOf(storeId: string): Promise<GoogleClient | null> {
+  const row = await prisma.merchantIntegration.findUnique({ where: { storeId_provider: { storeId, provider: GOOGLE_SIGNIN } }, select: { isEnabled: true, credentialsEnc: true, lastTestStatus: true } });
+  if (!row?.isEnabled || row.lastTestStatus === "ERROR") return null;
+  return row.credentialsEnc ? openGoogleKeys(storeId, row.credentialsEnc) : platformGoogleClient();
+}
+export const storeAllowsGoogle = async (storeId: string): Promise<boolean> => (await googleClientOf(storeId)) !== null;
+
+/**
+ * Asks Google before customers do. KEYS: id or secret is wrong. ADDRESS: our address is not in the list of
+ * the client yet. Google answers the first question with an error code; the second one only on its own error
+ * page, so an unexpected page counts as "no problem found", never as proof.
+ */
+export async function checkGoogleClient(client: GoogleClient): Promise<"KEYS" | "ADDRESS" | "UNREACHABLE" | null> {
+  try {
+    const answer = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST", signal: AbortSignal.timeout(10_000), redirect: "error",
+      body: new URLSearchParams({ grant_type: "authorization_code", code: "shopit-check", client_id: client.id, client_secret: client.secret, redirect_uri: callbackUrl() }),
+    });
+    const { error } = (await answer.json()) as { error?: string };
+    if (error === "invalid_client" || error === "unauthorized_client") return "KEYS";
+    if (error !== "invalid_grant" && error !== "redirect_uri_mismatch") return "UNREACHABLE";
+    const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+    url.search = new URLSearchParams({ client_id: client.id, redirect_uri: callbackUrl(), response_type: "code", scope: "openid email", state: "check" }).toString();
+    const page = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+    return error === "redirect_uri_mismatch" || /redirect_uri_mismatch/.test(page.url + (await page.text())) ? "ADDRESS" : null;
+  } catch {
+    return "UNREACHABLE";
+  }
 }
 
 /** Locally everything runs on one host. */
@@ -56,10 +92,10 @@ function open<T extends { exp: number }>(label: Label, schema: z.ZodType<T>, raw
 export const openRequest = (raw: string | null) => open("google-request", requestSchema, raw);
 export const openState = (raw: string | null) => open("google-state", stateSchema, raw);
 
-export function googleAddress(state: string, nonce: string, verifier: string): string {
+export function googleAddress(client: GoogleClient, state: string, nonce: string, verifier: string): string {
   const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   url.search = new URLSearchParams({
-    client_id: credentials()!.id, redirect_uri: callbackUrl(), response_type: "code", scope: "openid email profile", state, nonce: hash(nonce), code_challenge: hash(verifier), code_challenge_method: "S256", prompt: "select_account",
+    client_id: client.id, redirect_uri: callbackUrl(), response_type: "code", scope: "openid email profile", state, nonce: hash(nonce), code_challenge: hash(verifier), code_challenge_method: "S256", prompt: "select_account",
   }).toString();
   return url.href;
 }
@@ -71,8 +107,8 @@ const idTokenSchema = z.object({
 export type GooglePerson = z.infer<typeof idTokenSchema>;
 
 /** The token comes straight from Google over TLS, so its origin is certain; what it says is checked here. */
-export async function askGoogle(code: string, nonce: string, verifier: string): Promise<GooglePerson | null> {
-  const { id, secret } = credentials()!;
+export async function askGoogle(client: GoogleClient, code: string, nonce: string, verifier: string): Promise<GooglePerson | null> {
+  const { id, secret } = client;
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST", signal: AbortSignal.timeout(10_000), redirect: "error",
     body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: id, client_secret: secret, redirect_uri: callbackUrl(), code_verifier: verifier }),

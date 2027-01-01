@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { getWebhookOrigin } from "@/lib/request-origin";
 import { readPrivacySettings } from "@/lib/store-settings";
 import { GoogleSignInPanel } from "@/components/dashboard/google-signin-panel";
-import { GOOGLE_SIGNIN, isGoogleConfigured } from "@/lib/customers/google";
+import { callbackUrl, GOOGLE_SIGNIN, isGoogleConfigured } from "@/lib/customers/google";
 import { FeedPanel } from "@/components/dashboard/feed-panel";
 import { FEED_PROVIDER, feedHealth, feedSettingsSchema } from "@/lib/feed/google";
 import { getCanonicalOrigin } from "@/lib/storefront-seo";
@@ -62,7 +62,7 @@ export default async function IntegrationsPage({ params }: { params: Promise<{ s
         storeId={storeId} canEdit={canEdit} askFirst={readPrivacySettings(ctx.store.settings).cookieConsent === "REQUIRED"}
         saved={Object.fromEntries(rows.filter((r) => r.category === "ANALYTICS").map((r) => [r.provider, { id: String((r.publicConfig as { id?: string } | null)?.id ?? ""), isEnabled: r.isEnabled, hasSecret: r.credentialsEnc !== "", problem: r.lastTestStatus === "ERROR" ? r.lastTestError : null }]))}
       />
-      <GoogleSignInPanel storeId={storeId} canEdit={canEdit} isAvailable={isGoogleConfigured()} isEnabled={byProvider.get(GOOGLE_SIGNIN)?.isEnabled ?? false} />
+      <GoogleSignInPanel storeId={storeId} canEdit={canEdit} isShared={isGoogleConfigured()} isEnabled={byProvider.get(GOOGLE_SIGNIN)?.isEnabled ?? false} ownClient={byProvider.get(GOOGLE_SIGNIN)?.credentialMask || null} callbackUrl={callbackUrl()} />
       <FeedPanel storeId={storeId} canEdit={canEdit} url={`${shopOrigin}/feeds/google.xml`} isEnabled={feed?.isEnabled ?? false} settings={feedSettings} health={health} />
     </div>
   );

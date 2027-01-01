@@ -5,7 +5,7 @@ import { z } from "zod";
 import { logActivity } from "@/lib/audit";
 import { ForbiddenError, requireStorePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
-import { GOOGLE_SIGNIN, isGoogleConfigured } from "@/lib/customers/google";
+import { callbackUrl, checkGoogleClient, GOOGLE_SIGNIN, isGoogleConfigured, openGoogleKeys, platformGoogleClient, sealGoogleKeys } from "@/lib/customers/google";
 import { FEED_PROVIDER, feedSettingsSchema, type FeedSettings } from "@/lib/feed/google";
 import { canAccessOrder } from "@/lib/order-access";
 import { getActionStore } from "@/lib/request-store";
@@ -86,16 +86,66 @@ export async function saveProductFeedAction(storeId: string, input: { isEnabled:
   }
 }
 
-/** Whether shoppers may use "Continue with Google". Nothing to set up at Google for the merchant. */
+const addressHelp = () => `Google does not know our address yet. In your Google client, under "Authorized redirect URIs", add ${callbackUrl()} and press Save. Google may need a few minutes.`;
+const googleRow = (storeId: string) => ({ storeId_provider: { storeId, provider: GOOGLE_SIGNIN } });
+
+/** Shows or hides "Continue with Google". Hiding always works and keeps the keys. */
 export async function saveGoogleSignInAction(storeId: string, isEnabled: boolean): Promise<TrackingState> {
   try {
     const { user } = await requireStorePermission(storeId, "INTEGRATIONS_WRITE");
-    if (isEnabled === true && !isGoogleConfigured()) return { error: "Google sign-in is not available on Shopit yet." };
-    const data = { category: "AUTH", isTestMode: false, isEnabled: isEnabled === true };
-    await prisma.merchantIntegration.upsert({ where: { storeId_provider: { storeId, provider: GOOGLE_SIGNIN } }, create: { storeId, provider: GOOGLE_SIGNIN, ...data }, update: data });
-    await logActivity({ storeId, actorUserId: user.id, action: "GOOGLE_SIGNIN_SAVED", entityType: "MerchantIntegration", metadata: { isEnabled: data.isEnabled } });
+    const on = isEnabled === true;
+    const row = await prisma.merchantIntegration.findUnique({ where: googleRow(storeId), select: { credentialsEnc: true } });
+    if (on && !row?.credentialsEnc && !isGoogleConfigured()) return { error: "Enter your Google Client ID and Client secret first." };
+    if (on) {
+      const problem = await checkGoogleClient(row?.credentialsEnc ? openGoogleKeys(storeId, row.credentialsEnc) : platformGoogleClient()!);
+      if (problem === "KEYS") return { error: row?.credentialsEnc ? "Google refuses these keys. Enter the Client ID and Client secret again." : "The Google client of Shopit does not work now. You can use your own keys." };
+      if (problem === "ADDRESS") return { error: row?.credentialsEnc ? addressHelp() : "The Google client of Shopit is not finished yet. You can use your own keys." };
+    }
+    const data = { category: "AUTH", isTestMode: false, isEnabled: on, ...(on ? { lastTestStatus: null, lastTestError: null } : {}) };
+    await prisma.merchantIntegration.upsert({ where: googleRow(storeId), create: { storeId, provider: GOOGLE_SIGNIN, ...data }, update: data });
+    await logActivity({ storeId, actorUserId: user.id, action: "GOOGLE_SIGNIN_SAVED", entityType: "MerchantIntegration", metadata: { isEnabled: on } });
     revalidatePath(`/dashboard/stores/${storeId}/integrations`);
-    return { error: null, success: data.isEnabled ? "Customers can now sign in with Google." : "Switched off. These customers can sign in with a code by email." };
+    return { error: null, success: on ? "Customers can now sign in with Google." : "Switched off. These customers can sign in with a code by email." };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message };
+    throw err;
+  }
+}
+
+const googleKeys = z.object({
+  clientId: z.string().trim().max(200).regex(/^[\w-]+\.apps\.googleusercontent\.com$/, 'The Client ID ends with ".apps.googleusercontent.com".'),
+  clientSecret: z.string().trim().min(10, "Enter the Client secret.").max(200).regex(/^\S+$/, "The Client secret has no spaces."),
+});
+/** The store uses its own Google client. Keys that Google refuses are not saved; the secret is never shown again. */
+export async function saveGoogleKeysAction(storeId: string, input: z.input<typeof googleKeys>): Promise<TrackingState> {
+  try {
+    const { user } = await requireStorePermission(storeId, "INTEGRATIONS_WRITE");
+    const parsed = googleKeys.safeParse(input);
+    if (!parsed.success) return { error: parsed.error.issues[0].message };
+    const client = { id: parsed.data.clientId, secret: parsed.data.clientSecret };
+    const problem = await checkGoogleClient(client);
+    if (problem === "KEYS") return { error: "Google refuses these keys, so they were not saved. Check that both belong to the same client." };
+    const isEnabled = problem !== "ADDRESS";
+    const data = { category: "AUTH", isTestMode: false, isEnabled, credentialsEnc: sealGoogleKeys(storeId, client), credentialMask: maskSecret(client.id.split(".")[0]), lastTestedAt: new Date(), lastTestStatus: problem === null ? "OK" : null, lastTestError: null };
+    await prisma.merchantIntegration.upsert({ where: googleRow(storeId), create: { storeId, provider: GOOGLE_SIGNIN, ...data }, update: data });
+    await logActivity({ storeId, actorUserId: user.id, action: "GOOGLE_KEYS_SAVED", entityType: "MerchantIntegration", metadata: { isEnabled } });
+    revalidatePath(`/dashboard/stores/${storeId}/integrations`);
+    if (problem === "ADDRESS") return { error: `Your keys are saved, but the button stays hidden. ${addressHelp()} Then press Switch on.` };
+    return { error: null, success: problem === "UNREACHABLE" ? "Saved. Google did not answer, so please try it once in your shop." : "Connected. Customers can now sign in with Google." };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { error: err.message };
+    throw err;
+  }
+}
+
+/** Back to the shared client of Shopit, or off when there is none. */
+export async function removeGoogleKeysAction(storeId: string): Promise<TrackingState> {
+  try {
+    const { user } = await requireStorePermission(storeId, "INTEGRATIONS_WRITE");
+    await prisma.merchantIntegration.updateMany({ where: { storeId, provider: GOOGLE_SIGNIN }, data: { credentialsEnc: "", credentialMask: "", isEnabled: false, lastTestStatus: null, lastTestError: null } });
+    await logActivity({ storeId, actorUserId: user.id, action: "GOOGLE_KEYS_REMOVED", entityType: "MerchantIntegration" });
+    revalidatePath(`/dashboard/stores/${storeId}/integrations`);
+    return { error: null, success: "Your keys are removed and Google sign-in is off." };
   } catch (err) {
     if (err instanceof ForbiddenError) return { error: err.message };
     throw err;
