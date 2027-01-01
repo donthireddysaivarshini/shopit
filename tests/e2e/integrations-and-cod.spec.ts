@@ -16,7 +16,7 @@ test.describe("Phase 11 Integrations Hub & COD Checkout", () => {
 
     await page.getByRole("link", { name: /Demo Coffee Co\./i }).click();
     await page.getByRole("navigation", { name: "Store navigation" }).getByRole("link", { name: "Payments" }).click();
-    await expect(page.getByRole("heading", { name: "Payments" })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole("heading", { name: "Payments", exact: true })).toBeVisible({ timeout: 20000 });
 
     // The switch and the fee are two things. Both off: nobody can order, and the page says so.
     const way = (name: string) => page.getByRole("switch", { name: new RegExp(`^${name}`) });

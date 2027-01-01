@@ -49,6 +49,7 @@ test.describe("Phase 12 Orders v2, Manual Order, Audit Timeline & Public Track",
     await expect(page.getByRole("region", { name: "Progress of the order" }).locator("[aria-current=step]")).toContainText("On the way");
     // The same from the list, without opening the order.
     await page.getByRole("navigation", { name: "Store navigation" }).getByRole("link", { name: "Orders" }).click();
+    await page.waitForURL(/\/orders$/, { timeout: 25_000 });
     const status = page.getByLabel(`Change status of ${orderNumber}`);
     await expect(status.locator("option")).toHaveText(["Shipped", "Delivered"], { timeout: 20_000 });
     expect(await page.evaluate(() => { const box = document.querySelector("table")!.parentElement!; return box.scrollWidth - box.clientWidth; })).toBeLessThanOrEqual(0);
