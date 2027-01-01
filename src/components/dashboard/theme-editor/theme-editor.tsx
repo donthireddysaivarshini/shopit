@@ -345,17 +345,17 @@ export function ThemeEditor({
 
       <div className="grid min-h-0 flex-1 lg:grid-cols-[16rem_minmax(0,1fr)_19rem] xl:grid-cols-[17rem_minmax(0,1fr)_21rem]">
         <nav aria-label="Sections" className={clsx("overflow-y-auto border-r border-neutral-200 p-2", (showPreview || selected) && "max-lg:hidden")}>
-          {sectionList("header", "Header")}
-          {sectionList(page, PAGES.find((p) => p.key === page)!.label)}
-          {sectionList("footer", "Footer")}
-          <section aria-label="Whole store" className="mt-4 border-t border-neutral-200">
+          <section aria-label="Whole store" className="mb-2 border-b border-neutral-200 pb-2">
             <h2 className="px-2 pt-3 text-xs font-semibold text-neutral-500">Whole store</h2>
-            <ul>
+            <ul className="grid grid-cols-2">
               {manifest.globals.map((g) => (
                 <li key={g.id}><button type="button" aria-current={selected?.kind === "global" && selected.group === g.id} className={clsx("min-h-10 w-full rounded-lg px-2 text-left text-sm", selected?.kind === "global" && selected.group === g.id && "bg-neutral-100")} onClick={() => select({ kind: "global", group: g.id })}>{g.label}</button></li>
               ))}
             </ul>
           </section>
+          {sectionList("header", "Header")}
+          {sectionList(page, PAGES.find((p) => p.key === page)!.label)}
+          {sectionList("footer", "Footer")}
         </nav>
         <div className={clsx("min-h-0 min-w-0 bg-neutral-100", !showPreview && "max-lg:hidden")}>
           {path ? (

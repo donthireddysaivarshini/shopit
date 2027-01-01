@@ -41,14 +41,14 @@ export function OrderTable({ storeId, orders, canConfirm }: { storeId: string; o
             {orders.map((o) => (
               <tr key={o.id}>
                 <td className="px-4 py-3"><input type="checkbox" aria-label={`Choose ${o.orderNumber}`} checked={ids.includes(o.id)} onChange={(e) => setChosen(e.target.checked ? [...ids, o.id] : ids.filter((id) => id !== o.id))} /></td>
-                <td className="px-4 py-3"><Link href={`/dashboard/stores/${storeId}/orders/${o.id}`} prefetch={false} className="font-semibold underline underline-offset-4">{o.orderNumber}</Link><span className="block text-neutral-600">{o.placedAt}, {o.source}</span></td>
+                <td className="px-4 py-3"><Link href={`/dashboard/stores/${storeId}/orders/${o.id}`} prefetch={false} className="font-semibold whitespace-nowrap underline underline-offset-4">{o.orderNumber}</Link><span className="block text-neutral-600">{o.placedAt}, {o.source}</span></td>
                 <td className="px-4 py-3">{o.customerName}<span className="block text-neutral-600">{o.customerPhone}</span></td>
                 <td className="px-4 py-3">{o.pieces}</td>
                 <td className="px-4 py-3">{formatPaise(o.totalInPaise)}</td>
                 <td className="px-4 py-3">{o.paymentText}</td>
                 <td className="px-4 py-3">{o.deliveryText}</td>
                 <td className="px-4 py-3"><StatusBadge status={o.status} label={o.statusText} /></td>
-                <td className="px-4 py-3">{o.nextStep}</td>
+                <td className="min-w-36 px-4 py-3">{o.nextStep}</td>
               </tr>
             ))}
           </tbody>

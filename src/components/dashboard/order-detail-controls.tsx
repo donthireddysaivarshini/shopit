@@ -15,6 +15,8 @@ import { canTransitionShipmentStatus } from "@/lib/orders/states";
 
 type OwnParcel = { courierName: string; trackingNumber: string; trackingUrl: string };
 export type OrderControlsProps = {
+  /** "now": the next step and the parcels. "more": everything that is needed now and then. */
+  part: "now" | "more";
   storeId: string; orderId: string; canFulfill: boolean; canCancelRefund: boolean;
   /** What the state of the order allows now; the server checks it again. */
   can: { confirm: boolean; ship: boolean; cancel: boolean; edit: boolean; invoice: boolean };
@@ -38,6 +40,7 @@ const FORWARD_STEPS = [["PICKED_UP", "Handed over"], ["DELIVERED", "Delivered"],
 const PROBLEM_STEPS = [["UNDELIVERED", "Delivery failed"], ["RTO_INITIATED", "Coming back"], ["RTO_DELIVERED", "Back in the shop"], ["LOST", "Lost"], ["CANCELLED", "Cancel parcel"]] as const;
 const box = "mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm";
 
+const PARCEL_WORDS: Record<string, string> = { PENDING: "being booked", BOOKED: "packed", PICKED_UP: "handed over", IN_TRANSIT: "on the way", UNDELIVERED: "delivery failed", RTO_INITIATED: "coming back", RTO_DELIVERED: "back in the shop" };
 /** Steps that cannot be taken back are asked for once more. */
 const QUESTIONS: Partial<Record<string, string>> = {
   RTO_DELIVERED: "Is the parcel back in your shop? You can pack it again or cancel the order then.", LOST: "Mark the parcel as lost? This cannot be undone.", CANCELLED: "Cancel this parcel? The items wait for packing again.",
@@ -62,7 +65,7 @@ function Part({ title, children, open }: { title: string; children: ReactNode; o
   );
 }
 
-export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRefund, can, toPack, oneParcel, parcelSize, needsEwayBill, parcels, refund, next, pickup, openPayment, paid, contact }: OrderControlsProps) {
+export function OrderDetailControls({ part, storeId, orderId, canFulfill, canCancelRefund, can, toPack, oneParcel, parcelSize, needsEwayBill, parcels, refund, next, pickup, openPayment, paid, contact }: OrderControlsProps) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [answer, setAnswer] = useState<{ ok: boolean; text: string } | null>(null);
@@ -106,21 +109,21 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
 
   return (
     <div className="space-y-4">
-      <section aria-label="Next step" className="space-y-3 rounded-2xl border-2 border-neutral-900 bg-white p-5">
+      {part === "now" && <section aria-label="Next step" className="space-y-3 rounded-2xl border-2 border-neutral-900 bg-white p-5">
         <p className="text-xs font-medium text-neutral-600">Next step</p>
         <h2 className="text-lg font-bold text-neutral-900">{next.title}</h2>
         <p className="text-sm text-neutral-700">{next.text}</p>
         {canFulfill && can.confirm && <Button type="button" disabled={pending} onClick={() => run(() => confirmOrderAction(storeId, orderId), "Order confirmed.")}>Confirm order</Button>}
-      </section>
+      </section>}
       {answer && <p role={answer.ok ? "status" : "alert"} className="rounded-lg border-2 border-neutral-900 bg-white p-3 text-sm font-medium">{answer.text}</p>}
 
-      {parcels.length > 0 && (
+      {part === "now" && parcels.length > 0 && (
         <section className="rounded-xl border border-neutral-200 bg-white p-5">
           <h2 className="mb-3 text-sm font-bold">Parcels</h2>
           <ul className="space-y-4 text-sm">
             {parcels.map((p) => (
               <li key={p.id} className="space-y-2">
-                <p><strong>{p.name}</strong>: {p.status.toLowerCase().replace(/_/g, " ").replace("rto", "return")}<span className="block text-neutral-600">{p.items}</span></p>
+                <p><strong>{p.name}</strong>: {PARCEL_WORDS[p.status] ?? p.status.toLowerCase().replace(/_/g, " ")}<span className="block text-neutral-600">{p.items}</span></p>
                 <p className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   {p.labelUrl && <a href={p.labelUrl} target="_blank" rel="noreferrer" className="underline">Print label</a>}
                   {p.trackingUrl && <a href={p.trackingUrl} target="_blank" rel="noreferrer" className="underline">Track</a>}
@@ -146,14 +149,14 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
         </section>
       )}
 
-      {canFulfill && can.ship && toPack.length > 0 && (
+      {part === "now" && canFulfill && can.ship && toPack.length > 0 && (
         <Part title={parcels.length > 0 ? "Pack the rest" : pickup ? "Ready to collect" : "Ship this order"} open>
           {!oneParcel && (
             <ul className="space-y-2">
               {toPack.map((i) => (
                 <li key={i.orderItemId} className="flex items-center justify-between gap-4">
                   <span>{i.name}</span>
-                  <Input type="number" min={0} max={i.quantity} aria-label={`Pieces of ${i.name} in this parcel`} className="w-20" value={pieces[i.orderItemId] ?? i.quantity} onChange={(e) => setPieces({ ...pieces, [i.orderItemId]: Number(e.target.value) })} />
+                  <Input type="number" min={0} max={i.quantity} aria-label={`Pieces of ${i.name} in this parcel`} style={{ width: "5rem" }} value={pieces[i.orderItemId] ?? i.quantity} onChange={(e) => setPieces({ ...pieces, [i.orderItemId]: Number(e.target.value) })} />
                 </li>
               ))}
             </ul>
@@ -179,23 +182,23 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
         </Part>
       )}
 
-      {canFulfill && openPayment && (
+      {part === "more" && canFulfill && openPayment && (
         <Part title={openPayment === "COD" ? "Cash on delivery: not collected yet" : "Not paid yet"}>
           {openPayment === "MANUAL" && <div><Label htmlFor="pay-ref">Bank or UPI reference</Label><Input id="pay-ref" value={reference} maxLength={100} onChange={(e) => setReference(e.target.value)} /></div>}
           <Button type="button" variant="secondary" disabled={pending} onClick={() => confirm(openPayment === "COD" ? "Did you receive the cash for this order?" : "Did you receive the money for this order?") && run(() => recordPaymentAction(storeId, orderId, reference))}>{openPayment === "COD" ? "Mark cash collected" : "Record payment"}</Button>
         </Part>
       )}
 
-      {canFulfill && can.invoice && <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => issueInvoiceAction(storeId, orderId))}>Issue invoice</Button>}
+      {part === "more" && canFulfill && can.invoice && <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => issueInvoiceAction(storeId, orderId))}>Issue invoice</Button>}
 
-      {canCancelRefund && refund.maxInPaise > 0 && (
+      {part === "more" && canCancelRefund && refund.maxInPaise > 0 && (
         <Part title="Refund">
           {refund.lines.length > 0 && (
             <ul className="space-y-2">
               {refund.lines.filter((l) => l.orderItemId && l.refundedInPaise < l.netInPaise).map((l) => (
                 <li key={l.orderItemId} className="flex items-center justify-between gap-4">
                   <span>{l.name}<span className="block text-neutral-600">{formatPaise(l.netInPaise - l.refundedInPaise)} can go back</span></span>
-                  <Input type="number" min={0} max={l.quantity} aria-label={`Pieces of ${l.name} to refund`} className="w-20" value={back[l.orderItemId!] ?? 0} onChange={(e) => pickBack(l.orderItemId!, Math.min(l.quantity, Math.max(0, Math.floor(Number(e.target.value)))))} />
+                  <Input type="number" min={0} max={l.quantity} aria-label={`Pieces of ${l.name} to refund`} style={{ width: "5rem" }} value={back[l.orderItemId!] ?? 0} onChange={(e) => pickBack(l.orderItemId!, Math.min(l.quantity, Math.max(0, Math.floor(Number(e.target.value)))))} />
                 </li>
               ))}
             </ul>
@@ -214,7 +217,7 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
         </Part>
       )}
 
-      {canFulfill && can.edit && (
+      {part === "more" && canFulfill && can.edit && (
         <Part title="Change contact or address">
           <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => {
             e.preventDefault();
@@ -232,7 +235,7 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
         </Part>
       )}
 
-      {canFulfill && (
+      {part === "more" && canFulfill && (
         <Part title="Add a note">
           <Input aria-label="Order note" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
           <p className="flex flex-wrap gap-3">
@@ -242,7 +245,7 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
         </Part>
       )}
 
-      {canCancelRefund && can.cancel && (
+      {part === "more" && canCancelRefund && can.cancel && (
         <Part title="Cancel this order">
           <div><Label htmlFor="cancel-reason">Reason</Label><Input id="cancel-reason" value={cancel.reason} maxLength={300} onChange={(e) => setCancel({ ...cancel, reason: e.target.value })} /><p className="mt-1 text-neutral-600">The customer sees it.</p></div>
           <label className="flex items-center gap-2"><input type="checkbox" checked={cancel.restock} onChange={(e) => setCancel({ ...cancel, restock: e.target.checked })} /> Put the items back in stock</label>

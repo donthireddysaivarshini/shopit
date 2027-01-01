@@ -237,7 +237,7 @@ describe("Phase 3: saving products and the photo library", () => {
     expect([second.shown({ Type: "Feeding", Shade: "Blue" }), second.shown({ Type: "Feeding", Shade: "Wine Red" })]).toEqual([[0], [2]]);
 
     // A copy has its own links.
-    expect((await duplicateProductAction(storeId, before.id)).error ?? null).toBeNull();
+    expect(await run(duplicateProductAction(storeId, before.id) as Promise<{ error: string | null }>)).toBeNull();
     const links = (productId: string) => prisma.productMediaOption.findMany({ where: { productMedia: { productId } }, include: { optionValue: { include: { option: true } } } });
     const copy = await prisma.product.findFirstOrThrow({ where: { storeId, slug: { startsWith: "mapped-kurti-copy" } } });
     expect((await links(copy.id)).map((l) => l.optionValue.option.productId)).toEqual(Array(5).fill(copy.id));

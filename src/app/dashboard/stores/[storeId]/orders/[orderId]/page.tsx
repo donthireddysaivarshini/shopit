@@ -17,7 +17,7 @@ import { TRACKED_PROVIDERS } from "@/lib/shipping/tracking";
 import { DELIVERY_WORDS, isLiveShipment, merchantNextStep, merchantStatus, orderPath, PAYMENT_WORDS, piecesSent } from "@/lib/orders/states";
 import { OrderMessages, OrderPath } from "@/components/dashboard/order-overview";
 import { thumbnailUrl } from "@/lib/image-sizes";
-import { OrderDetailControls } from "@/components/dashboard/order-detail-controls";
+import { OrderDetailControls, type OrderControlsProps } from "@/components/dashboard/order-detail-controls";
 
 export default async function OrderDetailPage({
   params,
@@ -70,6 +70,36 @@ export default async function OrderDetailPage({
     return user ? user.name || user.email : { CUSTOMER: "Customer", WEBHOOK: "Payment or courier service", STAFF: "Team" }[e.actorType] ?? "Shopit";
   };
 
+  const controls: Omit<OrderControlsProps, "part"> = {
+    storeId,
+    orderId: order.id,
+    canFulfill,
+    canCancelRefund,
+    can: {
+      confirm: order.status === "PAID" || (order.status === "PENDING_PAYMENT" && order.paymentMethod === "COD"),
+      ship: ["CONFIRMED", "READY_TO_SHIP", "SHIPPED"].includes(order.status),
+      cancel: ["PENDING_PAYMENT", "PAID", "CONFIRMED", "READY_TO_SHIP"].includes(order.status) || (order.status === "SHIPPED" && allBack),
+      edit: ["PENDING_PAYMENT", "PAID", "CONFIRMED"].includes(order.status) && live.length === 0,
+      invoice: open && !order.invoice && order.totalInPaise > 0 && (isPaid || live.length > 0),
+    },
+    toPack: order.items.map((i) => ({ orderItemId: i.id, name: itemName(i), quantity: i.quantity - piecesSent(order, i.id) })).filter((i) => i.quantity > 0),
+    oneParcel: order.paymentStatus === "COD_PENDING",
+    parcelSize: suggestParcel(order.items.map((i) => ({ quantity: i.quantity - piecesSent(order, i.id), weightGrams: i.product?.weightGrams ?? null, dimensionsCm: i.product?.dimensionsCm })).filter((i) => i.quantity > 0)),
+    needsEwayBill: order.totalInPaise >= EWAY_FROM_PAISE,
+    parcels: order.shipments.filter((s) => s.status !== "CANCELLED").map((s) => ({
+      id: s.id, name: `${s.direction === "REVERSE" ? "Return with " : ""}${[s.courierName, s.awbNumber].filter(Boolean).join(" ")}`, status: s.status, trackingUrl: s.trackingUrl, tracked: TRACKED_PROVIDERS.includes(s.provider), cash: s.codAmountInPaise > 0 && order.paymentStatus === "COD_PENDING" ? formatPaise(s.codAmountInPaise) : null,
+      own: s.provider === "SELF_SHIP" && s.direction === "FORWARD" ? { courierName: s.courierName, trackingNumber: s.awbNumber, trackingUrl: s.trackingUrl ?? "" } : null,
+      labelUrl: s.labelUrl?.startsWith("https://") ? s.labelUrl : s.awbNumber ? `/api/stores/${storeId}/shipments/label?awb=${encodeURIComponent(s.awbNumber)}` : null,
+      items: s.items.map((p) => `${p.quantity} × ${itemName(order.items.find((i) => i.id === p.orderItemId)!)}`).join(", "),
+        })),
+    refund: { maxInPaise: largest, byGateway: refundable.some((p) => p.provider && isOnline(p.provider)), lines: refundable.some((p) => p.isSurplus) ? [] : lines.map((l) => ({ orderItemId: l.orderItemId, quantity: l.quantity, netInPaise: l.netInPaise, refundedInPaise: l.refundedInPaise, name: l.description })) },
+    next: merchantNextStep(order, { moneyToReturn: needsRefund, courierReports: live.length > 0 && live.every((s) => TRACKED_PROVIDERS.includes(s.provider)) }),
+    pickup: order.fulfilmentType === "PICKUP",
+    openPayment: !open || isPaid ? null : order.paymentStatus === "COD_PENDING" ? "COD" : order.paymentMethod === "MANUAL" && order.paymentStatus === "UNPAID" ? "MANUAL" : null,
+    paid: isPaid,
+    contact: { customerName: order.customerName, customerEmail: order.customerEmail, customerPhone: order.customerPhone, addressLine: addr.addressLine ?? "", addressLine2: addr.addressLine2 ?? "", landmark: addr.landmark ?? "", city: addr.city ?? "", state: addr.state ?? "", pincode: addr.pincode ?? "" },
+  };
+
   return (
     <div className="max-w-4xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -82,7 +112,7 @@ export default async function OrderDetailPage({
             <StatusBadge status={order.status} label={merchantStatus(order)} />
           </div>
           <p className="mt-0.5 text-xs text-neutral-500">
-            {order.placedAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}, {order.paymentMethod === "COD" ? "cash on delivery" : order.paymentMethod.toLowerCase()}, {order.source.toLowerCase()}
+            {order.placedAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}, {order.paymentMethod === "COD" ? "cash on delivery" : order.paymentMethod === "MOCK" ? "practice payment, no real money" : order.paymentMethod.toLowerCase()}, {order.source.toLowerCase()}
           </p>
         </div>
         <a href={`/dashboard/stores/${storeId}/orders/packing-slips?ids=${order.id}`} target="_blank" rel="noreferrer" className="rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-sm font-semibold hover:bg-neutral-50">Print packing slip</a>
@@ -91,36 +121,7 @@ export default async function OrderDetailPage({
       <OrderPath {...orderPath(order)} stopped={merchantStatus(order)} reason={order.cancelReason} payment={PAYMENT_WORDS[order.paymentStatus] ?? order.paymentStatus} delivery={DELIVERY_WORDS[order.fulfillmentStatus] ?? order.fulfillmentStatus}
         times={[order.placedAt, ...(order.fulfilmentType === "PICKUP" ? ["CONFIRMED", "READY_TO_SHIP", "DELIVERED"] : ["CONFIRMED", "READY_TO_SHIP", "SHIPPED", "DELIVERED"]).map((to) => order.events.find((e) => e.toStatus === to)?.createdAt ?? null)]} />
 
-      <OrderDetailControls
-        key={`${order.status}-${order.shipments.length}-${largest}`}
-        storeId={storeId}
-        orderId={order.id}
-        canFulfill={canFulfill}
-        canCancelRefund={canCancelRefund}
-        can={{
-          confirm: order.status === "PAID" || (order.status === "PENDING_PAYMENT" && order.paymentMethod === "COD"),
-          ship: ["CONFIRMED", "READY_TO_SHIP", "SHIPPED"].includes(order.status),
-          cancel: ["PENDING_PAYMENT", "PAID", "CONFIRMED", "READY_TO_SHIP"].includes(order.status) || (order.status === "SHIPPED" && allBack),
-          edit: ["PENDING_PAYMENT", "PAID", "CONFIRMED"].includes(order.status) && live.length === 0,
-          invoice: open && !order.invoice && order.totalInPaise > 0 && (isPaid || live.length > 0),
-        }}
-        toPack={order.items.map((i) => ({ orderItemId: i.id, name: itemName(i), quantity: i.quantity - piecesSent(order, i.id) })).filter((i) => i.quantity > 0)}
-        oneParcel={order.paymentStatus === "COD_PENDING"}
-        parcelSize={suggestParcel(order.items.map((i) => ({ quantity: i.quantity - piecesSent(order, i.id), weightGrams: i.product?.weightGrams ?? null, dimensionsCm: i.product?.dimensionsCm })).filter((i) => i.quantity > 0))}
-        needsEwayBill={order.totalInPaise >= EWAY_FROM_PAISE}
-        parcels={order.shipments.filter((s) => s.status !== "CANCELLED").map((s) => ({
-          id: s.id, name: `${s.direction === "REVERSE" ? "Return with " : ""}${[s.courierName, s.awbNumber].filter(Boolean).join(" ")}`, status: s.status, trackingUrl: s.trackingUrl, tracked: TRACKED_PROVIDERS.includes(s.provider), cash: s.codAmountInPaise > 0 && order.paymentStatus === "COD_PENDING" ? formatPaise(s.codAmountInPaise) : null,
-          own: s.provider === "SELF_SHIP" && s.direction === "FORWARD" ? { courierName: s.courierName, trackingNumber: s.awbNumber, trackingUrl: s.trackingUrl ?? "" } : null,
-          labelUrl: s.labelUrl?.startsWith("https://") ? s.labelUrl : s.awbNumber ? `/api/stores/${storeId}/shipments/label?awb=${encodeURIComponent(s.awbNumber)}` : null,
-          items: s.items.map((p) => `${p.quantity} × ${itemName(order.items.find((i) => i.id === p.orderItemId)!)}`).join(", "),
-        }))}
-        refund={{ maxInPaise: largest, byGateway: refundable.some((p) => p.provider && isOnline(p.provider)), lines: refundable.some((p) => p.isSurplus) ? [] : lines.map((l) => ({ orderItemId: l.orderItemId, quantity: l.quantity, netInPaise: l.netInPaise, refundedInPaise: l.refundedInPaise, name: l.description })) }}
-        next={merchantNextStep(order, { moneyToReturn: needsRefund, courierReports: live.length > 0 && live.every((s) => TRACKED_PROVIDERS.includes(s.provider)) })}
-        pickup={order.fulfilmentType === "PICKUP"}
-        openPayment={!open || isPaid ? null : order.paymentStatus === "COD_PENDING" ? "COD" : order.paymentMethod === "MANUAL" && order.paymentStatus === "UNPAID" ? "MANUAL" : null}
-        paid={isPaid}
-        contact={{ customerName: order.customerName, customerEmail: order.customerEmail, customerPhone: order.customerPhone, addressLine: addr.addressLine ?? "", addressLine2: addr.addressLine2 ?? "", landmark: addr.landmark ?? "", city: addr.city ?? "", state: addr.state ?? "", pincode: addr.pincode ?? "" }}
-      />
+      <OrderDetailControls key={`now-${order.status}-${order.shipments.length}-${largest}`} part="now" {...controls} />
 
       <details className="rounded-2xl border border-neutral-200 bg-white p-4 text-sm">
         <summary className="cursor-pointer font-semibold text-neutral-900">Private order link for the customer</summary>
@@ -200,6 +201,8 @@ export default async function OrderDetailPage({
         </section>
       </div>
 
+      <OrderDetailControls key={`more-${order.status}-${order.shipments.length}-${largest}`} part="more" {...controls} />
+
       {(order.invoice || order.creditNotes.length > 0) && (
         <section className="rounded-xl border border-neutral-200 bg-white p-5 text-sm">
           <h2 className="mb-3 font-bold">Documents</h2>
@@ -220,7 +223,7 @@ export default async function OrderDetailPage({
             {order.payments.map((p) => (
               <li key={p.id} className="flex items-center justify-between gap-4 rounded-lg bg-neutral-50 px-3 py-2">
                 <span>
-                  <span className="font-semibold">{formatPaise(p.amountInPaise)}</span> {p.provider}{p.method && `, ${p.method}`}, {p.createdAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}
+                  <span className="font-semibold">{formatPaise(p.amountInPaise)}</span> {p.provider === "MOCK" ? "practice payment, no real money" : p.provider}{p.method && `, ${p.method}`}, {p.createdAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}
                   {p.isSurplus && <strong className="block">Arrived too late or twice: send it back</strong>}
                   {(p.providerPaymentId || p.failureMessage) && <span className="block text-neutral-600">{p.failureMessage ?? `Payment id ${p.providerPaymentId}`}</span>}
                 </span>
