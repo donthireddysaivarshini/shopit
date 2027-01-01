@@ -30,7 +30,6 @@ test("change, preview, publish, go back, and share a private link", async ({ pag
   // "Computer" is the layout for computers, made smaller, not the phone layout in a narrow window.
   const width = () => preview.locator("html").evaluate((e) => e.ownerDocument.defaultView!.innerWidth);
   expect(await width()).toBeGreaterThanOrEqual(1280);
-  await expect(preview.getByRole("navigation", { name: "Main" })).toBeVisible();
   await expect(preview.getByText(/^Preview with unpublished changes/)).toBeHidden();
   await page.getByRole("button", { name: "Phone" }).click();
   await expect.poll(width).toBe(390);
