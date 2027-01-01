@@ -1,5 +1,7 @@
 "use server";
 
+import { answerProblem, problemAnswer } from "@/lib/orders/problems";
+import { ownParcel } from "@/lib/shipping/own-parcel";
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -18,7 +20,6 @@ import type { StorePermission } from "@/lib/rbac";
 import { getWebhookOrigin } from "@/lib/request-origin";
 import { ShiprocketShippingProvider } from "@/lib/shipping/shiprocket";
 import { syncShipment, TRACKED_PROVIDERS } from "@/lib/shipping/tracking";
-import { validateTrackingUrl } from "@/lib/shipping/guards";
 import {
   buildShippingAdapter,
   courierSecretContext,
@@ -96,11 +97,6 @@ export async function testShippingIntegrationAction(
 
 type ShipResult = { ok: boolean; awbNumber?: string; error?: string };
 
-const ownParcel = z.object({
-  courierName: z.string().trim().min(2, "Enter who delivers the parcel.").max(80),
-  trackingNumber: z.string().trim().max(60).regex(/^[\w./-]*$/, "The tracking number can hold letters, numbers and - . / only."),
-  trackingUrl: z.string().trim().max(500).refine((v) => v === "" || validateTrackingUrl(v) !== null, "The tracking link has to start with https://.").transform((v) => validateTrackingUrl(v)),
-});
 const parcelSchema = z.object({
   provider: z.enum(["SHIPROCKET", "SELF_SHIP", "MOCK"]).optional(),
   parcel: parcelSize.optional(),
@@ -197,6 +193,16 @@ const returnMoveSchema = z.object({
 export async function updateReturnRequestAction(storeId: string, returnId: string, input: z.input<typeof returnMoveSchema>): Promise<{ ok: boolean; error?: string }> {
   return asStaff(storeId, "ORDERS_CANCEL_REFUND", true, async (actor) => {
     await moveReturn({ storeId, returnId, actor, ...returnMoveSchema.parse(input) });
+    return {};
+  });
+}
+
+/** Accept, decline or close a report of a damaged or wrong item. */
+export async function answerProblemReportAction(storeId: string, reportId: string, input: z.input<typeof problemAnswer>): Promise<{ ok: boolean; error?: string }> {
+  return asStaff(storeId, "ORDERS_CANCEL_REFUND", true, async (actor) => {
+    const answer = problemAnswer.parse(input);
+    await answerProblem({ storeId, reportId, answer, actor });
+    await logActivity({ storeId, actorUserId: actor.userId, action: "PROBLEM_REPORT_ANSWERED", entityType: "ProblemReport", entityId: reportId, metadata: { to: answer.to } });
     return {};
   });
 }

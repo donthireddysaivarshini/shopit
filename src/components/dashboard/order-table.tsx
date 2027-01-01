@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { StatusBadge } from "@/components/dashboard/status-badge";
+import { ChangeStatus, type StatusControl } from "@/components/dashboard/change-status";
 import { bulkConfirmOrdersAction } from "@/lib/actions/order-actions";
 import { formatPaise } from "@/lib/money";
 
-export type OrderRow = { id: string; orderNumber: string; placedAt: string; source: string; customerName: string; customerPhone: string; pieces: number; totalInPaise: number; status: string; statusText: string; paymentText: string; deliveryText: string; nextStep: string };
+export type OrderRow = { id: string; orderNumber: string; placedAt: string; source: string; customerName: string; customerPhone: string; pieces: number; totalInPaise: number; paymentText: string; deliveryText: string; control: StatusControl };
 
 export function OrderTable({ storeId, orders, canConfirm }: { storeId: string; orders: OrderRow[]; canConfirm: boolean }) {
   const router = useRouter();
@@ -35,20 +35,19 @@ export function OrderTable({ storeId, orders, canConfirm }: { storeId: string; o
       <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
         <table className="w-full text-sm">
           <thead className="border-b border-neutral-200 bg-neutral-50 text-left text-neutral-600">
-            <tr>{["", "Order", "Customer", "Items", "Total", "Payment", "Delivery", "Status", "Next step"].map((h, i) => <th key={i} scope="col" className="px-4 py-3 font-medium">{h || <span className="sr-only">Choose</span>}</th>)}</tr>
+            <tr>{["", "Order", "Customer", "Items", "Total", "Payment", "Delivery", "Status"].map((h, i) => <th key={i} scope="col" className="px-3 py-3 font-medium">{h || <span className="sr-only">Choose</span>}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-neutral-100">
             {orders.map((o) => (
               <tr key={o.id}>
-                <td className="px-4 py-3"><input type="checkbox" aria-label={`Choose ${o.orderNumber}`} checked={ids.includes(o.id)} onChange={(e) => setChosen(e.target.checked ? [...ids, o.id] : ids.filter((id) => id !== o.id))} /></td>
-                <td className="px-4 py-3"><Link href={`/dashboard/stores/${storeId}/orders/${o.id}`} prefetch={false} className="font-semibold whitespace-nowrap underline underline-offset-4">{o.orderNumber}</Link><span className="block text-neutral-600">{o.placedAt}, {o.source}</span></td>
-                <td className="px-4 py-3">{o.customerName}<span className="block text-neutral-600">{o.customerPhone}</span></td>
-                <td className="px-4 py-3">{o.pieces}</td>
-                <td className="px-4 py-3">{formatPaise(o.totalInPaise)}</td>
-                <td className="px-4 py-3">{o.paymentText}</td>
-                <td className="px-4 py-3">{o.deliveryText}</td>
-                <td className="px-4 py-3"><StatusBadge status={o.status} label={o.statusText} /></td>
-                <td className="min-w-36 px-4 py-3">{o.nextStep}</td>
+                <td className="px-3 py-3"><input type="checkbox" aria-label={`Choose ${o.orderNumber}`} checked={ids.includes(o.id)} onChange={(e) => setChosen(e.target.checked ? [...ids, o.id] : ids.filter((id) => id !== o.id))} /></td>
+                <td className="px-3 py-3"><Link href={`/dashboard/stores/${storeId}/orders/${o.id}`} prefetch={false} className="font-semibold whitespace-nowrap underline underline-offset-4">{o.orderNumber}</Link><span className="block text-neutral-600">{o.placedAt}, {o.source}</span></td>
+                <td className="px-3 py-3">{o.customerName}<span className="block text-neutral-600">{o.customerPhone}</span></td>
+                <td className="px-3 py-3">{o.pieces}</td>
+                <td className="px-3 py-3">{formatPaise(o.totalInPaise)}</td>
+                <td className="px-3 py-3">{o.paymentText}</td>
+                <td className="px-3 py-3">{o.deliveryText}</td>
+                <td className="px-3 py-3"><ChangeStatus key={o.control.current} storeId={storeId} order={o.control} /></td>
               </tr>
             ))}
           </tbody>

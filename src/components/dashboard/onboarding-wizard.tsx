@@ -298,7 +298,7 @@ export function OnboardingWizard({
           )}
           {!isOwner && <p className="text-neutral-600">Only the owner can change payment methods.</p>}
           <div className="flex items-center justify-between pt-2">
-            {isOwner ? <Link href={`/dashboard/stores/${storeId}/integrations`} className="font-semibold underline">Set up payments</Link> : <span />}
+            {isOwner ? <Link href={`/dashboard/stores/${storeId}/payments`} className="font-semibold underline">Set up payments</Link> : <span />}
             <Button type="button" variant="secondary" onClick={() => setStep(5)}>Next: Policies →</Button>
           </div>
         </div>

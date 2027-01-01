@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import clsx from "clsx";
@@ -30,6 +30,7 @@ import { ChefHat, UtensilsCrossed,
   Star,
   Users,
   UserCheck,
+  Wallet,
   Warehouse,
 } from "lucide-react";
 import { Bell as ToDo } from "@/components/dashboard/bell";
@@ -92,6 +93,7 @@ export function StoreNav({
     { label: "Analytics", href: `${base}/analytics`, icon: BarChart3, permission: "ANALYTICS_VIEW" },
     { label: "Notifications", href: `${base}/notifications`, icon: Bell, permission: "SETTINGS_WRITE" },
     { label: "Billing", href: `${base}/billing`, icon: CreditCard, permission: "BILLING_MANAGE" },
+    { label: "Payments", href: `${base}/payments`, icon: Wallet, permission: "INTEGRATIONS_READ" },
     { label: "Integrations", href: `${base}/integrations`, icon: Plug, permission: "INTEGRATIONS_READ" },
     { label: "Staff", href: `${base}/staff`, icon: Users, permission: "STAFF_MANAGE" },
     { label: "Activity", href: `${base}/activity`, icon: History, permission: "ACTIVITY_VIEW" },
@@ -105,11 +107,35 @@ export function StoreNav({
 
   const bottomItems = navItems.slice(0, 3);
 
+  // The menu is longer than most screens and scrolls by itself: bring the open page into view.
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const open = menu.current?.querySelector<HTMLElement>("[aria-current=page]");
+    if (open && menu.current) menu.current.scrollTop = Math.max(0, open.offsetTop - menu.current.clientHeight / 2);
+  }, [pathname]);
+  /** The design editor needs the room: there the menu is a row of icons at the edge of the window. */
+  const slim = pathname === `${base}/customize`;
+
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className="hidden w-56 shrink-0 md:block">
-        <div className="sticky top-24 rounded-xl border border-neutral-200 bg-white p-3">
+      {slim ? (
+        <aside ref={menu} className="fixed inset-y-0 left-0 z-46 hidden w-14 overflow-y-auto overscroll-contain border-r border-neutral-200 bg-white py-2 [scrollbar-width:none] md:block">
+          <nav className="flex flex-col items-center gap-0.5" aria-label="Store navigation">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = isActive(item);
+              return (
+                <Link key={item.href} href={item.href} prefetch={false} title={item.label} aria-label={item.label} aria-current={active ? "page" : undefined} className={clsx("flex h-10 w-10 shrink-0 items-center justify-center rounded-lg", active ? "bg-black text-white" : "text-neutral-600 hover:bg-neutral-100 hover:text-black")}>
+                  <Icon className="h-4 w-4" aria-hidden />
+                </Link>
+              );
+            })}
+          </nav>
+        </aside>
+      ) : (
+      <aside ref={menu} className="sticky top-15 hidden h-[calc(100dvh-3.75rem)] w-60 shrink-0 overflow-y-auto overscroll-contain border-r border-neutral-200 bg-white [scrollbar-width:thin] md:block">
+        <div className="p-3">
           <StoreSwitcher currentStoreId={storeId} options={storeOptions} />
           <div className="mb-3 border-b border-neutral-100 px-2 pb-3">
             <p className="truncate text-sm font-medium tracking-tight text-black">{storeName}</p>
@@ -128,6 +154,7 @@ export function StoreNav({
                   key={item.href}
                   href={item.href}
                   prefetch={false}
+                  aria-current={active ? "page" : undefined}
                   className={clsx(
                     "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors",
                     active
@@ -143,6 +170,7 @@ export function StoreNav({
           </nav>
         </div>
       </aside>
+      )}
 
       {/* Mobile Bottom Navigation Bar */}
       <nav

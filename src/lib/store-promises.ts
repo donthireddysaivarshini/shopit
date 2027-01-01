@@ -1,3 +1,4 @@
+import { getStoreCheckoutPaymentOptions } from "@/lib/payments/integrations";
 import { prisma } from "@/lib/db";
 import { formatPaise } from "@/lib/money";
 
@@ -23,10 +24,7 @@ export function buildStorePromises(input: {
 
 export async function getStorePromises(store: { id: string; freeShippingThresholdInPaise: number }): Promise<string[]> {
   const [payments, returnPolicies] = await Promise.all([
-    prisma.merchantIntegration.findMany({
-      where: { storeId: store.id, category: "PAYMENT", isEnabled: true },
-      select: { provider: true },
-    }),
+    getStoreCheckoutPaymentOptions(store.id, 0),
     prisma.policyPage.count({
       where: { storeId: store.id, isPublished: true, slug: { in: ["refund-policy", "return-policy"] } },
     }),

@@ -23,8 +23,13 @@ const group = (settings: unknown, key: string): unknown => {
 const returnSettings = z.object({
   enabled: z.boolean().catch(true),
   windowDays: z.number().int().min(1).max(90).catch(7),
+  /** Independent of returns: a store can offer one, both or none. */
   exchangeEnabled: z.boolean().catch(false),
-});
+  exchangeWindowDays: z.number().int().min(1).max(90).optional().catch(undefined),
+  /** Days to report damaged, faulty or wrong items; possible in every store. 2 is what the standard policy says. */
+  problemDays: z.number().int().min(1).max(30).catch(2),
+  conditions: z.string().max(1000).catch(""),
+}).transform((r) => ({ ...r, exchangeWindowDays: r.exchangeWindowDays ?? r.windowDays }));
 export type ReturnSettings = z.infer<typeof returnSettings>;
 export const readReturnSettings = (settings: unknown): ReturnSettings => returnSettings.parse(group(settings, "returns"));
 

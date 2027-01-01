@@ -49,11 +49,11 @@ const MERCHANT: Record<string, string> = {
   DASHBOARD_VIEW: "searchDashboard",
   DISCOUNTS_WRITE: "saveDiscount toggleDiscountActive deleteDiscount",
   DOMAINS_WRITE: "setCustomDomain verifyDomainById setPrimaryDomain removeDomainById",
-  INTEGRATIONS_WRITE: "savePaymentIntegration testPaymentIntegration setDefaultIntegration disconnectIntegration saveShippingIntegration testShippingIntegration saveAnalyticsIntegration saveProductFeed saveGoogleSignIn",
-  ORDERS_CANCEL_REFUND: "processOrderRefund cancelOrder refundReturn updateReturnRequest collectReturn resolveExchange",
+  INTEGRATIONS_WRITE: "savePaymentIntegration setPaymentMethodEnabled testPaymentIntegration setDefaultIntegration disconnectIntegration saveShippingIntegration testShippingIntegration saveAnalyticsIntegration saveProductFeed saveGoogleSignIn",
+  ORDERS_CANCEL_REFUND: "answerProblemReport processOrderRefund cancelOrder refundReturn updateReturnRequest collectReturn resolveExchange",
   ORDERS_READ: "refreshShipmentTracking",
   ORDERS_FULFILL:
-    "pauseOrders kitchenStep recordPayment resendNotification confirmOrder bulkConfirmOrders issueInvoice addOrderNote editOrderContact createManualOrder createOrderShipment updateShipmentStatus editParcelTracking markCodRemitted",
+    "changeOrderStatus pauseOrders kitchenStep recordPayment resendNotification confirmOrder bulkConfirmOrders issueInvoice addOrderNote editOrderContact createManualOrder createOrderShipment updateShipmentStatus editParcelTracking markCodRemitted",
   SETTINGS_WRITE:
     "saveOrdering updateCheckoutSettings updateAfterSaleSettings addShippingRule deleteShippingRule updateNotificationSetting updateSender saveNotificationTemplate resetNotificationTemplate previewNotification sendTestNotification generateOnboardingPolicies confirmPolicies updatePolicyPage updateReviewSettings updateStoreProfile updateStoreCustomFields updateStoreShippingSettings updateStorePreferences updateTaxSettings updatePrivacySettings",
   STAFF_MANAGE: "inviteStaff revokeInvite updateStaffRole revokeStaff",
@@ -65,7 +65,7 @@ const MERCHANT: Record<string, string> = {
 const SIGNED_IN = "toggleStoreSuspension extendStoreTrial giveStorePlan sendOwnerReset addMerchantSupportNote startSupportView createPlatformAnnouncement setPlatformAnnouncementActive savePlan savePlanCoupon setTemplateEnabled retryWebhookEvent retryJob createAdminUser setAdminUserActive resetAdminTotp sendVerificationOtp confirmVerificationOtp changePassword requestEmailChange confirmEmailChange signOutEverywhere acceptInvite createStore".split(" ");
 /** Open to visitors: signing in, and shopping. The store comes from the address, and each has its own checks and tests. */
 const PUBLIC =
-  "adminLogin confirmAdminTotp adminLogout endSupportView googleLogin login sendMobileLoginOtp loginWithOtp signup verifySignup resendSignupCode linkGoogle requestPasswordReset resetPassword logout addToCart setCartItemQuantity removeFromCart acknowledgeBag clearCart applyCoupon removeCoupon checkout quoteCheckout confirmRazorpayPayment retryOrderPayment simulatePhonePe simulateRazorpayBilling submitReview getRecentlyViewed subscribeNewsletter notifyMe getBag updateShopperProfile saveShopperAddress setDefaultShopperAddress deleteShopperAddress registerShopper requestShopperEmailCode requestShopperPasswordReset getShopperFlow resendShopperCode confirmShopperCode loginShopper resetShopperPassword changeShopperPassword logoutShopper logoutShopperEverywhere requestAccountDeletion deleteShopperAccount cancelMyOrder requestOrderReturn buyAgain lookupOrder submitContactMessage toggleWishlist takePurchaseEvent".split(" ");
+  "adminLogin confirmAdminTotp adminLogout endSupportView googleLogin login sendMobileLoginOtp loginWithOtp signup verifySignup resendSignupCode linkGoogle requestPasswordReset resetPassword logout addToCart setCartItemQuantity removeFromCart acknowledgeBag clearCart applyCoupon removeCoupon checkout quoteCheckout confirmRazorpayPayment retryOrderPayment simulatePhonePe simulateRazorpayBilling submitReview getRecentlyViewed subscribeNewsletter notifyMe getBag updateShopperProfile saveShopperAddress setDefaultShopperAddress deleteShopperAddress registerShopper requestShopperEmailCode requestShopperPasswordReset getShopperFlow resendShopperCode confirmShopperCode loginShopper resetShopperPassword changeShopperPassword logoutShopper logoutShopperEverywhere requestAccountDeletion deleteShopperAccount cancelMyOrder reportProblem requestOrderReturn buyAgain lookupOrder submitContactMessage toggleWishlist takePurchaseEvent".split(" ");
 
 const files = readdirSync("src/lib/actions").filter((f) => f.endsWith(".ts"));
 const actions = new Map<string, (...args: unknown[]) => unknown>();

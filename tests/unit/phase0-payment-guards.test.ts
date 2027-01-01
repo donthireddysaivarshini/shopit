@@ -7,7 +7,7 @@ import { getStoreCheckoutPaymentOptions } from "@/lib/payments/integrations";
 
 describe("Ways to pay at the checkout (B-03, B-04, B-05, AC-PAY-08)", () => {
   const options = async (rows: Array<Record<string, unknown>>) => {
-    findManyMock.mockResolvedValueOnce(rows);
+    findManyMock.mockResolvedValueOnce(rows.map((r) => ({ credentialsEnc: "sealed", ...r })));
     return getStoreCheckoutPaymentOptions("store_1", 100000);
   };
 

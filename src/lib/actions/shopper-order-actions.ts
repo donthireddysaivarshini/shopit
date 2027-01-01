@@ -14,6 +14,7 @@ import { canAccessOrder, createOrderAccessToken } from "@/lib/order-access";
 import { cancelOrder } from "@/lib/orders/cancel";
 import { REASONS_WITH_PHOTO, requestReturn, RETURN_REASONS } from "@/lib/orders/returns";
 import { OrderError } from "@/lib/orders/service";
+import { reportProblem } from "@/lib/orders/problems";
 import { loadTracking, type TrackingView } from "@/lib/orders/tracking";
 import { getOrigin } from "@/lib/request-origin";
 import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
@@ -80,6 +81,30 @@ export async function requestOrderReturnAction(param: string, orderId: string, i
     await requestReturn({ storeId: target.storeId, storeSettings: target.store.settings, orderId: order.id, ...data, note: data.note || null, photoIds: photoMediaIds, actor: { type: "CUSTOMER" } });
     revalidatePath(target.path, "layout");
     return { error: null, message: "Return requested. The store will answer soon; you can follow it on this page." };
+  } catch (err) {
+    return failed(err);
+  }
+}
+
+const problemSchema = z.object({
+  items: z.array(z.object({ orderItemId: z.string().min(1).max(60), quantity: z.number().int().min(1).max(999) })).min(1, "Choose the items the report is about.").max(100),
+  kind: z.enum(["DAMAGED", "DEFECTIVE", "WRONG_ITEM"], "Choose what is wrong."),
+  note: z.string().trim().max(500, "Write at most 500 characters.").default(""),
+  photoMediaIds: z.array(z.string().min(1).max(60)).min(1, "Please add a photo, so that the store can see the problem.").max(4, "Add at most 4 photos."),
+});
+export type ProblemInput = z.input<typeof problemSchema>;
+
+/** Damaged, faulty or wrong item: possible in every store, also without returns (ADR-047). */
+export async function reportProblemAction(param: string, orderId: string, input: ProblemInput): Promise<ShopperResult> {
+  const own = await ownOrder(param, orderId);
+  if (own.error !== null) return { error: own.error };
+  const { target, order } = own;
+  try {
+    const { photoMediaIds, note, ...data } = problemSchema.parse(input);
+    if (!(await allowAttempt("return", { limit: 10, windowSeconds: 900 }, { key: order.id, limit: 5, windowSeconds: 86_400 }))) return { error: TOO_MANY };
+    await reportProblem({ storeId: target.storeId, storeSettings: target.store.settings, orderId: order.id, ...data, note: note || null, photoIds: photoMediaIds, actor: { type: "CUSTOMER" } });
+    revalidatePath(target.path, "layout");
+    return { error: null, message: "Report sent. The store looks at it and answers here." };
   } catch (err) {
     return failed(err);
   }

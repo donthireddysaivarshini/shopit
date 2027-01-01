@@ -27,6 +27,7 @@ export type BagLine = {
   unitPriceInPaise: number; mrpInPaise: number | null; quantity: number; max: number; sku: string | null; hsnCode: string | null; tax: TaxChoice; collectionIds: string[];
   /** Extras with their price; the unit price contains them. */
   optionIds: string[]; chosen: ChosenOption[]; note: string | null; servingTimes: ServingTimes | null;
+  isReturnable: boolean;
 };
 export type Bag = {
   lines: BagLine[];
@@ -89,7 +90,7 @@ export async function checkItems(store: { id: string; settings: unknown }, items
       imageUrl: photo?.media.url ?? variant?.imageUrl ?? product.images[0] ?? null, imageAlt: photo?.altOverride || photo?.media.alt || product.name,
       unitPriceInPaise, mrpInPaise: mrp && mrp > checked.unitPriceInPaise ? mrp + choices.addInPaise : null, quantity: Math.min(item.quantity, max), max,
       sku: variant?.sku ?? product.sku, hsnCode: product.hsnCode, tax: { taxClassKey: product.taxClassKey, gstRatePercent: product.gstRatePercent }, collectionIds: product.collections.map((c) => c.collectionId),
-      optionIds: choices.optionIds, chosen: choices.chosen, note: item.note ?? null, servingTimes: readServingTimes(product.servingTimes),
+      optionIds: choices.optionIds, chosen: choices.chosen, note: item.note ?? null, servingTimes: readServingTimes(product.servingTimes), isReturnable: product.isReturnable,
     });
   }
   return bag;

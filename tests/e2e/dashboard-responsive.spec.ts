@@ -14,6 +14,21 @@ test.describe("Phase 2 Responsive Store Dashboard Shell", () => {
     // Desktop sidebar visible
     await expect(page.getByRole("navigation", { name: "Store navigation" })).toBeVisible({ timeout: 15000 });
 
+    // On a laptop the whole menu can be reached: it scrolls by itself and stays when the page scrolls.
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const menu = page.getByRole("navigation", { name: "Store navigation" });
+    const settings = menu.getByRole("link", { name: "Settings" });
+    await settings.scrollIntoViewIfNeeded();
+    await expect(settings).toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await settings.click();
+    await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible({ timeout: 25_000 });
+    await expect(settings).toHaveAttribute("aria-current", "page");
+    await page.mouse.move(900, 400);
+    await page.mouse.wheel(0, 1500);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
+    await expect(settings).toBeInViewport();
+
     // Mobile 360px viewport check
     await page.setViewportSize({ width: 360, height: 740 });
     await expect(page.getByRole("navigation", { name: "Mobile store navigation" })).toBeVisible();

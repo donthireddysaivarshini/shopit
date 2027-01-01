@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
+import { ChangeStatus, type StatusControl } from "@/components/dashboard/change-status";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { processOrderRefundAction, recordPaymentAction } from "@/lib/actions/integration-actions";
@@ -28,6 +29,7 @@ export type OrderControlsProps = {
   parcels: { id: string; name: string; status: string; items: string; labelUrl: string | null; trackingUrl: string | null; /** The courier reports the steps. */ tracked: boolean; /** Amount to take at the door. */ cash: string | null; /** Sent by the store itself: these can be changed. */ own: OwnParcel | null }[];
   /** The one thing to do now. */
   next: { title: string; text: string };
+  control: StatusControl;
   pickup: boolean;
   refund: { maxInPaise: number; byGateway: boolean; lines: (RefundableLine & { name: string })[] };
   openPayment: "COD" | "MANUAL" | null;
@@ -65,7 +67,7 @@ function Part({ title, children, open }: { title: string; children: ReactNode; o
   );
 }
 
-export function OrderDetailControls({ part, storeId, orderId, canFulfill, canCancelRefund, can, toPack, oneParcel, parcelSize, needsEwayBill, parcels, refund, next, pickup, openPayment, paid, contact }: OrderControlsProps) {
+export function OrderDetailControls({ part, storeId, orderId, canFulfill, canCancelRefund, can, toPack, oneParcel, parcelSize, needsEwayBill, parcels, refund, next, control, pickup, openPayment, paid, contact }: OrderControlsProps) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [answer, setAnswer] = useState<{ ok: boolean; text: string } | null>(null);
@@ -113,6 +115,7 @@ export function OrderDetailControls({ part, storeId, orderId, canFulfill, canCan
         <p className="text-xs font-medium text-neutral-600">Next step</p>
         <h2 className="text-lg font-bold text-neutral-900">{next.title}</h2>
         <p className="text-sm text-neutral-700">{next.text}</p>
+        {control.steps.length > 0 && <div className="max-w-64"><p className="mb-1 text-xs font-medium text-neutral-600">Change status</p><ChangeStatus storeId={storeId} order={control} /></div>}
         {canFulfill && can.confirm && <Button type="button" disabled={pending} onClick={() => run(() => confirmOrderAction(storeId, orderId), "Order confirmed.")}>Confirm order</Button>}
       </section>}
       {answer && <p role={answer.ok ? "status" : "alert"} className="rounded-lg border-2 border-neutral-900 bg-white p-3 text-sm font-medium">{answer.text}</p>}

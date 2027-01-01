@@ -107,7 +107,7 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
       </section>
 
       <section className="rounded-2xl border border-neutral-200 bg-white p-6">
-        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Returns and cancelling</h2>
+        <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">Returns, exchanges and cancelling</h2>
         <AfterSaleSettingsForm storeId={storeId} values={{ ...readReturnSettings(store.settings), shopperCanCancel: readCancelSettings(store.settings).customerCanCancelUntil === "BEFORE_SHIPMENT" }} />
       </section>
 

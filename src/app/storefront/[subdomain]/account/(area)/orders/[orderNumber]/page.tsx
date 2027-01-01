@@ -26,7 +26,7 @@ export default async function OrderPage({ params }: { params: Promise<{ subdomai
   // Only an order of this customer in this store; anybody else's does not exist here.
   const order = await prisma.order.findFirst({
     where: { orderNumber, storeId: store.id, customerId: shopper.id },
-    include: { items: { include: { review: { select: { status: true } }, shipmentItems: { where: { shipment: { status: "DELIVERED", direction: "FORWARD" } }, select: { orderItemId: true }, take: 1 }, product: { select: { slug: true, status: true, deletedAt: true } } } }, invoice: { select: { id: true } }, creditNotes: { orderBy: { issuedAt: "asc" } }, refunds: { orderBy: { createdAt: "asc" } }, returnRequests: { orderBy: { requestedAt: "asc" } } },
+    include: { items: { include: { review: { select: { status: true } }, shipmentItems: { where: { shipment: { status: "DELIVERED", direction: "FORWARD" } }, select: { orderItemId: true }, take: 1 }, product: { select: { slug: true, status: true, deletedAt: true } } } }, invoice: { select: { id: true } }, creditNotes: { orderBy: { issuedAt: "asc" } }, refunds: { orderBy: { createdAt: "asc" } }, returnRequests: { orderBy: { requestedAt: "asc" } }, problemReports: { orderBy: { createdAt: "asc" } } },
   });
   if (!order) notFound();
   const to = (path: string) => storefrontPath(subdomain, path);

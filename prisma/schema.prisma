@@ -203,6 +203,7 @@ model Store {
   shippingRules                ShippingRule[]
   shipments                    Shipment[]
   returnRequests               ReturnRequest[]
+  problemReports               ProblemReport[]
   taxSettings                  TaxSettings?
   invoiceSequences             InvoiceSequence[]
   invoices                     Invoice[]
@@ -679,6 +680,8 @@ model Product {
   productType         String?
   tags                String[]               @default([])
   shippingReturnsNote String?
+  /// False: no ordinary return, whatever the store allows.
+  isReturnable        Boolean                @default(true)
   countryOfOrigin     String?
   publishedAt         DateTime?
   salesCount          Int                    @default(0)
@@ -1450,6 +1453,10 @@ model Order {
   /// Consent and advertising ids at checkout, and when the purchase was reported. No personal details.
   attribution        Json?
   placedAt           DateTime            @default(now())
+  /// The store started on it: a milestone between CONFIRMED and READY_TO_SHIP, not a status (ADR-046).
+  processingAt       DateTime?
+  /// Conditions for returns as they were when the order was placed.
+  returnConditions   String?
   paidAt             DateTime?
   cancelledAt        DateTime?
   cancelReason       String?
@@ -1466,6 +1473,7 @@ model Order {
   events             OrderEvent[]
   shipments          Shipment[]
   returnRequests     ReturnRequest[]
+  problemReports     ProblemReport[]
   invoice            Invoice?
   creditNotes        CreditNote[]
   createdAt          DateTime            @default(now())
@@ -1501,11 +1509,11 @@ model OrderEvent {
 }
 
 model OrderItem {
-  id                     String         @id @default(cuid())
+  id                     String              @id @default(cuid())
   orderId                String
-  order                  Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order                  Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
   productId              String?
-  product                Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
+  product                Product?            @relation(fields: [productId], references: [id], onDelete: SetNull)
   variantId              String?
   variantLabelSnapshot   String?
   productNameSnapshot    String
@@ -1519,18 +1527,21 @@ model OrderItem {
   slugSnapshot           String?
   optionValuesSnapshot   Json?
   /// [{group, name, priceInPaise}] as chosen; priceInPaiseSnapshot already contains them.
-  modifiersSnapshot      Json           @default("[]")
+  modifiersSnapshot      Json                @default("[]")
   note                   String?
   mrpInPaiseSnapshot     Int?
   /// Share of the discount of the order.
-  discountInPaise        Int            @default(0)
+  discountInPaise        Int                 @default(0)
   /// Tax inside the goods of this line. Null for orders from before Phase 8.
   taxInPaise             Int?
   /// Pieces in a parcel that is on its way or delivered.
-  fulfilledQuantity      Int            @default(0)
-  returnedQuantity       Int            @default(0)
-  refundedInPaise        Int            @default(0)
+  fulfilledQuantity      Int                 @default(0)
+  returnedQuantity       Int                 @default(0)
+  refundedInPaise        Int                 @default(0)
   returnItems            ReturnItem[]
+  problemItems           ProblemReportItem[]
+  /// { returnDays, exchangeDays }: the terms when it was sold, null inside means "not possible". Null for orders from before Phase 20.
+  returnTerms            Json?
   shipmentItems          ShipmentItem[]
   review                 Review?
 }
@@ -1718,6 +1729,43 @@ model ShipmentEvent {
   /// The same news twice is one row.
   @@unique([shipmentId, status, occurredAt])
   @@index([shipmentId, occurredAt(sort: Desc)])
+}
+
+/// "It arrived broken or is the wrong thing." Possible also when a store takes no returns, and never a
+/// promise of money (ADR-047). Changes neither the order status nor the stock.
+model ProblemReport {
+  id              String              @id @default(cuid())
+  storeId         String
+  store           Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orderId         String
+  order           Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customerId      String?
+  kind            String // "DAMAGED" | "DEFECTIVE" | "WRONG_ITEM"
+  note            String?
+  /// Ids of MediaAsset.
+  photos          Json?
+  status          String              @default("OPEN") // "OPEN" | "ACCEPTED" | "REJECTED" | "RESOLVED"
+  resolution      String? // "REPLACEMENT" | "REFUND" | "REPAIR" | "OTHER"
+  /// The customer reads it.
+  merchantNote    String?
+  handledByUserId String?
+  items           ProblemReportItem[]
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  resolvedAt      DateTime?
+
+  @@index([storeId, status, createdAt(sort: Desc)])
+  @@index([orderId])
+}
+
+model ProblemReportItem {
+  reportId    String
+  report      ProblemReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  orderItemId String
+  orderItem   OrderItem     @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  quantity    Int
+
+  @@id([reportId, orderItemId])
 }
 
 model ReturnRequest {

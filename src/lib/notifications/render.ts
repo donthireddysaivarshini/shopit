@@ -100,7 +100,9 @@ export async function renderStoreEmail(log: Pick<NotificationLog, "storeId" | "o
   const request = byRef && /RETURN/.test(type) ? await prisma.returnRequest.findFirst({ where: { id: byRef, storeId } }) : null;
   // The words the merchant wrote for this step.
   const step = request && !forMerchant && type !== "RETURN_REQUESTED" ? (await prisma.orderEvent.findMany({ where: { orderId: order!.id, type: "RETURN_UPDATED" }, orderBy: { createdAt: "desc" } })).find((e) => (e.metadata as { returnRequestId?: string; status?: string } | null)?.returnRequestId === byRef && `RETURN_${(e.metadata as { status?: string }).status}` === type) : null;
-  const reason = product?.name ?? payload.reason ?? (step ? step.message.replace(/^[^.]*\.\s*/, "") : request ? [request.reason, request.notes].filter(Boolean).join(": ") : /CANCELLED/.test(type) && order?.cancelReason ? `Reason: ${order.cancelReason}` : (refund?.failureMessage ?? ""));
+  const [reportId, reportStatus] = byRef && /PROBLEM/.test(type) ? byRef.split(":") : [];
+  const report = reportId ? await prisma.orderEvent.findFirst({ where: { orderId: order!.id, storeId, type: type === "PROBLEM_ANSWERED" ? "PROBLEM_ANSWERED" : "PROBLEM_REPORTED", AND: [{ metadata: { path: ["problemReportId"], equals: reportId } }, ...(reportStatus ? [{ metadata: { path: ["status"], equals: reportStatus } }] : [])] }, select: { message: true } }) : null;
+  const reason = product?.name ?? payload.reason ?? (report ? report.message : step ? step.message.replace(/^[^.]*\.\s*/, "") : request ? [request.reason, request.notes].filter(Boolean).join(": ") : /CANCELLED/.test(type) && order?.cancelReason ? `Reason: ${order.cancelReason}` : (refund?.failureMessage ?? ""));
 
   const vars: Vars = {
     customer_first_name: order?.customerName.trim().split(/\s+/)[0] ?? "", store_name: look.storeName, order_number: order?.orderNumber ?? "", order_total: order ? formatPaise(order.totalInPaise) : "",
@@ -117,6 +119,6 @@ export async function renderStoreEmail(log: Pick<NotificationLog, "storeId" | "o
         ...((order.taxInPaise ?? 0) > 0 ? [{ left: "GST in the total", right: formatPaise(order.taxInPaise!) }] : []),
       ]
     : [];
-  const url = forMerchant ? `${dashboard}/${type === "MERCHANT_RETURN_REQUESTED" ? "returns" : type === "MERCHANT_LOW_STOCK" ? "inventory" : order ? `orders/${order.id}` : type === "MERCHANT_REVIEW" ? "reviews" : "inbox"}` : product ? `${look.origin}/products/${product.slug}` : `${look.origin}/order/${order!.id}/access?t=${createOrderAccessToken(order!)}`;
+  const url = forMerchant ? `${dashboard}/${type === "MERCHANT_RETURN_REQUESTED" || type === "MERCHANT_PROBLEM_REPORTED" ? "returns" : type === "MERCHANT_LOW_STOCK" ? "inventory" : order ? `orders/${order.id}` : type === "MERCHANT_REVIEW" ? "reviews" : "inbox"}` : product ? `${look.origin}/products/${product.slug}` : `${look.origin}/order/${order!.id}/access?t=${createOrderAccessToken(order!)}`;
   return { subject: fillVariables(texts.subject, vars).replace(/\s+/g, " "), fromName: forMerchant ? "Shopit" : look.senderName, ...(!forMerchant && look.replyTo ? { replyTo: look.replyTo } : {}), ...layout(look, { body: fillVariables(texts.body, vars), button: def.button, url, rows, forMerchant }) };
 }

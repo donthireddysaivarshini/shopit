@@ -6,7 +6,7 @@ export type PolicyTemplateInput = {
   supportEmail: string;
   supportPhone?: string | null;
   cityState?: string | null;
-  returns?: { enabled: boolean; windowDays: number; exchangeEnabled: boolean };
+  returns?: { enabled: boolean; windowDays: number; exchangeEnabled: boolean; exchangeWindowDays?: number; problemDays?: number; conditions?: string };
   shipping?: { flatInPaise: number; freeFromInPaise: number };
   grievance?: string | null;
 };
@@ -40,14 +40,15 @@ export function generateDefaultPolicies(input: PolicyTemplateInput): GeneratedPo
 
   const { flatInPaise = 0, freeFromInPaise = 0 } = input.shipping ?? {};
   const charge = flatInPaise === 0 ? "The charge for your delivery is shown at checkout before you pay." : `${formatPaise(flatInPaise)} per order${freeFromInPaise > 0 ? `, free from ${formatPaise(freeFromInPaise)}` : ""}. The final charge is shown at checkout before you pay.`;
-  const { enabled: takesReturns, windowDays, exchangeEnabled } = input.returns ?? { enabled: true, windowDays: 7, exchangeEnabled: false };
+  const { enabled: takesReturns, windowDays, exchangeEnabled, exchangeWindowDays = windowDays, problemDays = 2, conditions = "" } = input.returns ?? { enabled: true, windowDays: 7, exchangeEnabled: false };
+  const reportWithin = problemDays === 2 ? "48 hours" : problemDays === 1 ? "1 day" : `${problemDays} days`;
 
   return [
     {
       slug: "refund-policy",
       type: "RETURNS_REFUNDS",
       title: "Returns & Refund Policy",
-      contentMd: `At ${input.storeName} (operated by ${entity}), customer satisfaction is our priority.\n\n1. Returns: ${takesReturns ? `Unused items in their original packaging can be returned within ${windowDays} days of delivery.${exchangeEnabled ? " You can also ask for another size or colour." : ""}` : "We do not take back items because of a change of mind."}\n2. Damaged or wrong items: Send us photos within 48 hours of delivery and we replace the item or refund it.\n3. How to ask: Open your order in your account or from your order email, or write to ${input.supportEmail}.\n4. Refunds: After we have received and checked the item, prepaid orders are refunded to the original payment method. For cash on delivery we contact you to arrange the refund.\n5. Exceptions: Perishable goods, opened personal care items and made-to-order products cannot be returned unless they are defective.\n\nContact Us: ${contactLine}`,
+      contentMd: `At ${input.storeName} (operated by ${entity}), customer satisfaction is our priority.\n\n1. Returns: ${takesReturns ? `Unused items in their original packaging can be returned within ${windowDays} days of delivery. Products whose page says that they cannot be returned are excluded.` : "We do not take back items because of a change of mind."}${exchangeEnabled ? ` Exchanges: you can ask for another size or colour within ${exchangeWindowDays} days of delivery.` : ""}${conditions ? ` Conditions: ${conditions}` : ""}\n2. Damaged or wrong items: Report it from your order, with photos, within ${reportWithin} of delivery. This is also possible when we do not take returns. We look at every report and answer you.\n3. How to ask: Open your order in your account or from your order email, or write to ${input.supportEmail}.\n4. Refunds: After we have received and checked the item, prepaid orders are refunded to the original payment method. For cash on delivery we contact you to arrange the refund.\n5. Exceptions: Perishable goods, opened personal care items and made-to-order products cannot be returned unless they are defective.\n\nContact Us: ${contactLine}`,
     },
     {
       slug: "shipping-policy",

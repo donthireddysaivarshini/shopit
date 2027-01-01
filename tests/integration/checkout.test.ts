@@ -66,7 +66,7 @@ describe("Bag, checkout and totals", () => {
   let storeId: string;
   let n = 0;
   const PERSON = { customerName: "Asha Rao", customerEmail: "asha@buyer.test", customerPhone: "98765 43210", addressLine: "12 MG Road", city: "Pune", state: "Maharashtra", pincode: "411001", paymentMethod: "COD" };
-  const product = (data: { priceInPaise: number; inventory: number; taxClassKey?: string | null; gstRatePercent?: number }, store = storeId) =>
+  const product = (data: { priceInPaise: number; inventory: number; taxClassKey?: string | null; gstRatePercent?: number; isReturnable?: boolean }, store = storeId) =>
     prisma.product.create({ data: { storeId: store, name: `P${++n}`, slug: `p${n}`, description: "d", hsnCode: "6204", taxClassKey: "APPAREL", ...data } });
   const add = (id: string, quantity = 1, variantId = "") => addToCartAction("x", id, form({ quantity: String(quantity), variantId }));
   const place = (extra: Record<string, string> = {}, key: string = randomUUID()) => outcome(checkoutAction("x", none, form({ ...PERSON, idempotencyKey: key, ...extra })));
@@ -328,6 +328,24 @@ describe("Bag, checkout and totals", () => {
     expect(await uses(d.id)).toEqual([0, 0]);
     cookieJar.clear();
     expect((await add(p.id)).error).toBeNull();
+  });
+
+  it("keeps the return terms with the order, and refuses orders when no way to pay is on", async () => {
+    const before = (await prisma.store.findUniqueOrThrow({ where: { id: storeId } })).settings as object;
+    await prisma.store.update({ where: { id: storeId }, data: { settings: { ...before, returns: { enabled: true, windowDays: 6, exchangeEnabled: true, exchangeWindowDays: 9, conditions: "With labels." } } } });
+    const [normal, never] = [await product({ priceInPaise: 50000, inventory: 9 }), await product({ priceInPaise: 60000, inventory: 9, isReturnable: false })];
+    await add(normal.id);
+    await add(never.id);
+    const o = await order(await place());
+    expect(o.returnConditions).toBe("With labels.");
+    expect(Object.fromEntries(o.items.map((i) => [i.productId, i.returnTerms]))).toEqual({ [normal.id]: { returnDays: 6, exchangeDays: 9, problemDays: 6 }, [never.id]: { returnDays: null, exchangeDays: 9, problemDays: 6 } });
+    await prisma.store.update({ where: { id: storeId }, data: { settings: before } });
+
+    const on = await prisma.merchantIntegration.findMany({ where: { storeId, category: "PAYMENT", isEnabled: true }, select: { id: true } });
+    await prisma.merchantIntegration.updateMany({ where: { storeId, category: "PAYMENT" }, data: { isEnabled: false } });
+    await add(normal.id);
+    expect(await place()).toMatch(/no way to pay is switched on/);
+    await prisma.merchantIntegration.updateMany({ where: { id: { in: on.map((i) => i.id) } }, data: { isEnabled: true } });
   });
 
   it("a free order needs no payment, and prices without GST cannot be ordered", async () => {

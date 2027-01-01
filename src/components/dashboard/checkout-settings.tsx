@@ -46,16 +46,34 @@ export function CheckoutSettingsForm({ storeId, values }: { storeId: string; val
   );
 }
 
-export function AfterSaleSettingsForm({ storeId, values }: { storeId: string; values: { enabled: boolean; windowDays: number; exchangeEnabled: boolean; shopperCanCancel: boolean } }) {
+export function AfterSaleSettingsForm({ storeId, values }: { storeId: string; values: { enabled: boolean; windowDays: number; exchangeEnabled: boolean; exchangeWindowDays: number; problemDays: number; conditions: string; shopperCanCancel: boolean } }) {
+  const box = "grid gap-3 rounded-xl border border-neutral-200 p-4 sm:col-span-2 sm:grid-cols-2 sm:items-end";
   return (
-    <KeptForm action={updateAfterSaleSettingsAction.bind(null, storeId)} submit="Save returns">
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="returnsEnabled" defaultChecked={values.enabled} /> Shoppers can ask for a return</label>
-      <div>
-        <Label htmlFor="windowDays">Days after delivery</Label>
-        <Input id="windowDays" name="windowDays" type="number" min="1" max="90" required defaultValue={values.windowDays} />
+    <KeptForm action={updateAfterSaleSettingsAction.bind(null, storeId)} submit="Save returns and exchanges">
+      <p className="text-sm text-neutral-600 sm:col-span-2">Returns and exchanges are two separate switches. Changes count for new orders; earlier orders keep the terms they were placed with.</p>
+      <fieldset className={box}>
+        <legend className="px-1 text-sm font-semibold">Returns</legend>
+        <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" name="returnsEnabled" defaultChecked={values.enabled} /> Shoppers can ask for a return</label>
+        <div><Label htmlFor="windowDays">Days after delivery</Label><Input id="windowDays" name="windowDays" type="number" min="1" max="90" required defaultValue={values.windowDays} /></div>
+        <p className="text-xs text-neutral-600 sm:col-span-2">A single product can be excluded: open the product, More details, Returns. For many at once, tick them in the product list.</p>
+      </fieldset>
+      <fieldset className={box}>
+        <legend className="px-1 text-sm font-semibold">Exchanges</legend>
+        <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" name="exchangeEnabled" defaultChecked={values.exchangeEnabled} /> Offer an exchange too</label>
+        <div><Label htmlFor="exchangeWindowDays">Days after delivery</Label><Input id="exchangeWindowDays" name="exchangeWindowDays" type="number" min="1" max="90" required defaultValue={values.exchangeWindowDays} /></div>
+        <p className="text-xs text-neutral-600 sm:col-span-2">The shopper writes the size or colour they want. You approve it and make the new order yourself.</p>
+      </fieldset>
+      <fieldset className={box}>
+        <legend className="px-1 text-sm font-semibold">Damaged, faulty or wrong items</legend>
+        <p className="text-sm">Shoppers can always report these, also when returns are off. You look at each report; no money is promised.</p>
+        <div><Label htmlFor="problemDays">Days to report after delivery</Label><Input id="problemDays" name="problemDays" type="number" min="1" max="30" required defaultValue={values.problemDays} /></div>
+      </fieldset>
+      <div className="sm:col-span-2">
+        <Label htmlFor="conditions">Your conditions (optional)</Label>
+        <textarea id="conditions" name="conditions" rows={3} maxLength={1000} defaultValue={values.conditions} placeholder="For example: unworn, with all labels. Blouse pieces that were cut cannot come back." className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm" />
+        <p className="mt-1 text-xs text-neutral-600">Shown on product pages, in the order and in your returns policy.</p>
       </div>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="exchangeEnabled" defaultChecked={values.exchangeEnabled} /> Offer an exchange too</label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="shopperCanCancel" defaultChecked={values.shopperCanCancel} /> Shoppers can cancel until the order is packed</label>
+      <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" name="shopperCanCancel" defaultChecked={values.shopperCanCancel} /> Shoppers can cancel until the order is packed</label>
     </KeptForm>
   );
 }

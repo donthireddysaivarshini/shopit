@@ -45,12 +45,14 @@ export async function savePaymentIntegrationAction(storeId: string, providerRaw:
   if (!OFFERED.includes(provider)) return bad("Unsupported payment provider.");
   if (provider === "MOCK" && process.env.NODE_ENV === "production") return bad("Mock gateway cannot be enabled in production.");
 
-  const isEnabled = ["on", "true"].includes(String(formData.get("isEnabled")));
   const isTestMode = formData.get("isTestMode") !== "false";
   const key = { storeId_provider: { storeId, provider } };
+  // Keys and fees do not switch a method on or off; that is setPaymentMethodEnabledAction. Only the first keys do, because that is why they were entered.
+  const before = await prisma.merchantIntegration.findUnique({ where: key, select: { isEnabled: true, credentialsEnc: true } });
+  const isEnabled = formData.has("isEnabled") ? ["on", "true"].includes(String(formData.get("isEnabled"))) : (before?.isEnabled ?? false) || (["RAZORPAY", "PHONEPE"].includes(provider) && !before?.credentialsEnc);
   const saved = async (success: string, webhook?: IntegrationFormState["webhook"]): Promise<IntegrationFormState> => {
     await logActivity({ storeId, actorUserId: who.userId, action: "INTEGRATION_SAVED", entityType: "MerchantIntegration", metadata: { provider, isEnabled, isTestMode } });
-    revalidatePath(`/dashboard/stores/${storeId}/integrations`);
+    revalidatePath(`/dashboard/stores/${storeId}/payments`);
     return { error: null, success, webhook };
   };
 
@@ -107,6 +109,32 @@ export async function savePaymentIntegrationAction(storeId: string, providerRaw:
   return saved(test.ok ? "Connected and saved." : `Saved, but the connection could not be checked: ${test.message}`, fields.length > 0 ? { url: `${getWebhookOrigin()}/api/webhooks/payments/${provider.toLowerCase()}/${webhookToken}`, fields } : undefined);
 }
 
+/** Shows or hides a way to pay. Hiding always works, also with refused keys, and keeps the keys; payments that have begun are still finished. */
+export async function setPaymentMethodEnabledAction(storeId: string, providerRaw: string, enabled: boolean): Promise<{ error: string | null }> {
+  const who = await allowed(storeId);
+  if (who.error !== null) return { error: who.error };
+  const provider = String(providerRaw).toUpperCase() as PaymentProviderKey;
+  if (!OFFERED.includes(provider) || (provider === "MOCK" && process.env.NODE_ENV === "production")) return { error: "Unsupported payment method." };
+  const key = { storeId_provider: { storeId, provider } };
+  const isEnabled = enabled === true;
+  if (provider === "COD" || provider === "MOCK") {
+    const mask = provider === "COD" ? "Cash on Delivery" : "Dev Mock";
+    await prisma.merchantIntegration.upsert({ where: key, create: { storeId, provider, isEnabled, isTestMode: provider === "MOCK", credentialMask: mask, ...(provider === "MOCK" ? { webhookToken: randomBytes(16).toString("hex") } : {}) }, update: { isEnabled } });
+  } else if (!isEnabled) {
+    await prisma.merchantIntegration.updateMany({ where: { storeId, provider }, data: { isEnabled: false } });
+  } else {
+    const known = await getDecryptedPaymentIntegration(storeId, provider);
+    if (!known?.row.credentialsEnc) return { error: "Enter your keys first and save them." };
+    const test = await buildPaymentAdapter(provider, known.credentials, known.row.isTestMode).testConnection();
+    const refused = !test.ok && !test.unreachable;
+    await prisma.merchantIntegration.update({ where: key, data: { ...(refused ? {} : { isEnabled: true }), lastTestedAt: new Date(), lastTestStatus: test.ok ? "OK" : refused ? "ERROR" : null, lastTestError: test.ok ? null : test.message } });
+    if (refused) return { error: `Not switched on: ${test.message}` };
+  }
+  await logActivity({ storeId, actorUserId: who.userId, action: "PAYMENT_METHOD_SWITCHED", entityType: "MerchantIntegration", metadata: { provider, isEnabled } });
+  revalidatePath(`/dashboard/stores/${storeId}`, "layout");
+  return { error: null };
+}
+
 export async function testPaymentIntegrationAction(storeId: string, providerRaw: string): Promise<{ ok: boolean; message: string }> {
   const who = await allowed(storeId);
   if (who.error !== null) return { ok: false, message: who.error };
@@ -120,7 +148,7 @@ export async function testPaymentIntegrationAction(storeId: string, providerRaw:
       where: { id: known.row.id },
       data: { lastTestedAt: new Date(), lastTestStatus: result.ok ? "OK" : "ERROR", lastTestError: result.ok ? null : result.message, consecutiveFailures: result.ok ? 0 : { increment: 1 } },
     });
-    revalidatePath(`/dashboard/stores/${storeId}/integrations`);
+    revalidatePath(`/dashboard/stores/${storeId}/payments`);
   }
   const heard = provider === "MOCK" ? "" : known.row.lastWebhookAt ? " Messages from the provider arrive." : " No message from the provider has arrived yet: check the webhook address after your first test payment.";
   return { ok: result.ok, message: result.message + (result.ok ? heard : "") };
@@ -135,7 +163,7 @@ export async function setDefaultIntegrationAction(storeId: string, provider: str
     prisma.merchantIntegration.updateMany({ where: { storeId, category: "PAYMENT" }, data: { isDefault: false } }),
     prisma.merchantIntegration.update({ where: { id: row.id }, data: { isDefault: true } }),
   ]);
-  revalidatePath(`/dashboard/stores/${storeId}/integrations`);
+  revalidatePath(`/dashboard/stores/${storeId}/payments`);
   return { error: null };
 }
 
@@ -153,7 +181,7 @@ export async function disconnectIntegrationAction(storeId: string, provider: str
     data: { isEnabled: false, isDefault: false, credentialsEnc: "", credentialMask: "", webhookSecretEnc: null, webhookToken: null, publicConfig: {}, lastTestStatus: null, lastTestError: null, lastWebhookAt: null },
   });
   await logActivity({ storeId, actorUserId: who.userId, action: "INTEGRATION_DISCONNECTED", entityType: "MerchantIntegration", metadata: { provider } });
-  revalidatePath(`/dashboard/stores/${storeId}/integrations`);
+  revalidatePath(`/dashboard/stores/${storeId}/payments`);
   return { error: null };
 }
 

@@ -16,6 +16,8 @@ import { itemKey } from "@/lib/cart";
 import { cleanNote, MAX_CHOICES } from "@/lib/catalog/choices";
 import { InvoiceNotPossibleError, issueInvoice } from "@/lib/gst/invoices";
 import { cancelOrder } from "@/lib/orders/cancel";
+import { changeOrderStep } from "@/lib/orders/steps";
+import { ownParcel } from "@/lib/shipping/own-parcel";
 import { addOrderEventTx, confirmOrder, lockOrderTx, ORDER_TX, OrderError, type Actor } from "@/lib/orders/service";
 import { isLiveShipment } from "@/lib/orders/states";
 import type { StorePermission } from "@/lib/rbac";
@@ -71,6 +73,20 @@ export async function cancelOrderAction(storeId: string, orderId: string, input:
     const { money } = await cancelOrder({ storeId, orderId, actor, ...data });
     await logActivity({ storeId, actorUserId: actor.userId, action: "ORDER_CANCELLED", entityType: "Order", entityId: orderId, metadata: { ...data, money } });
     return { message: `Order cancelled.${MONEY_WORDS[money]}` };
+  });
+}
+
+const stepSchema = z.object({
+  to: z.enum(["CONFIRMED", "PROCESSING", "PACKED", "SHIPPED", "DELIVERED", "CANCELLED"]), seen: z.string().max(40), own: ownParcel.optional(),
+  cancel: z.object({ reason: reasonField, restock: z.boolean(), refund: z.enum(["NONE", "FULL"]) }).optional(),
+});
+/** The status list in the orders table and on the page of an order. Cancelling needs its own permission. */
+export async function changeOrderStatusAction(storeId: string, orderId: string, input: z.input<typeof stepSchema>): Promise<Done> {
+  return asStaff(storeId, input?.to === "CANCELLED" ? "ORDERS_CANCEL_REFUND" : "ORDERS_FULFILL", async (actor) => {
+    const { own, ...data } = stepSchema.parse(input);
+    const result = await changeOrderStep({ storeId, orderId, actor, ...data, own: own ?? { courierName: "Own delivery", trackingNumber: "", trackingUrl: null } });
+    await logActivity({ storeId, actorUserId: actor.userId, action: data.to === "CANCELLED" ? "ORDER_CANCELLED" : "ORDER_STATUS_CHANGED", entityType: "Order", entityId: orderId, metadata: { from: data.seen, to: data.to } });
+    return { message: result ? `Order cancelled.${MONEY_WORDS[result.money]}` : "Status saved. The customer sees it in the order." };
   });
 }
 

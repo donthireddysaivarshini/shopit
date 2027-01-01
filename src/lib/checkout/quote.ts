@@ -97,7 +97,7 @@ export async function quoteBag(store: QuoteStore, bag: Bag, input: { code: strin
   const blocked = !seller.pricesIncludeTax && seller.chargesGst
     ? "This store can't take orders yet. Please contact the seller." // GST-10: the invoice would differ from the amount charged
     : paymentOptions.length === 0 && totals.totalInPaise > 0
-      ? "This store can't take orders yet. Please contact the seller."
+      ? "This store can't take orders yet: no way to pay is switched on. Please contact the seller."
       : totals.itemsInPaise < minOrderInPaise ? `The smallest order is ₹${minOrderInPaise / 100}.` : null;
   return {
     totals,

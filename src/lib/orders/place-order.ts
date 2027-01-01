@@ -10,7 +10,8 @@ import { queueOrderEmailsTx } from "@/lib/notifications/queue";
 import { nextOrderNumberTx } from "@/lib/orders/numbers";
 import { refreshPaymentStatusTx } from "@/lib/orders/payment-status";
 import { newAttemptId } from "@/lib/payments/attempts";
-import { readCheckoutSettings } from "@/lib/store-settings";
+import { termsFor } from "@/lib/orders/return-terms";
+import { readCheckoutSettings, readReturnSettings } from "@/lib/store-settings";
 
 export type OrderAddress = {
   recipientName: string; phone: string; addressLine: string; addressLine2: string | null; landmark: string | null; city: string; state: string; stateCode: string; pincode: string;
@@ -50,6 +51,7 @@ export async function placeOrderTx(
   const storeId = store.id;
   const id = `ord_${randomBytes(10).toString("hex")}`;
   const { totals, discount } = quote;
+  const returnRules = readReturnSettings(store.settings);
 
   // Always in this order (stock, discount, customer, number), so two orders never wait for each other.
   await reserveOrDeductStockTx(tx, { storeId, orderId: id, lines: bag.lines.map(({ productId, variantId, quantity }) => ({ productId, variantId, quantity })), immediateDeduct: input.takeStockNow });
@@ -62,7 +64,7 @@ export async function placeOrderTx(
       data: {
         id, storeId, customerId: customer.id, orderNumber, status: input.status, paymentMethod: input.paymentMethod, paidAt: input.paid ? new Date() : null, source: input.source,
         customerName: buyer.name, customerEmail: buyer.email, customerPhone: buyer.phone ?? "",
-        shippingAddress: input.shippingAddress, billingAddress: input.billingAddress ?? undefined, customerNote: input.customerNote ?? null, notes: input.notes ?? null, idempotencyKey: input.idempotencyKey ?? null,
+        shippingAddress: input.shippingAddress, billingAddress: input.billingAddress ?? undefined, customerNote: input.customerNote ?? null, notes: input.notes ?? null, returnConditions: returnRules.conditions || null, idempotencyKey: input.idempotencyKey ?? null,
         fulfilmentType: input.receiving?.type ?? "DELIVERY", scheduledFor: input.receiving?.at ?? null,
         subtotalInPaise: totals.itemsInPaise, discountCode: discount?.code ?? null, discountInPaise: totals.discountInPaise, shippingInPaise: totals.shippingInPaise, codFeeInPaise: totals.codFeeInPaise,
         taxInPaise: totals.taxInPaise, totalInPaise: totals.totalInPaise,
@@ -70,6 +72,7 @@ export async function placeOrderTx(
           create: bag.lines.map((line, i) => ({
             productId: line.productId, variantId: line.variantId, variantLabelSnapshot: line.label, productNameSnapshot: line.name, slugSnapshot: line.slug, skuSnapshot: line.sku,
             imageUrlSnapshot: line.imageUrl, optionValuesSnapshot: line.options, modifiersSnapshot: line.chosen, note: line.note, priceInPaiseSnapshot: line.unitPriceInPaise, mrpInPaiseSnapshot: line.mrpInPaise, quantity: line.quantity,
+            returnTerms: termsFor(returnRules, line.isReturnable),
             hsnCodeSnapshot: line.hsnCode, gstRatePercentSnapshot: totals.lines[i].ratePercent, discountInPaise: totals.lines[i].discountInPaise, taxInPaise: totals.lines[i].taxInPaise,
           })),
         },

@@ -1,5 +1,6 @@
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import { getStoreCheckoutPaymentOptions } from "@/lib/payments/integrations";
 import { orderWhere, readOrderFilter } from "@/lib/orders/list";
 import { hasStorePermission, type StorePermission, type StoreRoleType } from "@/lib/rbac";
 
@@ -23,10 +24,13 @@ export async function loadAttention(storeId: string, role: StoreRoleType, now = 
     ["to-pack", "ORDERS_READ", false, () => orders("TO_PACK"), many("order to pack", "orders to pack"), "/orders?tab=TO_PACK"],
     ["to-refund", "ORDERS_READ", true, () => orders("NEEDS_REFUND"), many("order needs a refund", "orders need a refund"), "/orders?tab=NEEDS_REFUND"],
     ["returns", "ORDERS_READ", false, () => prisma.returnRequest.count({ where: { storeId, status: "REQUESTED" } }), many("return to answer", "returns to answer"), "/returns"],
+    ["problems", "ORDERS_READ", false, () => prisma.problemReport.count({ where: { storeId, status: "OPEN" } }), many("problem report to answer", "problem reports to answer"), "/returns"],
     ["low-stock", "CATALOG_READ", false, () => countLowStock(storeId), many("product with little stock", "products with little stock"), "/inventory"],
     ["reviews", "CATALOG_WRITE", false, () => prisma.review.count({ where: { storeId, status: "PENDING" } }), many("review to approve", "reviews to approve"), "/reviews"],
     ["messages", "THEME_WRITE", false, () => prisma.contactSubmission.count({ where: { storeId, isRead: false } }), many("new message", "new messages"), "/inbox"],
-    ["connections", "INTEGRATIONS_READ", true, () => prisma.merchantIntegration.count({ where: { storeId, isEnabled: true, lastTestStatus: "ERROR" } }), many("connection does not work", "connections do not work"), "/integrations"],
+    ["connections", "INTEGRATIONS_READ", true, () => prisma.merchantIntegration.count({ where: { storeId, isEnabled: true, lastTestStatus: "ERROR", category: { not: "PAYMENT" } } }), many("connection does not work", "connections do not work"), "/integrations"],
+    ["payment-keys", "INTEGRATIONS_READ", true, () => prisma.merchantIntegration.count({ where: { storeId, isEnabled: true, lastTestStatus: "ERROR", category: "PAYMENT" } }), many("payment provider refuses your keys", "payment providers refuse your keys"), "/payments"],
+    ["no-payment", "INTEGRATIONS_READ", true, async () => ((await getStoreCheckoutPaymentOptions(storeId, 0)).length === 0 ? 1 : 0), () => "No way to pay is switched on", "/payments"],
     ["emails", "SETTINGS_WRITE", true, () => prisma.notificationLog.count({ where: { storeId, status: "FAILED", createdAt: { gte: week } } }), many("email could not be sent this week", "emails could not be sent this week"), "/notifications"],
     ["domains", "DOMAINS_READ", true, () => prisma.domain.count({ where: { storeId, type: "CUSTOM", OR: [{ status: "FAILED" }, { sslStatus: "ERROR" }] } }), many("domain does not work", "domains do not work"), "/settings#domains"],
   ];

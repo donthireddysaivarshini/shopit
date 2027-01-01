@@ -47,6 +47,12 @@ test.describe("Phase 12 Orders v2, Manual Order, Audit Timeline & Public Track",
     await page.getByRole("button", { name: "Handed over" }).click({ timeout: 20_000 });
     await expect(page.getByText("The parcel left the shop.")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole("region", { name: "Progress of the order" }).locator("[aria-current=step]")).toContainText("On the way");
+    // The same from the list, without opening the order.
+    await page.getByRole("navigation", { name: "Store navigation" }).getByRole("link", { name: "Orders" }).click();
+    const status = page.getByLabel(`Change status of ${orderNumber}`);
+    await expect(status.locator("option")).toHaveText(["Shipped", "Delivered"], { timeout: 20_000 });
+    expect(await page.evaluate(() => { const box = document.querySelector("table")!.parentElement!; return box.scrollWidth - box.clientWidth; })).toBeLessThanOrEqual(0);
+    await page.goBack();
     await expect(page.getByRole("region", { name: "Next step" })).toContainText("Mark as delivered");
     await expect(page.getByText(/Not sent: no email service is connected|^Sent |Waiting to be sent/).first()).toBeVisible();
 

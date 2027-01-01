@@ -7,6 +7,7 @@ import { addOrderEventTx, lockOrderTx, ORDER_TX, OrderError, refreshFulfillmentT
 import { canTransitionReturn, piecesSent, type ReturnStatus } from "@/lib/orders/states";
 import { isOnline } from "@/lib/payments/attempts";
 import { refundOrder, type RefundView } from "@/lib/payments/refunds";
+import { termsOf } from "@/lib/orders/return-terms";
 import { readReturnSettings } from "@/lib/store-settings";
 
 const DAY = 24 * 3_600_000;
@@ -17,18 +18,21 @@ export const REASONS_WITH_PHOTO: readonly string[] = ["Damaged or defective", "W
 const withParts = { items: { orderBy: { id: "asc" as const } }, shipments: { include: { items: true } }, returnRequests: { include: { items: true } } };
 type OrderParts = Prisma.OrderGetPayload<{ include: typeof withParts }>;
 
-export type ReturnableLine = { orderItemId: string; name: string; quantity: number; until: Date };
+export type ReturnableLine = { orderItemId: string; name: string; quantity: number; until: Date; /** What can be asked for now. */ canReturn: boolean; canExchange: boolean };
 export type Returnable = { lines: ReturnableLine[]; /** The last day that has passed, when nothing is left for that reason. */ closedOn: Date | null };
 
-/** Delivered, inside the days of the store, and not returned or asked for already (SF-RET-02). */
+/** Delivered, inside the days agreed for this order, and not returned or asked for already (SF-RET-02). */
 export function returnableLines(order: OrderParts, storeSettings: unknown, now = new Date()): Returnable {
   const rules = readReturnSettings(storeSettings);
-  if (!rules.enabled || !["DELIVERED", "RETURN_REQUESTED"].includes(order.status)) return { lines: [], closedOn: null };
+  if (!["DELIVERED", "RETURN_REQUESTED"].includes(order.status)) return { lines: [], closedOn: null };
   const asked = order.returnRequests.filter((r) => r.status !== "REJECTED").flatMap((r) => r.items);
   let closedOn: Date | null = null;
   const lines = order.items.flatMap((item): ReturnableLine[] => {
     const parcels = order.shipments.filter((s) => s.status === "DELIVERED" && s.direction === "FORWARD" && s.deliveredAt && s.items.some((i) => i.orderItemId === item.id));
-    const until = (deliveredAt: Date) => new Date(deliveredAt.getTime() + rules.windowDays * DAY);
+    const { returnDays, exchangeDays } = termsOf(item, rules);
+    const longest = Math.max(returnDays ?? 0, exchangeDays ?? 0);
+    if (longest === 0) return [];
+    const until = (deliveredAt: Date, days = longest) => new Date(deliveredAt.getTime() + days * DAY);
     const open = parcels.filter((s) => until(s.deliveredAt!) >= now);
     if (open.length === 0) {
       for (const s of parcels) if (!closedOn || until(s.deliveredAt!) > closedOn) closedOn = until(s.deliveredAt!);
@@ -37,7 +41,8 @@ export function returnableLines(order: OrderParts, storeSettings: unknown, now =
     const used = asked.reduce((sum, i) => sum + (i.orderItemId === item.id ? i.quantity : 0), 0);
     const quantity = Math.min(piecesSent({ shipments: open }, item.id, "DELIVERED"), item.quantity - used);
     const name = item.variantLabelSnapshot ? `${item.productNameSnapshot} (${item.variantLabelSnapshot})` : item.productNameSnapshot;
-    return quantity > 0 ? [{ orderItemId: item.id, name, quantity, until: new Date(Math.min(...open.map((s) => until(s.deliveredAt!).getTime()))) }] : [];
+    return quantity > 0 ? [{ orderItemId: item.id, name, quantity, until: new Date(Math.min(...open.map((s) => until(s.deliveredAt!).getTime()))),
+      canReturn: returnDays !== null && open.every((s) => until(s.deliveredAt!, returnDays) >= now), canExchange: exchangeDays !== null && open.every((s) => until(s.deliveredAt!, exchangeDays) >= now) }] : [];
   });
   return { lines, closedOn: lines.length === 0 ? closedOn : null };
 }
@@ -50,8 +55,6 @@ export const loadReturnable = async (storeId: string, orderId: string, storeSett
 /** One request for chosen pieces. The rules are checked here again, whatever the page showed. */
 export async function requestReturn(input: { storeId: string; storeSettings: unknown; orderId: string; items: ReturnedPieces; type: "RETURN" | "EXCHANGE"; reason: string; note: string | null; photoIds: string[]; actor: Actor }): Promise<string> {
   const { storeId, orderId, items, type } = input;
-  const rules = readReturnSettings(input.storeSettings);
-  if (type === "EXCHANGE" && !rules.exchangeEnabled) throw new OrderError("This store does not offer exchanges. Please choose a refund.");
   return prisma.$transaction(async (tx) => {
     const locked = await lockOrderTx(tx, storeId, orderId);
     const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: withParts });
@@ -59,6 +62,10 @@ export async function requestReturn(input: { storeId: string; storeSettings: unk
     if (closedOn) throw new OrderError(`The time for a return ended on ${closedOn.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}.`);
     if (lines.length === 0) throw new OrderError("Nothing in this order can be returned now.");
     if (items.length === 0 || new Set(items.map((i) => i.orderItemId)).size !== items.length || items.some((i) => i.quantity < 1 || i.quantity > (lines.find((l) => l.orderItemId === i.orderItemId)?.quantity ?? 0))) throw new OrderError("Choose the items and how many of them you want to return.");
+    const wanted = lines.filter((l) => items.some((i) => i.orderItemId === l.orderItemId));
+    const refused = wanted.find((l) => (type === "EXCHANGE" ? !l.canExchange : !l.canReturn));
+    if (refused && type === "EXCHANGE") throw new OrderError(lines.some((l) => l.canExchange) ? `${refused.name} cannot be exchanged.` : "This store does not offer exchanges. Please choose a refund.");
+    if (refused) throw new OrderError(lines.some((l) => l.canReturn) ? `${refused.name} cannot be returned.` : "This store does not take returns. You can ask for an exchange.");
     const photos = input.photoIds.length > 0 ? await tx.mediaAsset.findMany({ where: { id: { in: input.photoIds }, storeId, folder: "returns", uploadedByUserId: null }, select: { id: true } }) : [];
     if (photos.length !== new Set(input.photoIds).size) throw new OrderError("A photo could not be found. Please add it again.");
     const value = itemsValue(await refundableLines(tx, storeId, orderId), items);

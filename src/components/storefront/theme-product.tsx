@@ -6,6 +6,7 @@ import { BreadcrumbLd } from "@/components/storefront/theme-listing";
 import { TrackOnOpen } from "@/components/storefront/track-event";
 import { launchWords } from "@/lib/catalog/launch";
 import { toChoiceGroups } from "@/lib/catalog/choices";
+import { termsFor, termsText } from "@/lib/orders/return-terms";
 import { readServingTimes, servedText } from "@/lib/ordering/hours";
 import { hasValue, Highlights, specGroups, SpecSheet, specText } from "@/components/storefront/spec-sheet";
 import { DietMark } from "@/templates/shared/cards";
@@ -14,7 +15,7 @@ import { WriteReviewLink } from "@/components/storefront/write-review-link";
 import { toResolvedImage } from "@/lib/catalog/product-cards";
 import { loadProductPage, loadRelated, type ProductPageData } from "@/lib/catalog/product-page";
 import { fieldsFor, parseCustomFieldValues } from "@/lib/custom-fields";
-import { readOrderingSettings } from "@/lib/store-settings";
+import { readOrderingSettings, readReturnSettings } from "@/lib/store-settings";
 import { canCheckDelivery } from "@/lib/shipping/delivery";
 import { prisma } from "@/lib/db";
 import { reviewsAreOn } from "@/lib/review-service";
@@ -138,6 +139,7 @@ async function detailItems(store: Store, param: string, data: ProductPageData, b
     prisma.customFieldDefinition.findMany({ where: { storeId: store.id, scope: "PRODUCT" }, orderBy: { sortOrder: "asc" } }),
     prisma.policyPage.findMany({ where: { storeId: store.id, isPublished: true, slug: { in: ["shipping-policy", "refund-policy", "return-policy"] } } }),
   ]);
+  const returnRules = readReturnSettings(store.settings);
   const values = parseCustomFieldValues(product.customFields);
   const definitions = fieldsFor(all, product.category);
   const care = CARE_KEYS.flatMap((key) => {
@@ -184,12 +186,16 @@ async function detailItems(store: Store, param: string, data: ProductPageData, b
           };
         }
         case "shipping_returns":
-          // The product's own note, else the start of the store's own policies. Never fixed text (AC-TPL-03).
-          if (product.shippingReturnsNote) return { id: block.id, title: block.settings.title, content: <RichText text={product.shippingReturnsNote} /> };
-          return policies.length === 0 ? null : {
+          // What the settings really allow, the product's own note, and the start of the store's policies. Never a fixed promise (AC-TPL-03).
+          return {
             id: block.id, title: block.settings.title,
             content: (
               <ul className="space-y-4">
+                <li className="space-y-1">
+                  {termsText(termsFor(returnRules, product.isReturnable), returnRules.enabled).map((t) => <p key={t}>{t}</p>)}
+                  {returnRules.conditions && (returnRules.enabled || returnRules.exchangeEnabled) && <p className="whitespace-pre-line">{returnRules.conditions}</p>}
+                </li>
+                {product.shippingReturnsNote && <li><RichText text={product.shippingReturnsNote} /></li>}
                 {policies.map((p) => (
                   <li key={p.id}>
                     <p>{plainExcerpt(p.contentMd, 220)}</p>
@@ -384,6 +390,7 @@ export async function ThemeProductPage({ store, param, slug, searchParams }: { s
                 launchAt={launchAt}
                 launchText={launchAt ? launchWords(new Date(launchAt)) : ""}
                 servedText={times && servedText(times)}
+                returnText={!product.isReturnable && readReturnSettings(store.settings).enabled ? "This product cannot be returned." : null}
                 highlights={design === "fashion" ? null : <Highlights rows={details.highlights} />}
                 details={open ? null : <Accordion items={details.items} />}
                 below={open ? <OpenParts items={details.items} /> : null}

@@ -68,6 +68,8 @@ export type ProductInput = {
     productType: string | null;
     tags: string[];
     shippingReturnsNote: string | null;
+    /** Missing: not on this form, it stays as it is. */
+    isReturnable?: boolean;
     countryOfOrigin: string | null;
     priceInPaise: number;
     mrpInPaise: number | null;
@@ -273,6 +275,7 @@ export function readProductForm(formData: FormData): { input: ProductInput; erro
           productType: readText(formData, "productType", "The product type", 80),
           tags,
           shippingReturnsNote: readText(formData, "shippingReturnsNote", "The delivery and returns note", 1000, true),
+          ...(formData.has("isReturnable") ? { isReturnable: formData.get("isReturnable") !== "off" } : {}),
           countryOfOrigin: readText(formData, "countryOfOrigin", "The country of origin", 60),
           priceInPaise,
           mrpInPaise: mrpRupees ? rupeesToPaise(mrpRupees) : null,

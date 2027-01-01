@@ -142,7 +142,8 @@ export async function getStoreCheckoutPaymentOptions(storeId: string, subtotalIn
       });
       continue;
     }
-    if (row.lastTestStatus === "ERROR" || (row.provider === "MOCK" && process.env.NODE_ENV === "production")) continue;
+    // Switched on without keys is not a way to pay.
+    if (row.lastTestStatus === "ERROR" || (row.provider !== "MOCK" && !row.credentialsEnc) || (row.provider === "MOCK" && process.env.NODE_ENV === "production")) continue;
     const test = row.isTestMode && row.provider !== "MOCK" ? "Test mode, no real payment. " : "";
     online.push({
       provider: row.provider as PaymentProviderKey, label: row.provider === "MOCK" ? "Mock Gateway (Dev)" : online.some((o) => o.provider !== "MOCK") ? `Pay with ${row.provider === "PHONEPE" ? "PhonePe" : "Razorpay"}` : "Pay online",

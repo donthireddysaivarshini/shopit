@@ -12,9 +12,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <ToastProvider>
       {support && <SupportBanner until={support.expiresAt} />}
-      <div className="min-h-screen bg-neutral-50">
-        <header className="sticky top-0 z-20 border-b border-neutral-200 bg-white/95 backdrop-blur">
-          <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+      <div className="group/page min-h-screen bg-neutral-50">
+        <header className="sticky top-0 z-20 h-15 border-b border-neutral-200 bg-white/95 backdrop-blur">
+          {/* The pages of a store use the whole window; lists and the account stay narrow. */}
+          <div className="mx-auto flex h-full max-w-6xl items-center justify-between px-4 group-has-data-store-pages/page:max-w-none sm:px-6">
             <Link href="/dashboard" className="text-lg font-medium tracking-tight text-black">
               <span className="font-editorial italic text-xl">Shopit</span>
             </Link>
@@ -38,7 +39,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             </div>
           </div>
         </header>
-        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10">{children}</main>
+        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10 has-data-store-pages:max-w-none has-data-store-pages:py-0 md:has-data-store-pages:pl-0">{children}</main>
       </div>
     </ToastProvider>
   );

@@ -50,7 +50,7 @@ export default async function OrderConfirmationPage({
 
   const order = await prisma.order.findFirst({
     where: { id: orderId, storeId: store.id },
-    include: { items: true, payments: { orderBy: { createdAt: "desc" } }, invoice: { select: { id: true } }, creditNotes: { orderBy: { issuedAt: "asc" } }, refunds: { orderBy: { createdAt: "asc" } }, returnRequests: { orderBy: { requestedAt: "asc" } } },
+    include: { items: true, payments: { orderBy: { createdAt: "desc" } }, invoice: { select: { id: true } }, creditNotes: { orderBy: { issuedAt: "asc" } }, refunds: { orderBy: { createdAt: "asc" } }, returnRequests: { orderBy: { requestedAt: "asc" } }, problemReports: { orderBy: { createdAt: "asc" } } },
   });
   // An order id is not a secret: only its owner or a browser with access may open it (AC-CUS-02).
   if (!order || !(await canAccessOrder(order))) notFound();

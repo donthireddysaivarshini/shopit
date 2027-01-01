@@ -26,7 +26,7 @@ export default async function StoreDashboardLayout({
   }));
 
   return (
-    <div className="flex flex-col gap-6 pb-20 md:flex-row md:gap-8 md:pb-0">
+    <div data-store-pages="" className="flex flex-col pb-20 md:flex-row md:gap-8 md:pb-0">
       <StoreNav
         storeId={ctx.store.id}
         storeName={ctx.store.name}
@@ -37,7 +37,7 @@ export default async function StoreDashboardLayout({
         attention={await loadAttention(ctx.store.id, ctx.role)}
       />
       <CommandPalette storeId={ctx.store.id} role={ctx.role} />
-      <div className="min-w-0 flex-1">
+      <div className="mx-auto min-w-0 flex-1 py-6 sm:py-8 md:max-w-7xl">
         {news.map((n) => (
           <aside key={n.id} aria-label="News from Shopit" className="mb-4 rounded-xl border border-neutral-300 bg-white p-4 text-sm">
             <p className="font-semibold">{n.title}</p>

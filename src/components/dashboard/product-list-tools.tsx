@@ -46,6 +46,7 @@ export function BulkEdit({ storeId, categories, collections, children }: { store
             <option value="category">Change category</option>
             <option value="collection">Add to collection</option>
             <option value="tag">Add tag</option>
+            <option value="returnable">Returns</option>
           </select>
           {kind === "tag" ? (
             <input key={kind} name="value" aria-label="New tag" maxLength={40} required className={field} />
@@ -56,6 +57,12 @@ export function BulkEdit({ storeId, categories, collections, children }: { store
                   <option value="ACTIVE">Active</option>
                   <option value="DRAFT">Draft</option>
                   <option value="ARCHIVED">Archived</option>
+                </>
+              )}
+              {kind === "returnable" && (
+                <>
+                  <option value="no">Cannot be returned</option>
+                  <option value="yes">Follows the store</option>
                 </>
               )}
               {kind === "category" && <option value="none">No category</option>}

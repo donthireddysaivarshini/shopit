@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   disconnectIntegrationAction,
   savePaymentIntegrationAction,
+  setPaymentMethodEnabledAction,
   setDefaultIntegrationAction,
   testPaymentIntegrationAction,
   type IntegrationFormState,
@@ -36,6 +37,15 @@ export type IntegrationCardData = {
 
 const initialState: IntegrationFormState = { error: null, success: null };
 
+/** One sentence about what customers see. "Works" is said only after the provider has accepted the keys. */
+function stateText(item: IntegrationCardData): string {
+  if (item.provider === "COD" || item.provider === "MOCK") return item.isEnabled ? "On. Customers see it at checkout." : "Off. Customers do not see it.";
+  if (!item.isConnected) return "Not set up.";
+  if (!item.isEnabled) return "Off. Customers do not see it; your keys stay saved.";
+  if (item.hasError) return "On, but the keys are refused, so customers do not see it.";
+  return `${item.lastTestStatus === "OK" ? "On, and the keys were accepted." : "On. The keys are not checked yet."}${item.isTestMode ? " Test mode: no real money." : ""}`;
+}
+
 function IntegrationCard({
   storeId,
   item,
@@ -54,32 +64,36 @@ function IntegrationCard({
   const router = useRouter();
   const [note, setNote] = useState<string | null>(null);
 
+  const gateway = item.provider === "RAZORPAY" || item.provider === "PHONEPE";
+
   return (
-    <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
+    <section aria-label={item.title} className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-lift">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base font-bold text-neutral-900">{item.title}</h2>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                item.isEnabled ? "bg-neutral-50 text-neutral-900" : "bg-neutral-100 text-neutral-500"
-              }`}
-            >
-              {item.isEnabled ? "Enabled" : "Disabled"}
-            </span>
           </div>
-          <p className="mt-1 text-xs text-neutral-500">{item.description}</p>
+          <p className="mt-1 text-sm text-neutral-600">{item.description}</p>
+          <p className="mt-2 text-sm"><strong>{stateText(item)}</strong>{gateway && ` ${item.isConnected ? `Keys saved (${item.credentialMask}).` : "No keys yet."}`}</p>
         </div>
-        {item.credentialMask && (
-          <span className="rounded-lg bg-neutral-100 px-2.5 py-1 font-mono text-xs text-neutral-600">
-            {item.credentialMask}
-          </span>
-        )}
+        <button
+          type="button" role="switch" aria-checked={item.isEnabled} aria-label={`${item.title}: ${item.isEnabled ? "on" : "off"}`} disabled={!canEdit || testing || (gateway && !item.isConnected)}
+          title={gateway && !item.isConnected ? "Enter the keys first" : undefined}
+          className={`relative h-8 w-14 shrink-0 rounded-full border transition-colors disabled:opacity-40 ${item.isEnabled ? "border-black bg-black" : "border-neutral-400 bg-neutral-200"}`}
+          onClick={() => startTesting(async () => {
+            const result = await setPaymentMethodEnabledAction(storeId, item.provider, !item.isEnabled).catch(() => ({ error: "Not saved. Check your connection." }));
+            setNote(result.error);
+            router.refresh();
+          })}
+        >
+          <span aria-hidden className={`absolute top-1 h-5.5 w-5.5 rounded-full bg-white shadow transition-[left] ${item.isEnabled ? "left-7" : "left-1"}`} />
+        </button>
       </div>
+      {note && <p role="alert" className="mt-3 text-sm font-medium">{note}</p>}
 
       {item.hasError && (
         <p role="alert" className="mt-4 rounded-lg border-2 border-neutral-900 p-3 text-sm">
-          <strong>Shoppers cannot use {item.title} now.</strong> {item.lastTestError} Enter working keys and save.
+          <strong>Customers do not see {item.title} now.</strong> {item.lastTestError} Enter working keys and save, or switch it off. Your keys stay saved either way.
         </p>
       )}
       {(item.provider === "RAZORPAY" || item.provider === "PHONEPE") && (
@@ -122,16 +136,6 @@ function IntegrationCard({
 
       <form action={formAction} className="mt-4 space-y-3">
         <div className="flex flex-wrap items-center gap-5 text-sm">
-          <label className="flex items-center gap-2 font-medium text-neutral-700">
-            <input
-              type="checkbox"
-              name="isEnabled"
-              defaultChecked={item.isEnabled}
-              disabled={!canEdit}
-              className="h-4 w-4 rounded border-neutral-300"
-            />
-            Enable {item.title}
-          </label>
           {item.provider !== "COD" && item.provider !== "MOCK" && (
             <label className="flex items-center gap-2 text-neutral-600">
               <select
@@ -216,12 +220,12 @@ function IntegrationCard({
         )}
 
         <div className="flex flex-wrap items-center gap-3 pt-1">
-          {canEdit && (
+          {canEdit && item.provider !== "MOCK" && (
             <Button type="submit" disabled={saving}>
               {saving ? "Saving..." : `Save ${item.title}`}
             </Button>
           )}
-          {canEdit && item.provider !== "COD" && (
+          {canEdit && item.provider !== "COD" && item.provider !== "MOCK" && (
             <Button
               type="button"
               variant="secondary"
@@ -256,7 +260,6 @@ function IntegrationCard({
         {canEdit && item.isConnected && item.webhookUrl && item.provider !== "MOCK" && (
           <label className="flex items-center gap-2 text-xs"><input type="checkbox" name="renewWebhook" /> Make a new webhook secret when saving. The old one stops working at once.</label>
         )}
-        {note && <p role="alert" className="text-xs">{note}</p>}
         {state.error && <p role="alert" className="text-xs font-medium text-neutral-900">{state.error}</p>}
         {state.success && <p className="text-xs font-medium text-neutral-900">{state.success}</p>}
         {testResult && (
@@ -270,7 +273,7 @@ function IntegrationCard({
           </p>
         )}
       </form>
-    </div>
+    </section>
   );
 }
 

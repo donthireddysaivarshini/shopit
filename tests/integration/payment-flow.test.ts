@@ -25,7 +25,7 @@ vi.mock("@/lib/queues", async (original) => ({
 }));
 vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session } : null) }));
 
-import { disconnectIntegrationAction, processOrderRefundAction, savePaymentIntegrationAction, setDefaultIntegrationAction, testPaymentIntegrationAction } from "@/lib/actions/integration-actions";
+import { disconnectIntegrationAction, processOrderRefundAction, savePaymentIntegrationAction, setDefaultIntegrationAction, setPaymentMethodEnabledAction, testPaymentIntegrationAction } from "@/lib/actions/integration-actions";
 import { confirmRazorpayPaymentAction, retryOrderPaymentAction } from "@/lib/actions/payment-actions";
 import { POST as webhook } from "@/app/api/webhooks/payments/[provider]/[token]/route";
 import { GET as paymentReturn } from "@/app/storefront/[subdomain]/order/[orderId]/payment-return/route";
@@ -185,6 +185,42 @@ describe("Payments from the shop to the money back", () => {
       rzp.mode = "ok";
       expect((await testPaymentIntegrationAction(storeId, "RAZORPAY")).ok).toBe(true);
       expect((await getStoreCheckoutPaymentOptions(storeId, 50000)).map((o) => o.provider)).toEqual(["RAZORPAY"]);
+    });
+
+    it("can be switched off with refused keys, keeps the keys, and comes back; other stores notice nothing", async () => {
+      const row = () => prisma.merchantIntegration.findUniqueOrThrow({ where: { webhookToken: token } });
+      const offered = async (id = storeId) => (await getStoreCheckoutPaymentOptions(id, 50000)).map((o) => o.provider);
+      const keysBefore = (await row()).credentialsEnc;
+      await setPaymentMethodEnabledAction(fx.storeB.id, "COD", true).catch(() => null); // not their store: refused
+      const waiting = await open();
+      rzp.mode = "refused";
+      expect(await setPaymentMethodEnabledAction(storeId, "RAZORPAY", false)).toEqual({ error: null });
+      expect(await row()).toMatchObject({ isEnabled: false, credentialsEnc: keysBefore });
+      expect(await offered()).toEqual([]);
+      expect((await setPaymentMethodEnabledAction(storeId, "RAZORPAY", true)).error).toMatch(/Not switched on/);
+      expect((await row()).isEnabled).toBe(false);
+      // A payment that had begun is still finished, or the money would be lost.
+      rzp.mode = "ok";
+      expect(await send(captured(await waiting.at("captured")))).toBe(200);
+      await vi.waitFor(async () => expect((await waiting.row()).paymentStatus).toBe("PAID"), { timeout: 10_000 });
+      expect(await setPaymentMethodEnabledAction(storeId, "RAZORPAY", true)).toEqual({ error: null });
+      expect(await offered()).toEqual(["RAZORPAY"]);
+      // Saving keys again does not switch anything.
+      await setPaymentMethodEnabledAction(storeId, "RAZORPAY", false);
+      const again = keys({ keySecret: "" });
+      again.delete("isEnabled");
+      expect((await savePaymentIntegrationAction(storeId, "RAZORPAY", NONE, again)).error).toBeNull();
+      expect((await row()).isEnabled).toBe(false);
+      await setPaymentMethodEnabledAction(storeId, "RAZORPAY", true);
+
+      expect(await setPaymentMethodEnabledAction(storeId, "COD", true)).toEqual({ error: null });
+      expect(await offered()).toEqual(["RAZORPAY", "COD"]);
+      expect(await offered(fx.storeB.id)).toEqual([]);
+      expect(await setPaymentMethodEnabledAction(storeId, "COD", false)).toEqual({ error: null });
+      expect((await setPaymentMethodEnabledAction(storeId, "PHONEPE", true)).error).toMatch(/Enter your keys/);
+      await prisma.merchantIntegration.create({ data: { storeId, provider: "PHONEPE", isEnabled: true, credentialsEnc: "", credentialMask: "" } });
+      expect(await offered()).toEqual(["RAZORPAY"]); // switched on without keys is not a way to pay
+      await prisma.merchantIntegration.deleteMany({ where: { storeId, provider: { in: ["PHONEPE", "COD"] } } });
     });
 
     it("cannot be disconnected while somebody is paying", async () => {

@@ -10,7 +10,7 @@ import { FeedPanel } from "@/components/dashboard/feed-panel";
 import { FEED_PROVIDER, feedHealth, feedSettingsSchema } from "@/lib/feed/google";
 import { getCanonicalOrigin } from "@/lib/storefront-seo";
 import { TrackingPanel } from "@/components/dashboard/tracking-panel";
-import { IntegrationsHub, type IntegrationCardData } from "@/components/dashboard/integrations-hub";
+import Link from "next/link";
 import {
   ShippingIntegrationsPanel,
   type ShippingIntegrationItem,
@@ -32,62 +32,15 @@ export default async function IntegrationsPage({ params }: { params: Promise<{ s
   const shopOrigin = await getCanonicalOrigin(ctx.store);
   const health = feed?.isEnabled ? await feedHealth({ id: storeId, name: ctx.store.name, origin: shopOrigin }, feedSettings) : null;
 
-  const defs: Array<{
-    provider: IntegrationCardData["provider"];
-    title: string;
-    description: string;
-  }> = [
-    { provider: "RAZORPAY", title: "Razorpay", description: "UPI, cards, net banking and wallets. The money goes straight to your own Razorpay account." },
-    {
-      provider: "PHONEPE",
-      title: "PhonePe",
-      description: "UPI, cards and net banking on the PhonePe page. The money goes straight to your own PhonePe account.",
-    },
-    {
-      provider: "COD",
-      title: "Cash on Delivery (COD)",
-      description: "Allow cash payment on delivery with optional fee and min/max order rules.",
-    },
-    ...(process.env.NODE_ENV !== "production"
-      ? [
-          {
-            provider: "MOCK" as const,
-            title: "Mock Gateway (Dev)",
-            description: "Local test gateway for exercising checkout webhooks without real credentials.",
-          },
-        ]
-      : []),
-  ];
-
-  const items: IntegrationCardData[] = defs.map((d) => {
-    const row = byProvider.get(d.provider);
-    return {
-      provider: d.provider,
-      title: d.title,
-      description: d.description,
-      isEnabled: row?.isEnabled ?? false,
-      isTestMode: row?.isTestMode ?? true,
-      credentialMask: row?.credentialMask ?? "",
-      lastTestStatus: row?.lastTestStatus ?? null,
-      lastTestError: row?.lastTestError ?? null,
-      settings: (row?.settings && typeof row.settings === "object" ? row.settings : {}) as IntegrationCardData["settings"],
-webhookUrl: row?.webhookToken ? `${webhookOrigin}/api/webhooks/payments/${d.provider.toLowerCase()}/${row.webhookToken}` : null,
-      lastWebhookAt: row?.lastWebhookAt?.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) ?? null,
-      isConnected: Boolean(row?.credentialsEnc),
-      isDefault: row?.isDefault ?? false,
-      hasError: row?.isEnabled === true && row.lastTestStatus === "ERROR",
-    };
-  });
-
   return (
     <div className="max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-extrabold text-neutral-900">Integrations</h1>
         <p className="mt-1 text-sm text-neutral-500">
-          Connect your own payment gateways. API keys are encrypted at rest with AES-256-GCM and never shown again after saving.
+          Couriers, analytics, Google sign-in and the product feed. Keys are stored encrypted and never shown again.
         </p>
       </div>
-      <IntegrationsHub storeId={storeId} items={items} canEdit={canEdit} />
+      <p className="rounded-xl border border-neutral-200 bg-white p-5 text-sm">Razorpay, PhonePe and cash on delivery are under <Link href={`/dashboard/stores/${storeId}/payments`} className="font-semibold underline">Payments</Link>.</p>
       <ShippingIntegrationsPanel
         storeId={storeId}
         canEdit={canEdit}

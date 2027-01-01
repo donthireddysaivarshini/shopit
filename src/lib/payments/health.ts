@@ -10,7 +10,7 @@ export async function reportRefusedKeys(storeId: string, provider: string): Prom
   });
   if (count === 0) return; // told already
   await tellOwner(storeId, `keys-refused:${storeId}:${provider}:${Date.now()}`, (store) => ({
-    type: "MERCHANT_KEYS_REFUSED", vars: { storeName: store.name, provider, url: `${getAppOrigin()}/dashboard/stores/${storeId}/integrations` },
+    type: "MERCHANT_KEYS_REFUSED", vars: { storeName: store.name, provider, url: `${getAppOrigin()}/dashboard/stores/${storeId}/payments` },
   }));
 }
 

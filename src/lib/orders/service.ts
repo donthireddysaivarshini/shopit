@@ -76,6 +76,17 @@ export async function confirmOrder(storeId: string, orderId: string, actor: Acto
   }, ORDER_TX);
 }
 
+/** The store starts to work on a confirmed order. A milestone, so reports and payments do not notice (ADR-046). */
+export async function startProcessing(storeId: string, orderId: string, actor: Actor): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const order = await lockOrderTx(tx, storeId, orderId);
+    if (order.status !== "CONFIRMED") throw new OrderError("Only a confirmed order that is not packed yet can be set to processing.");
+    if (order.processingAt) throw new OrderError("This order is being processed already.");
+    await tx.order.update({ where: { id: orderId }, data: { processingAt: new Date() } });
+    await addOrderEventTx(tx, order, { type: "PROCESSING_STARTED", message: "The store is preparing the order.", actor, visible: true });
+  }, ORDER_TX);
+}
+
 /** When no request is open: back to "delivered", or "returned" when every piece came back. */
 export async function settleReturnsTx(tx: Tx, storeId: string, orderId: string, actor: Actor): Promise<void> {
   const order = await tx.order.findFirstOrThrow({ where: { id: orderId, storeId }, include: { items: true, returnRequests: true } });

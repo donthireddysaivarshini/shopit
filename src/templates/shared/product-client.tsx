@@ -123,10 +123,10 @@ export function SizeGuide({ children }: { children: ReactNode }) {
 }
 
 export function ProductMain({
-  productId, name, photos, videoUrl, purchase, settings, wantedVariantId, taxIncluded, pincodeUrl, head, highlights, details, below, sizeGuide, paths, buttonClassName, design = "fashion", groups = [], launchAt = null, launchText = "", servedText = null,
+  productId, name, photos, videoUrl, purchase, settings, wantedVariantId, taxIncluded, pincodeUrl, head, highlights, details, below, sizeGuide, paths, buttonClassName, design = "fashion", groups = [], launchAt = null, launchText = "", servedText = null, returnText = null,
 }: {
   /** How the page is arranged. */
-  design?: DesignKey; groups?: ChoiceGroup[]; launchAt?: string | null; launchText?: string; servedText?: string | null;
+  design?: DesignKey; groups?: ChoiceGroup[]; launchAt?: string | null; launchText?: string; servedText?: string | null; /** Said before buying, when it differs from the rule of the store. */ returnText?: string | null;
   /** The few facts that decide, near the price; the full sheet goes below both columns. */
   highlights?: ReactNode; below?: ReactNode;
   productId: string; name: string; photos: ProductPhoto[]; videoUrl: string | null; purchase: Purchase; settings: Settings; wantedVariantId: string | null; taxIncluded: boolean; /** Null: no connected courier can answer. */ pincodeUrl: string | null;
@@ -345,6 +345,7 @@ export function ProductMain({
   const after = (
     <>
         {pincodeUrl && settings.showPincodeCheck && <DeliveryCheck url={pincodeUrl} />}
+        {returnText && <p className="text-xs">{returnText}</p>}
         {settings.showSku && chosen?.sku && <p className="text-xs text-(--c-muted)">SKU: {chosen.sku}</p>}
     </>
   );

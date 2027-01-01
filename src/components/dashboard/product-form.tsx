@@ -132,6 +132,7 @@ export function ProductForm({
   const [name, setName] = useState(product?.name ?? "");
   const [basePrice, setBasePrice] = useState(product ? String(product.priceInPaise / 100) : "");
   const [mrp, setMrp] = useState(product?.mrpInPaise ? String(product.mrpInPaise / 100) : "");
+  const [returnable, setReturnable] = useState(product?.isReturnable ?? true);
   const [keepSelling, setKeepSelling] = useState(product?.continueSellingOutOfStock ?? false);
   const discount = Number(basePrice) > 0 && Number(mrp) > Number(basePrice) ? Math.round((1 - Number(basePrice) / Number(mrp)) * 100) : 0;
 
@@ -330,6 +331,13 @@ export function ProductForm({
               <div className="flex flex-wrap gap-x-4">{WEEKDAYS.map((day, i) => <label key={day} className="flex min-h-9 items-center gap-1.5 text-sm"><input type="checkbox" name="servingDays" value={i + 1} defaultChecked={!times || times.days.includes(i + 1)} /> {day.slice(0, 3)}</label>)}</div>
             </fieldset>
           )}
+        </More>
+        <More title="Returns" about={returnable ? "Follows the rules of your store" : `This ${thing} cannot be returned`} open={!returnable}>
+          <input type="hidden" name="isReturnable" value={returnable ? "on" : "off"} />
+          <label className="flex items-start gap-3 text-sm">
+            <input type="checkbox" className="mt-0.5 h-4 w-4" checked={!returnable} onChange={(e) => setReturnable(!e.target.checked)} />
+            <span>This {thing} cannot be returned<Hint>For example underwear, food or things made to order. The product page says so. Damaged or wrong items can still be reported.</Hint></span>
+          </label>
         </More>
         <More title={food ? "Diet, allergens and spice" : template === "electronics" ? "Specifications and warranty" : "Material, care and other details"} about={fields.length > 0 ? fields.slice(0, 5).map((d) => d.label).join(", ") : "Brand, type, tags"} open={food}>
           {customFieldDefinitions.length > fields.length && <Hint>{categoryId ? "These are the details for this category." : "Choose a category in part 5 to see the details that belong to it."}</Hint>}

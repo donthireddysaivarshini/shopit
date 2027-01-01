@@ -138,6 +138,7 @@ const bulkSchema = z.object({
   change: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("status"), value: z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]) }),
     z.object({ kind: z.literal("category"), value: z.string().min(1).nullable() }),
+    z.object({ kind: z.literal("returnable"), value: z.enum(["yes", "no"]) }),
     z.object({ kind: z.literal("collection"), value: z.string().min(1) }),
     z.object({
       kind: z.literal("tag"),

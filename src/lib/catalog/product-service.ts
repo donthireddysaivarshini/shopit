@@ -391,7 +391,8 @@ export type BulkChange =
   | { kind: "status"; value: "DRAFT" | "ACTIVE" | "ARCHIVED" }
   | { kind: "category"; value: string | null }
   | { kind: "collection"; value: string }
-  | { kind: "tag"; value: string };
+  | { kind: "tag"; value: string }
+  | { kind: "returnable"; value: "yes" | "no" };
 
 /** One change for many products, all or nothing. Returns how many were changed. */
 export async function bulkChangeProducts(storeId: string, productIds: string[], change: BulkChange): Promise<number> {
@@ -403,6 +404,7 @@ export async function bulkChangeProducts(storeId: string, productIds: string[], 
         if (active) await tx.product.updateMany({ where: { ...where, publishedAt: null }, data: { publishedAt: new Date() } });
         return (await tx.product.updateMany({ where, data: { status: change.value, isActive: active } })).count;
       }
+      case "returnable": return (await tx.product.updateMany({ where, data: { isReturnable: change.value === "yes" } })).count;
       case "category": {
         if (change.value && !(await tx.category.findFirst({ where: { id: change.value, storeId }, select: { id: true } }))) {
           throw new ProductSaveError("This category no longer exists.");

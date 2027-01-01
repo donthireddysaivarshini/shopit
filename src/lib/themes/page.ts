@@ -1,3 +1,4 @@
+import { getStoreCheckoutPaymentOptions } from "@/lib/payments/integrations";
 import { cache } from "react";
 import { getCart } from "@/lib/cart";
 import { prisma } from "@/lib/db";
@@ -54,7 +55,7 @@ export async function loadThemeFrame(store: Store, param: string) {
     getAuthenticatedShopper(store.id),
     prisma.policyPage.findMany({ where: { storeId: store.id, isPublished: true }, select: { slug: true, title: true }, orderBy: { slug: "asc" } }),
     prisma.storeProfile.findUnique({ where: { storeId: store.id } }),
-    prisma.merchantIntegration.findMany({ where: { storeId: store.id, category: "PAYMENT", isEnabled: true, OR: [{ lastTestStatus: null }, { lastTestStatus: "OK" }] }, select: { provider: true } }),
+    getStoreCheckoutPaymentOptions(store.id, 0),
   ]);
   const path = (to: string) => storefrontPath(param, to);
   const plan = store.subscription;

@@ -15,24 +15,28 @@ test.describe("Phase 11 Integrations Hub & COD Checkout", () => {
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 20000 });
 
     await page.getByRole("link", { name: /Demo Coffee Co\./i }).click();
-    await page.getByRole("navigation", { name: "Store navigation" }).getByRole("link", { name: "Integrations" }).click();
-    await expect(page.getByRole("heading", { name: "Integrations" })).toBeVisible({ timeout: 20000 });
+    await page.getByRole("navigation", { name: "Store navigation" }).getByRole("link", { name: "Payments" }).click();
+    await expect(page.getByRole("heading", { name: "Payments" })).toBeVisible({ timeout: 20000 });
 
-    const codCheckbox = page.getByLabel(/Enable Cash on Delivery/i);
-    if (!(await codCheckbox.isChecked())) {
-      await codCheckbox.check();
-    }
+    // The switch and the fee are two things. Both off: nobody can order, and the page says so.
+    const way = (name: string) => page.getByRole("switch", { name: new RegExp(`^${name}`) });
+    const set = async (name: string, on: boolean) => {
+      if ((await way(name).getAttribute("aria-checked")) !== String(on)) await way(name).click();
+      await expect(way(name)).toHaveAttribute("aria-checked", String(on), { timeout: 20_000 });
+    };
+    await set("Cash on delivery", false);
+    await set("Practice payments", false);
+    await expect(page.getByText("Nobody can order now.")).toBeVisible();
+    await expect(way("Razorpay")).toBeDisabled(); // no keys yet
+    await expect(page.getByRole("region", { name: "Razorpay" })).toContainText("Not set up.");
+    await set("Cash on delivery", true);
     await page.getByLabel(/COD Fee/i).fill("40");
     await page.getByRole("button", { name: /Save Cash on Delivery/i }).click();
     await expect(page.getByText(/COD settings saved/i)).toBeVisible({ timeout: 15000 });
 
     // Enable Mock gateway too so both online and COD options appear
-    const mockCheckbox = page.getByLabel(/Enable Mock Gateway/i);
-    if (!(await mockCheckbox.isChecked())) {
-      await mockCheckbox.check();
-      await page.getByRole("button", { name: /Save Mock Gateway/i }).click();
-      await expect(page.getByText(/MOCK integration saved/i)).toBeVisible({ timeout: 15000 });
-    }
+    await set("Practice payments", true);
+    await expect(page.getByText("Customers can pay with:")).toBeVisible();
 
     // 2. Shopper adds item & checks out with COD
     await addDemoProduct(page, "ethiopia-yirgacheffe");

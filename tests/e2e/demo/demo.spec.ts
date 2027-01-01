@@ -322,13 +322,14 @@ test("12 Customise homepage sections and publish", async ({ browser }) => {
 
 test("13 Connect a payment provider in test mode", async ({ browser }) => {
   const page = await as(browser, "owner");
-  await page.goto(dash("/integrations"));
-  await page.getByLabel(/Enable Cash on Delivery/i).check({ timeout: 25_000 });
+  await page.goto(dash("/payments"));
+  for (const name of [/^Cash on delivery/, /^Practice payments/]) {
+    const way = page.getByRole("switch", { name });
+    if ((await way.getAttribute("aria-checked", { timeout: 25_000 })) !== "true") await way.click();
+    await expect(way).toHaveAttribute("aria-checked", "true", { timeout: 25_000 });
+  }
   await page.getByRole("button", { name: /Save Cash on Delivery/i }).click();
   await expect(page.getByText(/COD settings saved/i)).toBeVisible({ timeout: 25_000 });
-  await page.getByLabel(/Enable Mock Gateway/i).check();
-  await page.getByRole("button", { name: /Save Mock Gateway/i }).click();
-  await expect(page.getByText(/MOCK integration saved/i)).toBeVisible({ timeout: 25_000 });
   expect(store().integrations.filter((i: { isEnabled: boolean }) => i.isEnabled).map((i: { provider: string }) => i.provider).sort()).toEqual(["COD", "MOCK"]);
   notTested("real Razorpay and PhonePe test accounts: no keys yet");
 });

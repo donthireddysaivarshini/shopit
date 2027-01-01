@@ -14,8 +14,10 @@ import { refundablePayments } from "@/lib/payments/refunds";
 import { refundableLines } from "@/lib/gst/invoices";
 import { EWAY_FROM_PAISE, suggestParcel } from "@/lib/shipping/parcel";
 import { TRACKED_PROVIDERS } from "@/lib/shipping/tracking";
-import { DELIVERY_WORDS, isLiveShipment, merchantNextStep, merchantStatus, orderPath, PAYMENT_WORDS, piecesSent } from "@/lib/orders/states";
+import { DELIVERY_WORDS, isLiveShipment, merchantNextStep, merchantStatus, orderPath, pathTimes, PAYMENT_WORDS, piecesSent } from "@/lib/orders/states";
 import { OrderMessages, OrderPath } from "@/components/dashboard/order-overview";
+import { PROBLEM_KINDS, type ProblemKind } from "@/lib/orders/problems";
+import { statusControl } from "@/lib/orders/status-control";
 import { thumbnailUrl } from "@/lib/image-sizes";
 import { OrderDetailControls, type OrderControlsProps } from "@/components/dashboard/order-detail-controls";
 
@@ -36,6 +38,7 @@ export default async function OrderDetailPage({
       items: { orderBy: { id: "asc" }, include: { product: { select: { weightGrams: true, dimensionsCm: true } } } },
       shipments: { include: { items: true }, orderBy: { createdAt: "asc" } },
       returnRequests: { orderBy: { createdAt: "desc" } },
+      problemReports: { orderBy: { createdAt: "desc" } },
       invoice: { select: { invoiceNumber: true, totalInPaise: true } },
       creditNotes: { orderBy: { issuedAt: "asc" } },
       payments: { orderBy: { createdAt: "desc" } },
@@ -93,6 +96,7 @@ export default async function OrderDetailPage({
       items: s.items.map((p) => `${p.quantity} × ${itemName(order.items.find((i) => i.id === p.orderItemId)!)}`).join(", "),
         })),
     refund: { maxInPaise: largest, byGateway: refundable.some((p) => p.provider && isOnline(p.provider)), lines: refundable.some((p) => p.isSurplus) ? [] : lines.map((l) => ({ orderItemId: l.orderItemId, quantity: l.quantity, netInPaise: l.netInPaise, refundedInPaise: l.refundedInPaise, name: l.description })) },
+    control: statusControl(order, ctx.role),
     next: merchantNextStep(order, { moneyToReturn: needsRefund, courierReports: live.length > 0 && live.every((s) => TRACKED_PROVIDERS.includes(s.provider)) }),
     pickup: order.fulfilmentType === "PICKUP",
     openPayment: !open || isPaid ? null : order.paymentStatus === "COD_PENDING" ? "COD" : order.paymentMethod === "MANUAL" && order.paymentStatus === "UNPAID" ? "MANUAL" : null,
@@ -119,9 +123,9 @@ export default async function OrderDetailPage({
       </div>
 
       <OrderPath {...orderPath(order)} stopped={merchantStatus(order)} reason={order.cancelReason} payment={PAYMENT_WORDS[order.paymentStatus] ?? order.paymentStatus} delivery={DELIVERY_WORDS[order.fulfillmentStatus] ?? order.fulfillmentStatus}
-        times={[order.placedAt, ...(order.fulfilmentType === "PICKUP" ? ["CONFIRMED", "READY_TO_SHIP", "DELIVERED"] : ["CONFIRMED", "READY_TO_SHIP", "SHIPPED", "DELIVERED"]).map((to) => order.events.find((e) => e.toStatus === to)?.createdAt ?? null)]} />
+        times={pathTimes(order, order.events)} />
 
-      <OrderDetailControls key={`now-${order.status}-${order.shipments.length}-${largest}`} part="now" {...controls} />
+      <OrderDetailControls key={`now-${merchantStatus(order)}-${order.shipments.length}-${largest}`} part="now" {...controls} />
 
       <details className="rounded-2xl border border-neutral-200 bg-white p-4 text-sm">
         <summary className="cursor-pointer font-semibold text-neutral-900">Private order link for the customer</summary>
@@ -201,7 +205,7 @@ export default async function OrderDetailPage({
         </section>
       </div>
 
-      <OrderDetailControls key={`more-${order.status}-${order.shipments.length}-${largest}`} part="more" {...controls} />
+      <OrderDetailControls key={`more-${merchantStatus(order)}-${order.shipments.length}-${largest}`} part="more" {...controls} />
 
       {(order.invoice || order.creditNotes.length > 0) && (
         <section className="rounded-xl border border-neutral-200 bg-white p-5 text-sm">
@@ -212,6 +216,8 @@ export default async function OrderDetailPage({
           </ul>
         </section>
       )}
+
+      {order.problemReports.length > 0 && <p className="text-sm">Reported: {order.problemReports.map((r) => `${PROBLEM_KINDS[r.kind as ProblemKind]?.toLowerCase() ?? r.kind} (${r.status.toLowerCase()})`).join(", ")}. <Link href={`/dashboard/stores/${storeId}/returns`} className="underline">Open reports</Link></p>}
 
       {order.returnRequests.length > 0 && <p className="text-sm">Returns: {order.returnRequests.map((r) => r.status.toLowerCase().replace(/_/g, " ")).join(", ")}. <Link href={`/dashboard/stores/${storeId}/returns`} className="underline">Open returns</Link></p>}
 

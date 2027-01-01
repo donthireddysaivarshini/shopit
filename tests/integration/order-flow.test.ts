@@ -19,10 +19,10 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session } : null) }));
 
 import { processOrderRefundAction, recordPaymentAction } from "@/lib/actions/integration-actions";
-import { addOrderNoteAction, bulkConfirmOrdersAction, cancelOrderAction, confirmOrderAction, createManualOrderAction, editOrderContactAction, issueInvoiceAction } from "@/lib/actions/order-actions";
+import { addOrderNoteAction, bulkConfirmOrdersAction, cancelOrderAction, changeOrderStatusAction, confirmOrderAction, createManualOrderAction, editOrderContactAction, issueInvoiceAction } from "@/lib/actions/order-actions";
 import { updateAfterSaleSettingsAction } from "@/lib/actions/checkout-settings-actions";
-import { createOrderShipmentAction, editParcelTrackingAction, markCodRemittedAction, refundReturnAction, resolveExchangeAction, updateReturnRequestAction, updateShipmentStatusAction } from "@/lib/actions/shipping-actions";
-import { buyAgainAction, cancelMyOrderAction, lookupOrderAction, requestOrderReturnAction } from "@/lib/actions/shopper-order-actions";
+import { answerProblemReportAction, createOrderShipmentAction, editParcelTrackingAction, markCodRemittedAction, refundReturnAction, resolveExchangeAction, updateReturnRequestAction, updateShipmentStatusAction } from "@/lib/actions/shipping-actions";
+import { buyAgainAction, cancelMyOrderAction, lookupOrderAction, reportProblemAction, requestOrderReturnAction } from "@/lib/actions/shopper-order-actions";
 import { GET as exportOrders } from "@/app/api/stores/[storeId]/orders/export/route";
 import { GET as gstReport } from "@/app/api/stores/[storeId]/reports/gstr1/route";
 import { GET as creditNotePdf } from "@/app/api/stores/[storeId]/credit-notes/[creditNoteId]/pdf/route";
@@ -32,6 +32,8 @@ import { POST as returnPhoto } from "@/app/storefront/[subdomain]/order/[orderId
 import { getGuestCart } from "@/lib/cart";
 import { findStockDrift, moveStockTx, recordOpeningStockTx, reserveOrDeductStockTx } from "@/lib/inventory";
 import { grantOrderAccess } from "@/lib/order-access";
+import { renderStoreEmail } from "@/lib/notifications/render";
+import { loadTracking } from "@/lib/orders/tracking";
 import { applyPaymentResult } from "@/lib/payments/service";
 import { resetMemoryRateLimitsForTests } from "@/lib/rate-limit";
 
@@ -303,6 +305,123 @@ describe("Orders from the payment to the return", () => {
       await prisma.store.update({ where: { id: storeId }, data: { settings: { returns: { windowDays: 7, exchangeEnabled: true }, cancellation: { customerCanCancelUntil: "NEVER" } } } });
       expect((await mine(await paidOrder())).error).toMatch(/contact the store/);
       await prisma.store.update({ where: { id: storeId }, data: { settings: { returns: { windowDays: 7, exchangeEnabled: true } } } });
+    });
+  });
+
+  describe("changing the status from the list", () => {
+    const to = (o: Opened, step: string, seen: string, more: object = {}) => changeOrderStatusAction(storeId, o.id, { to: step, seen, ...more } as Parameters<typeof changeOrderStatusAction>[2]);
+
+    it("goes through the real steps: parcel, invoice, cash, history and the page of the shopper follow", async () => {
+      const o = await open("COD");
+      expect(await to(o, "PROCESSING", "Confirmed")).toMatchObject({ ok: true });
+      const processing = await o.row();
+      expect(processing).toMatchObject({ status: "CONFIRMED", processingAt: expect.any(Date), paymentStatus: "COD_PENDING" });
+      expect(processing.events.at(-1)).toMatchObject({ type: "PROCESSING_STARTED", actorUserId: session.id, isCustomerVisible: true });
+      const shopper = await loadTracking(storeId, o.id);
+      expect([shopper.status, shopper.path!.find((s) => s.state === "now")!.name]).toEqual(["Being prepared, pay on delivery", "Processing"]);
+      expect((await to(o, "PROCESSING", "Processing")).error).toMatch(/cannot become/);
+
+      expect(await to(o, "SHIPPED", "Processing", { own: { courierName: "DTDC", trackingNumber: "D9", trackingUrl: "" } })).toMatchObject({ ok: true });
+      expect(await o.row()).toMatchObject({ status: "SHIPPED", fulfillmentStatus: "IN_TRANSIT", invoice: { lines: expect.any(Array) }, shipments: [{ courierName: "DTDC", awbNumber: "D9", status: "PICKED_UP" }] });
+      expect(await to(o, "DELIVERED", "Shipped")).toMatchObject({ ok: true });
+      expect(await o.row()).toMatchObject({ status: "DELIVERED", paymentStatus: "COD_COLLECTED" });
+      expect((await loadTracking(storeId, o.id)).path!.map((s) => [s.state, s.at !== null])).toEqual([["done", true], ["done", false], ["done", true], ["done", true], ["done", true], ["done", true]]);
+    });
+
+    it("two people at once make one parcel, and a stale list changes nothing", async () => {
+      const o = await paidOrder();
+      const both = await Promise.all([to(o, "PACKED", "Confirmed"), to(o, "PACKED", "Confirmed")]);
+      expect(both.filter((r) => r.ok)).toHaveLength(1);
+      expect((await o.row()).shipments).toHaveLength(1);
+      expect((await to(o, "CANCELLED", "Confirmed", { cancel: { reason: "Too late", restock: true, refund: "NONE" } })).error).toMatch(/Somebody else changed/);
+      expect((await to(o, "CONFIRMED", "Packed")).error).toMatch(/cannot become/);
+    });
+
+    it("never confirms an unpaid online order, cancels only with a reason, and not for another store or role", async () => {
+      const unpaid = await open("MOCK");
+      expect((await to(unpaid, "CONFIRMED", "Waiting for payment")).ok).toBe(false);
+      expect((await to(unpaid, "PACKED", "Waiting for payment")).ok).toBe(false);
+      expect((await unpaid.row()).status).toBe("PENDING_PAYMENT");
+      const o = await open("COD");
+      expect((await to(o, "CANCELLED", "Confirmed")).error).toMatch(/why/);
+      session.id = fx.storeB.ownerId;
+      expect((await changeOrderStatusAction(fx.storeB.id, o.id, { to: "PROCESSING", seen: "Confirmed" })).error).toBe("Order not found.");
+      await expect(changeOrderStatusAction(storeId, o.id, { to: "PROCESSING", seen: "Confirmed" })).rejects.toThrow("NEXT_NOT_FOUND");
+      session.id = fx.storeA.ownerId;
+      expect(await to(o, "CANCELLED", "Confirmed", { cancel: { reason: "Out of cloth", restock: true, refund: "NONE" } })).toMatchObject({ ok: true });
+      expect(await o.row()).toMatchObject({ status: "CANCELLED", cancelReason: "Out of cloth" });
+      expect(await o.stock()).toEqual([10]);
+    });
+  });
+
+  describe("terms of the order and reports (ADR-047)", () => {
+    const settings = (returns: object) => prisma.store.update({ where: { id: storeId }, data: { settings: { returns } } });
+    const terms = (o: Opened, i: number, t: object) => prisma.orderItem.update({ where: { id: o.items[i] }, data: { returnTerms: t } });
+    const photo = async () => (await prisma.mediaAsset.create({ data: { storeId, url: "/uploads/x.webp", folder: "returns" } })).id;
+    afterAll(() => settings({ enabled: true, windowDays: 7, exchangeEnabled: true }));
+
+    it("exchanges work without returns, and returns without exchanges", async () => {
+      await settings({ enabled: false, exchangeEnabled: true, exchangeWindowDays: 5 });
+      const o = await delivered();
+      const one = [{ orderItemId: o.items[0], quantity: 1 }];
+      expect((await ask(o, one)).error).toMatch(/does not take returns/);
+      expect((await ask(o, one, { type: "EXCHANGE", note: "Size L" })).error).toBeNull();
+      await settings({ enabled: true, exchangeEnabled: false });
+      const p = await delivered();
+      expect((await ask(p, [{ orderItemId: p.items[0], quantity: 1 }], { type: "EXCHANGE", note: "Size L" })).error).toMatch(/does not offer exchanges/);
+      expect((await ask(p, [{ orderItemId: p.items[0], quantity: 1 }])).error).toBeNull();
+      await settings({ enabled: false, exchangeEnabled: false });
+      const q = await delivered();
+      expect((await ask(q, [{ orderItemId: q.items[0], quantity: 1 }])).error).toMatch(/Nothing in this order/);
+    });
+
+    it("a product that cannot be returned stays so, and later settings do not change an order", async () => {
+      await settings({ enabled: true, windowDays: 7 });
+      const o = await delivered([{ price: 50000, quantity: 1 }, { price: 60000, quantity: 1 }]);
+      await terms(o, 0, { returnDays: null, exchangeDays: null, problemDays: 7 });
+      await terms(o, 1, { returnDays: 7, exchangeDays: null, problemDays: 7 });
+      await settings({ enabled: false });
+      const both = o.items.map((orderItemId) => ({ orderItemId, quantity: 1 }));
+      expect((await ask(o, both)).error).toMatch(/Choose the items/);
+      expect((await ask(o, [both[0]])).error).toMatch(/Choose the items/);
+      expect((await ask(o, [both[1]])).error).toBeNull();
+    });
+
+    it("damaged items can be reported without returns; the merchant decides, and no money moves by itself", async () => {
+      await settings({ enabled: false });
+      const o = await delivered();
+      const report = (over: object = {}) => reportProblemAction(sub, o.id, { items: [{ orderItemId: o.items[0], quantity: 1 }], kind: "DAMAGED", note: "Torn", photoMediaIds: [], ...over } as Parameters<typeof reportProblemAction>[2]);
+      expect((await report()).error).toMatch(/add a photo/);
+      const foreign = await prisma.mediaAsset.create({ data: { storeId: fx.storeB.id, url: "/x.webp", folder: "returns" } });
+      expect((await report({ photoMediaIds: [foreign.id] })).error).toMatch(/could not be found/);
+      expect((await report({ photoMediaIds: [await photo()] })).error).toBeNull();
+      expect((await report({ items: [{ orderItemId: o.items[0], quantity: 2 }], photoMediaIds: [await photo()] })).error).toMatch(/Choose the items/);
+      expect(await o.row()).toMatchObject({ status: "DELIVERED", refunds: [], returnRequests: [] });
+      const stock = await o.stock();
+
+      const { id } = await prisma.problemReport.findFirstOrThrow({ where: { orderId: o.id } });
+      session.id = fx.storeB.ownerId;
+      expect((await answerProblemReportAction(fx.storeB.id, id, { to: "ACCEPTED" })).error).toBe("Report not found.");
+      session.id = fx.storeA.ownerId;
+      expect((await answerProblemReportAction(storeId, id, { to: "REJECTED", note: "" })).error).toMatch(/reason/);
+      expect((await answerProblemReportAction(storeId, id, { to: "RESOLVED", resolution: "REPLACEMENT" })).error).toMatch(/answered already/);
+      expect(await answerProblemReportAction(storeId, id, { to: "ACCEPTED", note: "Sorry for that." })).toEqual({ ok: true });
+      expect((await answerProblemReportAction(storeId, id, { to: "RESOLVED", resolution: "REFUND" })).error).toMatch(/no refund in this order/);
+      expect(await answerProblemReportAction(storeId, id, { to: "RESOLVED", resolution: "REPLACEMENT", note: "On its way." })).toEqual({ ok: true });
+      expect(await prisma.problemReport.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "RESOLVED", resolution: "REPLACEMENT", merchantNote: "On its way.", handledByUserId: session.id });
+      expect(await o.row()).toMatchObject({ status: "DELIVERED", paymentStatus: "PAID", refunds: [] });
+      expect(await o.stock()).toEqual(stock);
+      const mails = await prisma.notificationLog.findMany({ where: { orderId: o.id, eventType: { contains: "PROBLEM" } }, orderBy: { createdAt: "asc" } });
+      expect(mails.map((m) => m.eventType).sort()).toEqual(["MERCHANT_PROBLEM_REPORTED", "PROBLEM_ANSWERED", "PROBLEM_ANSWERED", "PROBLEM_REPORTED"]);
+      const last = (await renderStoreEmail(mails.filter((m) => m.eventType === "PROBLEM_ANSWERED").at(-1)!)) as { text?: string; html?: string };
+      expect(`${last.text} ${last.html}`).toContain("On its way.");
+    });
+
+    it("the time for a report ends too, with the terms of the order", async () => {
+      await settings({ enabled: false, problemDays: 2 });
+      const o = await delivered();
+      await prisma.shipment.updateMany({ where: { orderId: o.id }, data: { deliveredAt: new Date(Date.now() - 3 * 86_400_000) } });
+      expect((await reportProblemAction(sub, o.id, { items: [{ orderItemId: o.items[0], quantity: 1 }], kind: "WRONG_ITEM", photoMediaIds: [await photo()] })).error).toMatch(/Nothing in this order can be reported/);
     });
   });
 

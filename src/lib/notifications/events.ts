@@ -36,11 +36,14 @@ export const STORE_EMAILS = {
   RETURN_APPROVED: { label: "Return approved", audience: "CUSTOMER", subject: "Your return for order {{order_number}} is approved", body: `${HELLO}Your return is approved. {{reason}}`, button: "See your return" },
   RETURN_REJECTED: { label: "Return declined", audience: "CUSTOMER", subject: "Your return for order {{order_number}}", body: `${HELLO}We could not accept your return. {{reason}}`, button: "See your return" },
   RETURN_RECEIVED: { label: "Return arrived", audience: "CUSTOMER", subject: "Your return for order {{order_number}} arrived", body: `${HELLO}Your items arrived at our shop. We finish your return now.`, button: "See your return" },
+  PROBLEM_REPORTED: { label: "Problem reported", audience: "CUSTOMER", subject: "We got your report for order {{order_number}}", body: `${HELLO}We got your report and look at it. We answer soon. Please keep the item and its packaging until then.`, button: "See your report" },
+  PROBLEM_ANSWERED: { label: "Answer to a reported problem", audience: "CUSTOMER", subject: "News about your report for order {{order_number}}", body: `${HELLO}{{reason}}`, button: "See your report" },
   PRODUCT_AVAILABLE: { label: "Product can be bought", audience: "CUSTOMER", subject: "{{reason}} is here", body: "Hello,\n\nYou asked us to tell you when {{reason}} can be bought. Now it can.\n\nThis is the only email about it.", button: "See the product" },
 
   MERCHANT_NEW_ORDER: { label: "New order", audience: "MERCHANT", optional: true, subject: "New order {{order_number}}: {{order_total}}", body: "You have a new order.", button: "Open the order", withItems: true },
   MERCHANT_ORDER_CANCELLED: { label: "Customer cancelled an order", audience: "MERCHANT", subject: "Order {{order_number}} was cancelled by the customer", body: "The customer cancelled this order. {{reason}}", button: "Open the order" },
   MERCHANT_RETURN_REQUESTED: { label: "Return requested", audience: "MERCHANT", subject: "Return requested for order {{order_number}}", body: "A customer wants to return something. {{reason}}", button: "Open the returns" },
+  MERCHANT_PROBLEM_REPORTED: { label: "Damaged or wrong item reported", audience: "MERCHANT", subject: "Problem reported for order {{order_number}}", body: "A customer reported a problem. {{reason}}", button: "Open the reports" },
   MERCHANT_REFUND_FAILED: { label: "Refund failed", audience: "MERCHANT", subject: "The refund for order {{order_number}} failed", body: "Your payment provider could not send back {{refund_amount}}. {{reason}}", button: "Open the order" },
   MERCHANT_STOCK_SHORTFALL: { label: "Paid, but stock is missing", audience: "MERCHANT", subject: "Order {{order_number}} is paid, but stock is missing", body: "There is not enough stock for every item of this order. Add stock and confirm it, or cancel it.", button: "Open the order" },
   MERCHANT_DELIVERY_FAILED: { label: "Delivery did not work", audience: "MERCHANT", optional: true, subject: "Order {{order_number}} could not be delivered", body: "{{courier}} could not deliver the parcel {{tracking_number}}. Couriers often want an answer within 24 hours, or they send it back. Please look into your courier account.", button: "Open the order" },
@@ -56,7 +59,7 @@ export const storeEmail = (type: StoreEmailType): Def => STORE_EMAILS[type];
 
 /** Which emails a step of an order causes, and what each one is about. The reference makes it single (§13). */
 export function emailsOf(event: { type: string; toStatus?: string | null; actorType?: string; metadata?: unknown }): { type: StoreEmailType; ref: "ORDER" | string }[] {
-  const meta = (event.metadata ?? {}) as { shipmentId?: string; status?: string; direction?: string; refundId?: string; returnRequestId?: string; method?: string; pickup?: boolean };
+  const meta = (event.metadata ?? {}) as { shipmentId?: string; status?: string; direction?: string; refundId?: string; returnRequestId?: string; problemReportId?: string; method?: string; pickup?: boolean };
   const parcel = meta.shipmentId ?? "";
   if (event.toStatus === "CONFIRMED") return [{ type: "ORDER_CONFIRMED", ref: "ORDER" }, { type: "MERCHANT_NEW_ORDER", ref: "ORDER" }];
   switch (event.type) {
@@ -68,6 +71,9 @@ export function emailsOf(event: { type: string; toStatus?: string | null; actorT
     case "REFUNDED": return [{ type: "REFUND_COMPLETED", ref: meta.refundId! }];
     case "REFUND_FAILED": return [{ type: "MERCHANT_REFUND_FAILED", ref: meta.refundId! }];
     case "RETURN_REQUESTED": return [{ type: "RETURN_REQUESTED", ref: meta.returnRequestId! }, { type: "MERCHANT_RETURN_REQUESTED", ref: meta.returnRequestId! }];
+    case "PROBLEM_REPORTED": return [{ type: "PROBLEM_REPORTED", ref: meta.problemReportId! }, { type: "MERCHANT_PROBLEM_REPORTED", ref: meta.problemReportId! }];
+    // One report can be answered twice: accepted, then solved.
+    case "PROBLEM_ANSWERED": return [{ type: "PROBLEM_ANSWERED", ref: `${meta.problemReportId!}:${meta.status!}` }];
     case "RETURN_UPDATED": {
       const type = ({ APPROVED: "RETURN_APPROVED", REJECTED: "RETURN_REJECTED", RECEIVED: "RETURN_RECEIVED" } as const)[meta.status ?? ""];
       return type ? [{ type, ref: meta.returnRequestId! }] : [];

@@ -278,7 +278,7 @@ export function ThemeEditor({
 
   return (
     // The whole window: next to the menu of the dashboard a shop for computers has no room.
-    <div className="fixed inset-0 z-45 flex flex-col overflow-hidden bg-white">
+    <div className="fixed inset-0 z-45 flex flex-col overflow-hidden bg-white md:left-14">
       <header className="flex flex-wrap items-center gap-2 border-b border-neutral-200 px-3 py-2">
         <Link href={`/dashboard/stores/${storeId}`} prefetch={false} aria-label="Back to the dashboard" className="flex h-10 items-center gap-2 rounded-lg px-2 text-sm hover:bg-neutral-100"><ArrowLeft className="h-4 w-4" aria-hidden /><span className="max-lg:sr-only">Dashboard</span></Link>
         <h1 className="sr-only">Store design</h1>
@@ -343,7 +343,7 @@ export function ThemeEditor({
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[16rem_minmax(0,1fr)_19rem] xl:grid-cols-[17rem_minmax(0,1fr)_21rem]">
+      <div className="grid min-h-0 flex-1 lg:grid-cols-[15rem_minmax(0,1fr)_18rem] xl:grid-cols-[17rem_minmax(0,1fr)_21rem]">
         <nav aria-label="Sections" className={clsx("overflow-y-auto border-r border-neutral-200 p-2", (showPreview || selected) && "max-lg:hidden")}>
           <section aria-label="Whole store" className="mb-2 border-b border-neutral-200 pb-2">
             <h2 className="px-2 pt-3 text-xs font-semibold text-neutral-500">Whole store</h2>

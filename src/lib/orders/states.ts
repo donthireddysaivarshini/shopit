@@ -81,7 +81,7 @@ export const canTransitionReturn = (from: string, to: string): boolean => RETURN
 export const isOpenReturn = (r: { status: string; resolvedAt: Date | null }) => !["REFUNDED", "REJECTED"].includes(r.status) && r.resolvedAt === null;
 
 /** What a shopper reads, from all three fields together (PO-STAT-05, SF-TRK-07). */
-export function shopperStatus(order: { status: string; paymentStatus: string; fulfillmentStatus: string; paymentMethod: string; fulfilmentType?: string }): string {
+export function shopperStatus(order: { status: string; paymentStatus: string; fulfillmentStatus: string; paymentMethod: string; fulfilmentType?: string; processingAt?: Date | null }): string {
   const pickup = order.fulfilmentType === "PICKUP";
   const { status, paymentStatus, fulfillmentStatus: goods } = order;
   if (status === "CANCELLED") return paymentStatus === "REFUNDED" ? "Cancelled, refunded" : "Cancelled";
@@ -93,19 +93,54 @@ export function shopperStatus(order: { status: string; paymentStatus: string; fu
   if (status === "SHIPPED") return goods === "RTO" ? "Returning to the seller" : goods === "PARTIALLY_FULFILLED" ? "Partly shipped" : "Shipped";
   if (status === "READY_TO_SHIP") return pickup ? "Ready to collect" : "Packed";
   if (status === "PAID") return "Payment received";
+  if (order.processingAt) return paymentStatus === "COD_PENDING" ? (pickup ? "Being prepared, pay when you collect" : "Being prepared, pay on delivery") : "Being prepared";
   return paymentStatus === "COD_PENDING" ? (pickup ? "Order confirmed, pay when you collect" : "Order confirmed, pay on delivery") : "Order confirmed";
 }
 
-type OrderFacts = { status: string; paymentStatus: string; fulfillmentStatus: string; paymentMethod: string; fulfilmentType?: string };
+type OrderFacts = { status: string; paymentStatus: string; fulfillmentStatus: string; paymentMethod: string; fulfilmentType?: string; processingAt?: Date | null };
 
-/** The way of an order in five steps, or four when the customer collects it. "at" is the step it has reached; null: it was stopped. */
+/** The way of an order in six steps, or five when the customer collects it. "at" is the step it has reached; null: it was stopped. */
 export function orderPath(order: OrderFacts): { steps: string[]; at: number | null } {
   const pickup = order.fulfilmentType === "PICKUP";
-  const steps = pickup ? ["Received", "Confirmed", "Ready to collect", "Collected"] : ["Received", "Confirmed", "Packed", "On the way", "Delivered"];
-  const place: Partial<Record<OrderStatusKey, number>> = { PENDING_PAYMENT: 0, PAID: 0, CONFIRMED: 1, READY_TO_SHIP: 2, SHIPPED: pickup ? 2 : 3 };
+  const steps = pickup ? ["Received", "Confirmed", "Processing", "Ready to collect", "Collected"] : ["Received", "Confirmed", "Processing", "Packed", "On the way", "Delivered"];
+  const place: Partial<Record<OrderStatusKey, number>> = { PENDING_PAYMENT: 0, PAID: 0, CONFIRMED: order.processingAt ? 2 : 1, READY_TO_SHIP: 3, SHIPPED: pickup ? 3 : 4 };
   if (["CANCELLED", "FAILED"].includes(order.status)) return { steps, at: null };
   return { steps, at: place[order.status as OrderStatusKey] ?? steps.length - 1 };
 }
+
+/** When each step of orderPath was reached, from the history of the order. */
+export function pathTimes(order: { placedAt: Date; processingAt?: Date | null; fulfilmentType?: string }, events: { toStatus: string | null; createdAt: Date }[]): (Date | null)[] {
+  const at = (to: string) => events.filter((e) => e.toStatus === to).reduce<Date | null>((last, e) => (!last || e.createdAt > last ? e.createdAt : last), null);
+  const start = [order.placedAt, at("CONFIRMED"), order.processingAt ?? null, at("READY_TO_SHIP")];
+  return order.fulfilmentType === "PICKUP" ? [...start, at("DELIVERED")] : [...start, at("SHIPPED"), at("DELIVERED")];
+}
+
+export type OrderStep = "CONFIRMED" | "PROCESSING" | "PACKED" | "SHIPPED" | "DELIVERED" | "CANCELLED";
+/**
+ * The steps staff can choose now (§2.3). Packing, sending and delivering are steps of the parcel, so they
+ * are offered only while one parcel of the store itself carries everything; anything else is done with the
+ * parcels on the page of the order. An unpaid online order can only be cancelled.
+ */
+export function possibleSteps(order: OrderFacts, shipments: { status: string; direction?: string; provider: string }[], trackedProviders: readonly string[]): OrderStep[] {
+  const live = shipments.filter(isLiveShipment);
+  const pickup = order.fulfilmentType === "PICKUP";
+  if (live.some((s) => s.status === "PENDING")) return [];
+  switch (order.status) {
+    case "PENDING_PAYMENT": return order.paymentMethod === "COD" ? ["CONFIRMED", "CANCELLED"] : ["CANCELLED"];
+    case "PAID": return ["CONFIRMED", "CANCELLED"];
+    case "CONFIRMED": return [...(order.processingAt ? [] : ["PROCESSING" as const]), "PACKED", ...(pickup ? [] : ["SHIPPED" as const]), "CANCELLED"];
+    case "READY_TO_SHIP":
+    case "SHIPPED": {
+      const back = live.length > 0 && live.every((s) => ["RTO_DELIVERED", "LOST"].includes(s.status));
+      const cancel: OrderStep[] = order.status === "READY_TO_SHIP" || back ? ["CANCELLED"] : [];
+      const simple = live.length === 1 && !trackedProviders.includes(live[0].provider) && !["PARTIALLY_FULFILLED", "RTO"].includes(order.fulfillmentStatus);
+      if (!simple) return cancel;
+      return [...(order.status === "READY_TO_SHIP" && !pickup ? ["SHIPPED" as const] : []), ...(canTransitionShipmentStatus(live[0].status, "DELIVERED") ? ["DELIVERED" as const] : []), ...cancel];
+    }
+    default: return [];
+  }
+}
+export const stepWords = (pickup: boolean): Record<OrderStep, string> => ({ CONFIRMED: "Confirmed", PROCESSING: "Processing", PACKED: pickup ? "Ready to collect" : "Packed", SHIPPED: "Shipped", DELIVERED: pickup ? "Collected" : "Delivered", CANCELLED: "Cancelled" });
 
 /** What the merchant does next, in a few words for the list and one sentence for the order (MERCHANT_DASHBOARD §9.2). */
 export function merchantNextStep(order: OrderFacts, more: { moneyToReturn?: boolean; courierReports?: boolean } = {}): { title: string; text: string } {
@@ -118,7 +153,7 @@ export function merchantNextStep(order: OrderFacts, more: { moneyToReturn?: bool
         ? { title: "Confirm the order", text: "The customer pays in cash. Call them if you are not sure, then confirm." }
         : { title: "Wait for the payment", text: "Do not send anything yet. The order goes on by itself when the payment provider reports the money." };
     case "PAID": return { title: "Confirm the order", text: "The money is here, but there was not enough stock. Confirm when you have the items, or cancel and refund." };
-    case "CONFIRMED": return { title: pickup ? "Prepare the order" : "Pack the order", text: pickup ? "Put the items together. The customer is told that the order is ready when you press the button." : "Put the items in a parcel, say who delivers it and press Pack parcel." };
+    case "CONFIRMED": return { title: pickup ? "Prepare the order" : order.processingAt ? "Pack the order" : "Prepare and pack the order", text: pickup ? "Put the items together. The customer is told that the order is ready when you press the button." : "Put the items in a parcel, say who delivers it and press Pack parcel." };
     case "READY_TO_SHIP": return pickup ? { title: "Hand it to the customer", text: `Press Collected when the customer has the order${cash ? " and has paid" : ""}.` } : { title: "Hand over the parcel", text: more.courierReports ? "Give it to the courier. The courier reports each step." : "Press Handed over when the parcel leaves your shop." };
     case "SHIPPED":
       if (order.fulfillmentStatus === "RTO") return { title: "The parcel comes back", text: "When it is back in your shop, pack it again or cancel the order." };
@@ -133,7 +168,7 @@ export function merchantNextStep(order: OrderFacts, more: { moneyToReturn?: bool
 export function merchantStatus(order: OrderFacts): string {
   const pickup = order.fulfilmentType === "PICKUP";
   const words: Partial<Record<OrderStatusKey, string>> = {
-    PENDING_PAYMENT: order.paymentMethod === "COD" ? "To confirm" : "Waiting for payment", PAID: "Paid, to confirm", CONFIRMED: "Confirmed", READY_TO_SHIP: pickup ? "Ready to collect" : "Packed",
+    PENDING_PAYMENT: order.paymentMethod === "COD" ? "To confirm" : "Waiting for payment", PAID: "Paid, to confirm", CONFIRMED: order.processingAt ? "Processing" : "Confirmed", READY_TO_SHIP: pickup ? "Ready to collect" : "Packed",
     SHIPPED: order.fulfillmentStatus === "RTO" ? "Coming back" : "Shipped", DELIVERED: pickup ? "Collected" : "Delivered", RETURN_REQUESTED: "Return requested", RETURNED: "Returned", CANCELLED: "Cancelled", FAILED: "Not paid",
   };
   return words[order.status as OrderStatusKey] ?? order.status;
