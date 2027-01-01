@@ -246,9 +246,14 @@ async function saveProduct(storeId: string, userId: string | null, jobId: string
       }
     }
     if (mediaIds.length > 0) {
-      const current = await tx.productMedia.findMany({ where: { productId }, orderBy: { position: "asc" }, select: { mediaId: true } });
-      // The same photos again: keep their descriptions and colours.
-      if (current.map((m) => m.mediaId).join() !== mediaIds.join()) await setProductPhotosTx(tx, storeId, productId, mediaIds.map((mediaId) => ({ mediaId })));
+      const current = await tx.productMedia.findMany({ where: { productId }, orderBy: { position: "asc" }, select: { mediaId: true, altOverride: true, shownFor: { select: { optionValueId: true } } } });
+      // Photos that stay keep their descriptions and colours.
+      if (current.map((m) => m.mediaId).join() !== mediaIds.join()) {
+        await setProductPhotosTx(tx, storeId, productId, mediaIds.map((mediaId) => {
+          const known = current.find((m) => m.mediaId === mediaId);
+          return { mediaId, alt: known?.altOverride ?? undefined, optionValueIds: known?.shownFor.map((s) => s.optionValueId) };
+        }));
+      }
     }
   };
   if (item.existingId) await updateProduct(storeId, item.existingId, userId, item.input, item.customFields, true, also);

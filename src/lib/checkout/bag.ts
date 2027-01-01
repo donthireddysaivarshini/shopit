@@ -1,6 +1,8 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { cartLineKey, getCart, itemKey, type CartItem } from "@/lib/cart";
 import { checkChoices, CHOICE_GROUPS, toChoiceGroups, type ChosenOption } from "@/lib/catalog/choices";
+import { PHOTO_OPTIONS, photoOptions } from "@/lib/catalog/photo-options";
+import { photosFor } from "@/lib/catalog/variant-picker";
 import { resolveSellableLine, SELLABLE_MESSAGES } from "@/lib/catalog/sellable";
 import { prisma } from "@/lib/db";
 import { formatPaise } from "@/lib/money";
@@ -14,7 +16,7 @@ import { readCheckoutSettings } from "@/lib/store-settings";
  */
 const include = {
   variants: { where: { isActive: true } },
-  media: { orderBy: { position: "asc" }, include: { media: true, optionValue: { include: { option: true } } } },
+  media: { orderBy: { position: "asc" }, include: { media: true, shownFor: PHOTO_OPTIONS } },
   collections: { select: { collectionId: true } },
   modifierGroups: CHOICE_GROUPS,
 } satisfies Prisma.ProductInclude;
@@ -80,7 +82,7 @@ export async function checkItems(store: { id: string; settings: unknown }, items
       bag.notices.push(`The price of ${product.name} has changed from ${formatPaise(item.seenPriceInPaise)} to ${formatPaise(unitPriceInPaise)}.`);
     }
     const values = variant ? optionsOf(variant) : {};
-    const photo = product.media.find((m) => m.optionValue && values[m.optionValue.option.name] === m.optionValue.value) ?? product.media[0];
+    const photo = photosFor(product.media.map((m) => ({ ...m, options: photoOptions(m) })), values)[0];
     const mrp = variant?.mrpInPaise ?? product.mrpInPaise;
     bag.lines.push({
       key, productId: product.id, variantId: variant?.id ?? null, name: product.name, slug: product.slug, options: values, label: [variant && (variant.title || Object.values(values).join(" / ")), ...choices.chosen.map((c) => c.name)].filter(Boolean).join(", ") || null,

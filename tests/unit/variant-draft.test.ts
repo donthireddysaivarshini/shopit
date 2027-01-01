@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addValues, buildRows, changeRows, colourOf, fillSkus, renameOption, sortSizes, titleOf, type OptionDraft, type VariantRow } from "@/lib/catalog/variant-draft";
+import { parseHex, parseRgb, toRgb } from "@/lib/catalog/colour";
+import { addValues, buildRows, changeRows, choicesInFileName, colourOf, fillSkus, renameOption, renameRowValue, renameValue, sortSizes, titleOf, type OptionDraft, type VariantRow } from "@/lib/catalog/variant-draft";
 
 const option = (name: string, ...values: string[]): OptionDraft => ({ name, values, swatches: {} });
 const titles = (rows: VariantRow[]) => rows.map(titleOf);
@@ -50,5 +51,32 @@ describe("Sizes and colours of the product form", () => {
     expect(skus[0]).toBe("OWN-1");
     expect(skus[1]).toBe("INDKUR-BLA");
     expect(new Set(skus).size).toBe(4);
+  });
+});
+
+describe("Colours and names", () => {
+  it("reads HEX and RGB as people write them, and nothing else", () => {
+    expect(["#722F37", "722f37", " #abc "].map(parseHex)).toEqual(["#722f37", "#722f37", "#aabbcc"]);
+    expect(["#12", "red", "#12345g", ""].map(parseHex)).toEqual([null, null, null, null]);
+    expect(["114, 47, 55", "114 47 55", "rgb(114,47,55)"].map(parseRgb)).toEqual(["#722f37", "#722f37", "#722f37"]);
+    expect(["256, 0, 0", "1, 2", "1,2,3,4", "-1,0,0", "a,b,c", ""].map(parseRgb)).toEqual([null, null, null, null, null, null]);
+    expect(toRgb("#ff8c42")).toBe("255, 140, 66");
+    expect(parseRgb(toRgb("#0a0b0c"))).toBe("#0a0b0c");
+  });
+
+  it("gives a value another name with its colour, its id, its price and its stock", () => {
+    const option: OptionDraft = { name: "Colour", values: ["Red", "Blue"], swatches: { red: "#ff0000" }, valueIds: { red: "v1", blue: "v2" } };
+    expect(renameValue(option, "Red", "  Wine  Red ")).toEqual({ name: "Colour", values: ["Wine Red", "Blue"], swatches: { "wine red": "#ff0000" }, valueIds: { "wine red": "v1", blue: "v2" } });
+    expect(renameValue(option, "Red", "RED")!.values).toEqual(["RED", "Blue"]);
+    expect([renameValue(option, "Red", "blue"), renameValue(option, "Red", " "), renameValue(option, "Red", "a, b")]).toEqual([null, null, null]);
+    const { rows } = buildRows([option], []);
+    expect(renameRowValue(rows, "Colour", "Red", "Wine Red").map(titleOf)).toEqual(["Wine Red", "Blue"]);
+  });
+
+  it("finds the choices in a file name, the longest name first and never a size", () => {
+    const options = [{ name: "Clothing type", values: ["Feeding", "Non-Feeding"] }, { name: "Colour", values: ["Red", "Navy Blue", "Blue"] }, { name: "Size", values: ["S", "M"] }];
+    expect(choicesInFileName("Red front.jpg", options)).toEqual({ Colour: "Red" });
+    expect(choicesInFileName("non_feeding-navy-blue_M_02.PNG", options)).toEqual({ "Clothing type": "Non-Feeding", Colour: "Navy Blue" });
+    expect(choicesInFileName("shredded.jpg", options)).toEqual({});
   });
 });

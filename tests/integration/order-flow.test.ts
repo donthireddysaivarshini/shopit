@@ -21,7 +21,7 @@ vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session }
 import { processOrderRefundAction, recordPaymentAction } from "@/lib/actions/integration-actions";
 import { addOrderNoteAction, bulkConfirmOrdersAction, cancelOrderAction, confirmOrderAction, createManualOrderAction, editOrderContactAction, issueInvoiceAction } from "@/lib/actions/order-actions";
 import { updateAfterSaleSettingsAction } from "@/lib/actions/checkout-settings-actions";
-import { createOrderShipmentAction, markCodRemittedAction, refundReturnAction, resolveExchangeAction, updateReturnRequestAction, updateShipmentStatusAction } from "@/lib/actions/shipping-actions";
+import { createOrderShipmentAction, editParcelTrackingAction, markCodRemittedAction, refundReturnAction, resolveExchangeAction, updateReturnRequestAction, updateShipmentStatusAction } from "@/lib/actions/shipping-actions";
 import { buyAgainAction, cancelMyOrderAction, lookupOrderAction, requestOrderReturnAction } from "@/lib/actions/shopper-order-actions";
 import { GET as exportOrders } from "@/app/api/stores/[storeId]/orders/export/route";
 import { GET as gstReport } from "@/app/api/stores/[storeId]/reports/gstr1/route";
@@ -208,6 +208,27 @@ describe("Orders from the payment to the return", () => {
       await move(packed.shipments[0].id, "PICKED_UP", "DELIVERED");
       expect(await o.row()).toMatchObject({ status: "DELIVERED", paymentStatus: "COD_COLLECTED", paidAt: expect.any(Date) });
       expect((await markCodRemittedAction(storeId, packed.shipments[0].id, "UTR123456")).ok).toBe(true);
+    });
+
+    it("tracking of an own parcel can be corrected until it arrives, by this store only, without a second email", async () => {
+      const order = await open("COD");
+      expect(await createOrderShipmentAction(storeId, order.id, { own: { courierName: "India Post", trackingNumber: "", trackingUrl: "" } })).toMatchObject({ ok: true });
+      const parcel = await prisma.shipment.findFirstOrThrow({ where: { orderId: order.id } });
+      await updateShipmentStatusAction(storeId, parcel.id, "PICKED_UP");
+      const emails = () => prisma.notificationLog.count({ where: { orderId: order.id } });
+      const before = await emails();
+      const news = { courierName: "DTDC", trackingNumber: "D123", trackingUrl: "https://dtdc.test/D123" };
+      expect(await editParcelTrackingAction(storeId, parcel.id, news)).toEqual({ ok: true });
+      expect(await prisma.shipment.findUniqueOrThrow({ where: { id: parcel.id } })).toMatchObject({ courierName: "DTDC", awbNumber: "D123", trackingUrl: "https://dtdc.test/D123", status: "PICKED_UP" });
+      expect(await prisma.orderEvent.findFirst({ where: { orderId: order.id, type: "TRACKING_EDITED" } })).toMatchObject({ actorUserId: session.id, isCustomerVisible: true, message: expect.stringContaining("D123") });
+      expect(await emails()).toBe(before);
+      expect(await editParcelTrackingAction(storeId, parcel.id, { ...news, trackingUrl: "javascript:alert(1)" })).toMatchObject({ ok: false });
+      const owner = session.id;
+      session.id = fx.storeB.ownerId;
+      expect(await editParcelTrackingAction(fx.storeB.id, parcel.id, { ...news, trackingNumber: "X" })).toMatchObject({ ok: false, error: "Parcel not found." });
+      session.id = owner;
+      await updateShipmentStatusAction(storeId, parcel.id, "DELIVERED");
+      expect(await editParcelTrackingAction(storeId, parcel.id, { ...news, trackingNumber: "X" })).toMatchObject({ ok: false });
     });
 
     it("cancelling the only parcel brings the order back to packing", async () => {

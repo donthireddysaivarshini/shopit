@@ -2,7 +2,14 @@ import { generateVariantMatrixCombinations } from "@/lib/catalog";
 import { combinationKey } from "@/lib/catalog/variant-diff";
 
 /** What the options part of the product form works with, without anything of the browser in it. */
-export type OptionDraft = { name: string; values: string[]; swatches: Record<string, string> };
+export type OptionDraft = {
+  name: string;
+  values: string[];
+  /** Colours and saved ids by the value in small letters. An id lets a value change its name and stay the same. */
+  swatches: Record<string, string>;
+  id?: string;
+  valueIds?: Record<string, string>;
+};
 export type VariantRow = {
   /** Set for choices that are already saved; their stock is changed on the stock page. */
   id?: string;
@@ -45,6 +52,30 @@ export const colourOf = (name: string): string | undefined => COLOURS[name.trim(
 /** Another name for an option is not another product: the rows stay the same. */
 export const renameOption = (rows: VariantRow[], from: string, to: string): VariantRow[] =>
   rows.map((row) => ({ ...row, optionValues: Object.fromEntries(Object.entries(row.optionValues).map(([name, value]) => [name === from ? to : name, value])) }));
+
+/** Another name for one value. Null when the name is empty or taken. Its colour and id move along. */
+export function renameValue(option: OptionDraft, from: string, to: string): OptionDraft | null {
+  const name = to.trim().replace(/\s+/g, " ").slice(0, 40);
+  const [old, key] = [from.toLowerCase(), name.toLowerCase()];
+  if (!name || name.includes(",") || option.values.some((v) => v !== from && v.toLowerCase() === key)) return null;
+  const move = (map: Record<string, string> = {}) => Object.fromEntries(Object.entries(map).flatMap(([k, v]) => (k === old ? [[key, v]] : k === key ? [] : [[k, v]])));
+  return { ...option, values: option.values.map((v) => (v === from ? name : v)), swatches: move(option.swatches), valueIds: move(option.valueIds) };
+}
+export const renameRowValue = (rows: VariantRow[], option: string, from: string, to: string): VariantRow[] =>
+  rows.map((row) => (row.optionValues[option] === from ? { ...row, optionValues: { ...row.optionValues, [option]: to } } : row));
+
+const wordsOf = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+/** "Red front.jpg" shows Red. Sizes are left out: an "s" or "l" in a file name means nothing. */
+export function choicesInFileName(fileName: string, options: { name: string; values: string[] }[]): Record<string, string> {
+  const text = wordsOf(fileName.replace(/\.[a-z0-9]+$/i, ""));
+  return Object.fromEntries(
+    options.filter((o) => !/size/i.test(o.name)).flatMap((o) => {
+      // The longest name wins: "Non-Feeding" before "Feeding", "Navy Blue" before "Blue".
+      const found = o.values.filter((v) => wordsOf(v).trim() && text.includes(wordsOf(v))).sort((a, b) => b.length - a.length)[0];
+      return found ? [[o.name, found]] : [];
+    })
+  );
+}
 
 /**
  * One row for each combination. Known combinations keep their id, price, stock and codes. When a second

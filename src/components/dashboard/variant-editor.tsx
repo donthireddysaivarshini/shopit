@@ -4,11 +4,12 @@ import clsx from "clsx";
 import { ChevronDown, X } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
+import { ColourFields } from "@/components/dashboard/colour-fields";
 import { Button } from "@/components/ui/button";
 import type { ProductOption, ProductOptionValue, ProductVariant } from "@/generated/prisma/client";
 import { saveStoreOptionPresetAction } from "@/lib/actions/option-preset-actions";
 import { PRODUCT_COLOUR_OPTION } from "@/lib/catalog/limits";
-import { addValues, buildRows, changeRows, colourOf, fillSkus, inScope, renameOption, sortSizes, titleOf, type OptionDraft, type Scope, type VariantRow } from "@/lib/catalog/variant-draft";
+import { addValues, buildRows, changeRows, colourOf, fillSkus, inScope, renameOption, renameRowValue, renameValue, sortSizes, titleOf, type OptionDraft, type Scope, type VariantRow } from "@/lib/catalog/variant-draft";
 import { combinationKey } from "@/lib/catalog/variant-diff";
 
 export type OptionPreset = { id: string; name: string; values: { value: string; swatchHex?: string | null }[] };
@@ -18,6 +19,8 @@ const toNumber = (text: string) => (text.trim() === "" ? undefined : Number(text
 export function toOptionDrafts(options: (ProductOption & { values: ProductOptionValue[] })[], variants: ProductVariant[]): OptionDraft[] {
   if (options.length > 0) {
     return options.map((o) => ({
+      id: o.id,
+      valueIds: Object.fromEntries(o.values.map((v) => [v.value.toLowerCase(), v.id])),
       name: o.name,
       values: o.values.map((v) => v.value),
       swatches: Object.fromEntries(o.values.filter((v) => v.swatchHex).map((v) => [v.value.toLowerCase(), v.swatchHex!])),
@@ -61,19 +64,44 @@ const isColour = (name: string) => PRODUCT_COLOUR_OPTION.test(name);
 const isSize = (name: string) => /size/i.test(name);
 
 /** One option, for example Size, with its values as small tags. */
-function OptionCard({ option, presets, saving, food, onChange, onRemove, onSaveList }: {
+function OptionCard({ option, presets, saving, food, onChange, onRenameValue, onRemove, onSaveList }: {
+  /** False when the name is taken or empty. */
+  onRenameValue: (from: string, to: string) => boolean;
   option: OptionDraft; food: boolean; presets: OptionPreset[]; saving: boolean; onChange: (next: OptionDraft) => void; onRemove: () => void; onSaveList: () => void;
 }) {
   const [text, setText] = useState("");
   const [naming, setNaming] = useState(option.name === "");
   const [name, setName] = useState(option.name);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [newName, setNewName] = useState("");
+  const [nameError, setNameError] = useState(false);
   const label = option.name || "this option";
+  const colour = isColour(option.name);
+  // Colours of the store first, so that "Wine Red" is the same red in every product.
+  const own = colour ? [...new Map(presets.filter((p) => isColour(p.name)).flatMap((p) => p.values).filter((v) => v.swatchHex).map((v) => [v.value.toLowerCase(), { value: v.value, hex: v.swatchHex! }])).values()] : [];
+  const hexOf = (value: string) => own.find((c) => c.value.toLowerCase() === value.trim().toLowerCase())?.hex ?? colourOf(value);
+  const edit = (value: string | null) => {
+    setEditing(value);
+    setNewName(value ?? "");
+    setNameError(false);
+  };
+  const saveName = () => {
+    if (editing === null || newName.trim() === editing) return;
+    if (!onRenameValue(editing, newName)) return setNameError(true);
+    edit(newName.trim().replace(/\s+/g, " ").slice(0, 40));
+  };
   const setValues = (values: string[], swatches = option.swatches) => {
-    const colours = isColour(option.name) ? Object.fromEntries(values.flatMap((v) => (colourOf(v) ? [[v.toLowerCase(), colourOf(v)!]] : []))) : {};
+    const colours = colour ? Object.fromEntries(values.flatMap((v) => (hexOf(v) ? [[v.toLowerCase(), hexOf(v)!]] : []))) : {};
     onChange({ ...option, values: isSize(option.name) ? sortSizes(values) : values, swatches: { ...colours, ...swatches } });
   };
   const add = (raw: string) => {
-    if (raw.trim()) setValues(addValues(option.values, raw));
+    if (raw.trim()) {
+      const values = addValues(option.values, raw);
+      setValues(values);
+      // Nobody can guess the colour of "Sunset Orange": ask for it at once.
+      const unknown = colour && values.find((v) => !option.values.includes(v) && !hexOf(v) && !option.swatches[v.toLowerCase()]);
+      if (unknown) edit(unknown);
+    }
     setText("");
   };
   const rename = () => {
@@ -81,7 +109,7 @@ function OptionCard({ option, presets, saving, food, onChange, onRemove, onSaveL
     onChange({ ...option, name: name.trim() });
     setNaming(false);
   };
-  const suggestions = isSize(option.name) ? (food ? DISH_SIZES : SIZE_LISTS) : isColour(option.name) ? COLOUR_LIST.filter((c) => !option.values.some((v) => v.toLowerCase() === c.toLowerCase())).map((c) => [c]) : (MORE_LISTS[option.name.toLowerCase()] ?? []);
+  const suggestions = isSize(option.name) ? (food ? DISH_SIZES : SIZE_LISTS) : colour ? [...new Map([...own.map((c) => c.value), ...COLOUR_LIST].map((c) => [c.toLowerCase(), c])).values()].filter((c) => !option.values.some((v) => v.toLowerCase() === c.toLowerCase())).slice(0, 20).map((c) => [c]) : (MORE_LISTS[option.name.toLowerCase()] ?? []);
 
   return (
     <div role="group" aria-label={option.name || "New option"} className="space-y-3 rounded-xl border border-neutral-200 p-4">
@@ -106,19 +134,41 @@ function OptionCard({ option, presets, saving, food, onChange, onRemove, onSaveL
           {option.values.map((value) => {
             const key = value.toLowerCase();
             return (
-              <li key={key} className="inline-flex min-h-10 items-center gap-2 rounded-full bg-neutral-100 pl-3 text-sm">
-                {isColour(option.name) && (
-                  <input
-                    type="color" aria-label={`Colour shown for ${value}`} title="Change the colour of the dot" value={option.swatches[key] || "#ffffff"}
-                    onChange={(e) => onChange({ ...option, swatches: { ...option.swatches, [key]: e.target.value } })} className="h-6 w-6 cursor-pointer rounded-full border border-neutral-400 p-0"
-                  />
-                )}
-                {value}
-                <button type="button" aria-label={`Remove ${value} from ${label}`} className="flex h-10 w-9 items-center justify-center rounded-full hover:bg-neutral-200" onClick={() => setValues(option.values.filter((v) => v !== value))}><X className="h-3.5 w-3.5" aria-hidden /></button>
+              <li key={key} className={clsx("inline-flex min-h-10 items-center rounded-full bg-neutral-100 text-sm", editing === value && "ring-2 ring-neutral-900")}>
+                <button type="button" aria-expanded={editing === value} aria-label={`Change ${value}`} title={colour ? "Change the name or colour" : "Change the name"} className="inline-flex min-h-10 items-center gap-2 rounded-full pr-1 pl-3 hover:underline" onClick={() => edit(editing === value ? null : value)}>
+                  {colour && <span aria-hidden className={clsx("h-5 w-5 rounded-full border", option.swatches[key] ? "border-neutral-400" : "border-dashed border-neutral-600")} style={{ background: option.swatches[key] || undefined }} />}
+                  {value}
+                </button>
+                <button type="button" aria-label={`Remove ${value} from ${label}`} className="flex h-10 w-9 items-center justify-center rounded-full hover:bg-neutral-200" onClick={() => {
+                  setValues(option.values.filter((v) => v !== value));
+                  if (editing === value) edit(null);
+                }}><X className="h-3.5 w-3.5" aria-hidden /></button>
               </li>
             );
           })}
         </ul>
+      )}
+
+      {editing !== null && option.values.includes(editing) && (
+        <div role="group" aria-label={`Change ${editing}`} className="max-w-md space-y-3 rounded-xl border border-neutral-300 bg-neutral-50 p-3">
+          <label className="block text-xs text-neutral-700">{colour ? "Name shoppers see" : "Name"}
+            <input
+              className={clsx(cell, "mt-1")} aria-label={`Name of ${editing}`} maxLength={40} value={newName} aria-invalid={nameError} onBlur={saveName}
+              onChange={(e) => {
+                setNewName(e.target.value);
+                setNameError(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                saveName();
+              }}
+            />
+          </label>
+          {nameError && <p role="alert" className="text-xs text-red-800">This name is empty, in the list already, or has a comma.</p>}
+          {colour && <ColourFields key={option.valueIds?.[editing.toLowerCase()] ?? editing} name={editing} hex={option.swatches[editing.toLowerCase()] ?? ""} onChange={(hex) => onChange({ ...option, swatches: { ...option.swatches, [editing.toLowerCase()]: hex } })} />}
+          <Button type="button" variant="secondary" className="px-4 py-1.5 text-sm" onClick={() => edit(null)}>Done</Button>
+        </div>
       )}
 
       <div className="flex max-w-md gap-2">
@@ -138,20 +188,20 @@ function OptionCard({ option, presets, saving, food, onChange, onRemove, onSaveL
       {(suggestions.length > 0 || presets.length > 0) && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-neutral-500">Quick add:</span>
-          {suggestions.map((list) => <button key={list.join()} type="button" className={pill} aria-label={`Add ${list.join(", ")}`} onClick={() => add(list.join(","))}>{isColour(option.name) && <span aria-hidden className="h-3.5 w-3.5 rounded-full border border-neutral-300" style={{ background: colourOf(list[0]) }} />}{list.join(" · ")}</button>)}
-          {presets.filter((p) => p.name.toLowerCase() === option.name.toLowerCase() || !option.name).map((p) => (
+          {suggestions.map((list) => <button key={list.join()} type="button" className={pill} aria-label={`Add ${list.join(", ")}`} onClick={() => add(list.join(","))}>{isColour(option.name) && <span aria-hidden className="h-3.5 w-3.5 rounded-full border border-neutral-300" style={{ background: hexOf(list[0]) }} />}{list.join(" · ")}</button>)}
+          {!colour && presets.filter((p) => p.name.toLowerCase() === option.name.toLowerCase() || !option.name).map((p) => (
             <button key={p.id} type="button" className={pill} onClick={() => setValues(addValues(option.values, p.values.map((v) => v.value).join(",")), { ...option.swatches, ...Object.fromEntries(p.values.filter((v) => v.swatchHex).map((v) => [v.value.toLowerCase(), v.swatchHex!])) })}>
               My list: {p.values.slice(0, 3).map((v) => v.value).join(", ")}{p.values.length > 3 ? "..." : ""}
             </button>
           ))}
         </div>
       )}
-      {option.name && option.values.length > 1 && <button type="button" disabled={saving} className="text-xs text-neutral-600 underline disabled:opacity-40" onClick={onSaveList}>Remember this list for other products</button>}
+      {option.name && option.values.length > 1 && <button type="button" disabled={saving} className="text-xs text-neutral-600 underline disabled:opacity-40" onClick={onSaveList}>Remember {colour ? "these colours" : "this list"} for other products</button>}
     </div>
   );
 }
 
-export function VariantEditor({ storeId, productId, productName, variants = [], options, onOptionsChange, presets, basePriceRupees, trackInventory, template = "" }: {
+export function VariantEditor({ storeId, productId, productName, variants = [], options, onOptionsChange, onRename, presets, basePriceRupees, trackInventory, template = "" }: {
   /** The template of the store: what it sells decides which choices are offered first. */
   template?: string;
   storeId: string;
@@ -160,6 +210,8 @@ export function VariantEditor({ storeId, productId, productName, variants = [], 
   variants?: ProductVariant[];
   options: OptionDraft[];
   onOptionsChange: (options: OptionDraft[]) => void;
+  /** An option, or one of its values, has another name now; photos follow. */
+  onRename: (option: string, to: { option: string } | { from: string; value: string }) => void;
   presets: OptionPreset[];
   basePriceRupees: string;
   trackInventory: boolean;
@@ -178,7 +230,8 @@ export function VariantEditor({ storeId, productId, productName, variants = [], 
   const [saving, startSaving] = useTransition();
 
   function change(next: OptionDraft[], known = rows) {
-    const built = buildRows(next, [...known, ...saved]);
+    // A row that has another name now must not come back a second time under its old one.
+    const built = buildRows(next, [...known, ...saved.filter((s) => !known.some((k) => k.id === s.id))]);
     setError(built.error && "That makes too many combinations. A product can have up to 100.");
     onOptionsChange(next);
     if (!built.error) setRows(built.rows);
@@ -190,7 +243,11 @@ export function VariantEditor({ storeId, productId, productName, variants = [], 
 
   function savePreset(option: OptionDraft) {
     startSaving(async () => {
-      const result = await saveStoreOptionPresetAction(storeId, { name: option.name, values: option.values.map((value) => ({ value, swatchHex: option.swatches[value.toLowerCase()] || undefined })) });
+      const values = option.values.map((value) => ({ value, swatchHex: option.swatches[value.toLowerCase()] || undefined }));
+      // Colours are collected: those of an earlier product stay in the list.
+      const before = isColour(option.name) ? (presets.find((p) => p.name.toLowerCase() === option.name.toLowerCase())?.values ?? []) : [];
+      const more = before.filter((b) => !values.some((v) => v.value.toLowerCase() === b.value.toLowerCase())).map((b) => ({ value: b.value, swatchHex: b.swatchHex ?? undefined }));
+      const result = await saveStoreOptionPresetAction(storeId, { name: option.name, values: [...values, ...more].slice(0, 100) });
       setNotice(result.ok ? `"${option.name}" can now be reused in other products.` : result.error);
     });
   }
@@ -207,7 +264,18 @@ export function VariantEditor({ storeId, productId, productName, variants = [], 
       {options.map((option, i) => (
         <OptionCard
           key={i} food={template === "food"} option={option} presets={presets} saving={saving} onSaveList={() => savePreset(option)}
-          onChange={(next) => change(options.map((o, n) => (n === i ? next : o)), next.name === option.name ? rows : renameOption(rows, option.name, next.name))} onRemove={() => change(options.filter((_, n) => n !== i))}
+          onRenameValue={(from, to) => {
+            const next = renameValue(option, from, to);
+            if (!next) return false;
+            const value = next.values[option.values.indexOf(from)];
+            change(options.map((o, n) => (n === i ? next : o)), renameRowValue(rows, option.name, from, value));
+            onRename(option.name, { from, value });
+            return true;
+          }}
+          onChange={(next) => {
+            change(options.map((o, n) => (n === i ? next : o)), next.name === option.name ? rows : renameOption(rows, option.name, next.name));
+            if (next.name !== option.name) onRename(option.name, { option: next.name });
+          }} onRemove={() => change(options.filter((_, n) => n !== i))}
         />
       ))}
 
@@ -295,7 +363,7 @@ export function VariantEditor({ storeId, productId, productName, variants = [], 
         </section>
       )}
 
-      <input type="hidden" name="optionsJson" value={JSON.stringify(options.map((o) => ({ name: o.name.trim(), values: o.values.map((value) => ({ value, swatchHex: o.swatches[value.toLowerCase()] || null })) })).filter((o) => o.name && o.values.length > 0))} />
+      <input type="hidden" name="optionsJson" value={JSON.stringify(options.map((o) => ({ id: o.id, name: o.name.trim(), values: o.values.map((value) => ({ id: o.valueIds?.[value.toLowerCase()], value, swatchHex: o.swatches[value.toLowerCase()] || null })) })).filter((o) => o.name && o.values.length > 0))} />
       <input
         type="hidden"
         name="variantsJson"

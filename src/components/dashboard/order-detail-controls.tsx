@@ -6,13 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { processOrderRefundAction, recordPaymentAction } from "@/lib/actions/integration-actions";
 import { addOrderNoteAction, cancelOrderAction, confirmOrderAction, editOrderContactAction, issueInvoiceAction } from "@/lib/actions/order-actions";
-import { createOrderShipmentAction, refreshShipmentTrackingAction, updateShipmentStatusAction } from "@/lib/actions/shipping-actions";
+import { createOrderShipmentAction, editParcelTrackingAction, refreshShipmentTrackingAction, updateShipmentStatusAction } from "@/lib/actions/shipping-actions";
 import { DELIVERY_STATES } from "@/lib/gstin";
 import { formatPaise } from "@/lib/money";
 import { volumeGrams, type ParcelSize } from "@/lib/shipping/parcel";
 import { itemsValue, type RefundableLine } from "@/lib/orders/refund-lines";
 import { canTransitionShipmentStatus } from "@/lib/orders/states";
 
+type OwnParcel = { courierName: string; trackingNumber: string; trackingUrl: string };
 export type OrderControlsProps = {
   storeId: string; orderId: string; canFulfill: boolean; canCancelRefund: boolean;
   /** What the state of the order allows now; the server checks it again. */
@@ -22,15 +23,35 @@ export type OrderControlsProps = {
   oneParcel: boolean;
   /** From the products; the merchant can correct it. */
   parcelSize: ParcelSize; needsEwayBill: boolean;
-  parcels: { id: string; name: string; status: string; items: string; labelUrl: string | null; trackingUrl: string | null; /** The courier reports the steps. */ tracked: boolean }[];
+  parcels: { id: string; name: string; status: string; items: string; labelUrl: string | null; trackingUrl: string | null; /** The courier reports the steps. */ tracked: boolean; /** Amount to take at the door. */ cash: string | null; /** Sent by the store itself: these can be changed. */ own: OwnParcel | null }[];
+  /** The one thing to do now. */
+  next: { title: string; text: string };
+  pickup: boolean;
   refund: { maxInPaise: number; byGateway: boolean; lines: (RefundableLine & { name: string })[] };
   openPayment: "COD" | "MANUAL" | null;
   paid: boolean;
   contact: Record<"customerName" | "customerEmail" | "customerPhone" | "addressLine" | "addressLine2" | "landmark" | "city" | "state" | "pincode", string>;
 };
 
-const PARCEL_STEPS = [["PICKED_UP", "Handed over"], ["OUT_FOR_DELIVERY", "Out for delivery"], ["DELIVERED", "Delivered"], ["UNDELIVERED", "Delivery failed"], ["RTO_INITIATED", "Coming back"], ["RTO_DELIVERED", "Back in the shop"], ["LOST", "Lost"], ["CANCELLED", "Cancel parcel"]] as const;
+/** The usual way. The first possible one is the main button. */
+const FORWARD_STEPS = [["PICKED_UP", "Handed over"], ["DELIVERED", "Delivered"], ["OUT_FOR_DELIVERY", "Out for delivery"]] as const;
+const PROBLEM_STEPS = [["UNDELIVERED", "Delivery failed"], ["RTO_INITIATED", "Coming back"], ["RTO_DELIVERED", "Back in the shop"], ["LOST", "Lost"], ["CANCELLED", "Cancel parcel"]] as const;
 const box = "mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm";
+
+/** Steps that cannot be taken back are asked for once more. */
+const QUESTIONS: Partial<Record<string, string>> = {
+  RTO_DELIVERED: "Is the parcel back in your shop? You can pack it again or cancel the order then.", LOST: "Mark the parcel as lost? This cannot be undone.", CANCELLED: "Cancel this parcel? The items wait for packing again.",
+};
+
+function TrackingFields({ id, value, onChange }: { id: string; value: OwnParcel; onChange: (value: OwnParcel) => void }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      <div><Label htmlFor={`${id}courier-name`}>Delivered by</Label><Input id={`${id}courier-name`} value={value.courierName} maxLength={80} placeholder="India Post" onChange={(e) => onChange({ ...value, courierName: e.target.value })} /></div>
+      <div><Label htmlFor={`${id}tracking-number`}>Tracking number (optional)</Label><Input id={`${id}tracking-number`} value={value.trackingNumber} maxLength={60} onChange={(e) => onChange({ ...value, trackingNumber: e.target.value })} /></div>
+      <div><Label htmlFor={`${id}tracking-url`}>Tracking link (optional)</Label><Input id={`${id}tracking-url`} type="url" value={value.trackingUrl} placeholder="https://" onChange={(e) => onChange({ ...value, trackingUrl: e.target.value })} /></div>
+    </div>
+  );
+}
 
 function Part({ title, children, open }: { title: string; children: ReactNode; open?: boolean }) {
   return (
@@ -41,14 +62,15 @@ function Part({ title, children, open }: { title: string; children: ReactNode; o
   );
 }
 
-export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRefund, can, toPack, oneParcel, parcelSize, needsEwayBill, parcels, refund, openPayment, paid, contact }: OrderControlsProps) {
+export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRefund, can, toPack, oneParcel, parcelSize, needsEwayBill, parcels, refund, next, pickup, openPayment, paid, contact }: OrderControlsProps) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [answer, setAnswer] = useState<{ ok: boolean; text: string } | null>(null);
   const [note, setNote] = useState("");
   const [pieces, setPieces] = useState<Record<string, number>>({});
   const [method, setMethod] = useState<"COURIER" | "OWN">("OWN");
-  const [own, setOwn] = useState({ courierName: "", trackingNumber: "", trackingUrl: "" });
+  const [own, setOwn] = useState<OwnParcel>({ courierName: pickup ? "Pickup" : "", trackingNumber: "", trackingUrl: "" });
+  const [tracking, setTracking] = useState<({ id: string } & OwnParcel) | null>(null);
   const [size, setSize] = useState<ParcelSize>(parcelSize);
   const [cancel, setCancel] = useState({ reason: "", restock: true, refund: true });
   const [reference, setReference] = useState("");
@@ -76,11 +98,21 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
     setAmount((Math.min(refund.maxInPaise, value || refund.maxInPaise) / 100).toFixed(2));
   };
 
+  const stepOf = (p: OrderControlsProps["parcels"][number], steps: readonly (readonly [string, string])[]) => (canFulfill ? steps.filter(([to]) => (!p.tracked || to === "CANCELLED") && !(pickup && to === "OUT_FOR_DELIVERY") && canTransitionShipmentStatus(p.status, to)) : []);
+  const move = (p: OrderControlsProps["parcels"][number], to: string) => {
+    const question = to === "DELIVERED" ? `${pickup ? "Has the customer collected the order?" : "Has the parcel arrived?"}${p.cash ? ` This also records that ${p.cash} was paid in cash.` : ""} This cannot be undone.` : QUESTIONS[to];
+    if (!question || confirm(question)) run(() => updateShipmentStatusAction(storeId, p.id, to), "Parcel updated.");
+  };
+
   return (
     <div className="space-y-4">
+      <section aria-label="Next step" className="space-y-3 rounded-2xl border-2 border-neutral-900 bg-white p-5">
+        <p className="text-xs font-medium text-neutral-600">Next step</p>
+        <h2 className="text-lg font-bold text-neutral-900">{next.title}</h2>
+        <p className="text-sm text-neutral-700">{next.text}</p>
+        {canFulfill && can.confirm && <Button type="button" disabled={pending} onClick={() => run(() => confirmOrderAction(storeId, orderId), "Order confirmed.")}>Confirm order</Button>}
+      </section>
       {answer && <p role={answer.ok ? "status" : "alert"} className="rounded-lg border-2 border-neutral-900 bg-white p-3 text-sm font-medium">{answer.text}</p>}
-
-      {canFulfill && can.confirm && <Button type="button" disabled={pending} onClick={() => run(() => confirmOrderAction(storeId, orderId), "Order confirmed.")}>Confirm order</Button>}
 
       {parcels.length > 0 && (
         <section className="rounded-xl border border-neutral-200 bg-white p-5">
@@ -92,11 +124,22 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
                 <p className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   {p.labelUrl && <a href={p.labelUrl} target="_blank" rel="noreferrer" className="underline">Print label</a>}
                   {p.trackingUrl && <a href={p.trackingUrl} target="_blank" rel="noreferrer" className="underline">Track</a>}
-                  {canFulfill && PARCEL_STEPS.filter(([to]) => (!p.tracked || to === "CANCELLED") && canTransitionShipmentStatus(p.status, to)).map(([to, label]) => (
-                    <button key={to} type="button" disabled={pending} className="rounded-lg border border-neutral-300 px-3 py-1.5 font-semibold hover:bg-neutral-50 disabled:opacity-50" onClick={() => run(() => updateShipmentStatusAction(storeId, p.id, to), "Parcel updated.")}>{label}</button>
-                  ))}
+                  {stepOf(p, pickup ? [["DELIVERED", "Collected"]] : FORWARD_STEPS).map(([to, label], i) => <Button key={to} type="button" variant={i === 0 ? "primary" : "secondary"} className="px-4 py-2 text-sm" disabled={pending} onClick={() => move(p, to)}>{label}</Button>)}
+                  {canFulfill && p.own && !pickup && ["BOOKED", "PICKED_UP", "IN_TRANSIT", "OUT_FOR_DELIVERY", "UNDELIVERED"].includes(p.status) && <button type="button" className="min-h-9 underline" aria-expanded={tracking?.id === p.id} onClick={() => setTracking(tracking?.id === p.id ? null : { id: p.id, ...p.own! })}>Change tracking</button>}
                   {p.tracked && <button type="button" disabled={pending} className="underline disabled:opacity-50" onClick={() => run(() => refreshShipmentTrackingAction(storeId, p.id))}>Ask for news</button>}
                 </p>
+                {tracking?.id === p.id && (
+                  <div className="space-y-3 rounded-lg bg-neutral-50 p-3">
+                    <TrackingFields id="edit-" value={tracking} onChange={(value) => setTracking({ ...tracking, ...value })} />
+                    <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => editParcelTrackingAction(storeId, p.id, { courierName: tracking.courierName, trackingNumber: tracking.trackingNumber, trackingUrl: tracking.trackingUrl }), "Tracking changed. The customer sees it in the order.", () => setTracking(null))}>Save tracking</Button>
+                  </div>
+                )}
+                {stepOf(p, PROBLEM_STEPS).length > 0 && (
+                  <details>
+                    <summary className="cursor-pointer text-neutral-700">Something went wrong?</summary>
+                    <p className="mt-2 flex flex-wrap gap-2">{stepOf(p, PROBLEM_STEPS).map(([to, label]) => <Button key={to} type="button" variant="secondary" className="px-3 py-1.5 text-sm" disabled={pending} onClick={() => move(p, to)}>{label}</Button>)}</p>
+                  </details>
+                )}
               </li>
             ))}
           </ul>
@@ -104,7 +147,7 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
       )}
 
       {canFulfill && can.ship && toPack.length > 0 && (
-        <Part title={parcels.length > 0 ? "Pack the rest" : "Ship this order"} open>
+        <Part title={parcels.length > 0 ? "Pack the rest" : pickup ? "Ready to collect" : "Ship this order"} open>
           {!oneParcel && (
             <ul className="space-y-2">
               {toPack.map((i) => (
@@ -115,11 +158,11 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
               ))}
             </ul>
           )}
-          <fieldset className="flex flex-wrap gap-5">
+          {!pickup && <fieldset className="flex flex-wrap gap-5">
             <legend className="sr-only">Who sends it</legend>
             <label className="flex items-center gap-2"><input type="radio" name="ship-by" checked={method === "OWN"} onChange={() => setMethod("OWN")} /> I send it myself</label>
             <label className="flex items-center gap-2"><input type="radio" name="ship-by" checked={method === "COURIER"} onChange={() => setMethod("COURIER")} /> Book with my connected courier</label>
-          </fieldset>
+          </fieldset>}
           {needsEwayBill && <p role="note" className="border-l-2 border-neutral-900 pl-3">This order is worth ₹50,000 or more. Such a parcel needs an e-way bill before pickup. Make it on the government e-way bill website, or ask your accountant.</p>}
           {method === "COURIER" && (
             <div className="space-y-2">
@@ -131,21 +174,15 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
               {volumeGrams(size) > size.weightGrams && <p className="text-neutral-700">For its size the courier charges this parcel as {(volumeGrams(size) / 1000).toFixed(1)} kg. A smaller box is cheaper.</p>}
             </div>
           )}
-          {method === "OWN" && (
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div><Label htmlFor="courier-name">Delivered by</Label><Input id="courier-name" value={own.courierName} maxLength={80} placeholder="India Post" onChange={(e) => setOwn({ ...own, courierName: e.target.value })} /></div>
-              <div><Label htmlFor="tracking-number">Tracking number (optional)</Label><Input id="tracking-number" value={own.trackingNumber} maxLength={60} onChange={(e) => setOwn({ ...own, trackingNumber: e.target.value })} /></div>
-              <div><Label htmlFor="tracking-url">Tracking link (optional)</Label><Input id="tracking-url" type="url" value={own.trackingUrl} placeholder="https://" onChange={(e) => setOwn({ ...own, trackingUrl: e.target.value })} /></div>
-            </div>
-          )}
-          <Button type="button" disabled={pending} onClick={() => run(() => createOrderShipmentAction(storeId, orderId, { ...(oneParcel ? {} : { items: toPack.map((i) => ({ orderItemId: i.orderItemId, quantity: pieces[i.orderItemId] ?? i.quantity })) }), ...(method === "OWN" ? { own } : { parcel: size }) }), "Packed. Press \"Handed over\" when the parcel leaves.")}>{pending ? "Please wait..." : "Pack parcel"}</Button>
+          {method === "OWN" && !pickup && <TrackingFields id="" value={own} onChange={setOwn} />}
+          <Button type="button" disabled={pending} onClick={() => run(() => createOrderShipmentAction(storeId, orderId, { ...(oneParcel ? {} : { items: toPack.map((i) => ({ orderItemId: i.orderItemId, quantity: pieces[i.orderItemId] ?? i.quantity })) }), ...(method === "OWN" ? { own } : { parcel: size }) }), pickup ? "Ready. Press \"Collected\" when the customer has it." : "Packed. Press \"Handed over\" when the parcel leaves.")}>{pending ? "Please wait..." : pickup ? "Ready to collect" : "Pack parcel"}</Button>
         </Part>
       )}
 
       {canFulfill && openPayment && (
         <Part title={openPayment === "COD" ? "Cash on delivery: not collected yet" : "Not paid yet"}>
           {openPayment === "MANUAL" && <div><Label htmlFor="pay-ref">Bank or UPI reference</Label><Input id="pay-ref" value={reference} maxLength={100} onChange={(e) => setReference(e.target.value)} /></div>}
-          <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => recordPaymentAction(storeId, orderId, reference))}>{openPayment === "COD" ? "Mark cash collected" : "Record payment"}</Button>
+          <Button type="button" variant="secondary" disabled={pending} onClick={() => confirm(openPayment === "COD" ? "Did you receive the cash for this order?" : "Did you receive the money for this order?") && run(() => recordPaymentAction(storeId, orderId, reference))}>{openPayment === "COD" ? "Mark cash collected" : "Record payment"}</Button>
         </Part>
       )}
 
@@ -169,7 +206,7 @@ export function OrderDetailControls({ storeId, orderId, canFulfill, canCancelRef
           </div>
           {refund.byGateway && <label className="flex items-center gap-2"><input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} /> I sent the money back myself, outside the payment provider</label>}
           {manual && <div><Label htmlFor="refund-reference">Bank or UPI reference</Label><Input id="refund-reference" value={reference} maxLength={100} onChange={(e) => setReference(e.target.value)} /></div>}
-          <Button type="button" variant="secondary" disabled={pending} onClick={() => run(async () => {
+          <Button type="button" variant="secondary" disabled={pending} onClick={() => confirm(manual ? `Record that you sent back ₹${amount}?` : `Send ₹${amount} back to the customer now? This cannot be undone.`) && run(async () => {
             const res = await processOrderRefundAction(storeId, orderId, { amountInPaise: Math.round(Number(amount) * 100), reason, method: manual ? "MANUAL" : "GATEWAY", ...(manual ? { manualReference: reference } : {}), ...(chosen.length > 0 ? { items: chosen } : {}), key: refundKey });
             if (res.status) setRefundKey(crypto.randomUUID()); // answered: the next click is a new refund
             return res;

@@ -125,6 +125,7 @@ test("sizes and colours are simple, also on a phone", async ({ page }) => {
   await page.getByRole("button", { name: "+ Colour" }).click();
   await page.getByRole("button", { name: "Add Maroon" }).click();
   await page.getByRole("button", { name: "Add White" }).click();
+  await page.getByRole("button", { name: "Change Maroon" }).click();
   await expect(page.getByLabel("Colour shown for Maroon")).toHaveValue("#6d1a2d");
   const many = page.getByRole("group", { name: "Change many at once" });
   await many.getByLabel("Stock").fill("6");

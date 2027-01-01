@@ -46,6 +46,9 @@ test.describe("Phase 12 Orders v2, Manual Order, Audit Timeline & Public Track",
     await page.getByRole("button", { name: "Pack parcel" }).click();
     await page.getByRole("button", { name: "Handed over" }).click({ timeout: 20_000 });
     await expect(page.getByText("The parcel left the shop.")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("region", { name: "Progress of the order" }).locator("[aria-current=step]")).toContainText("On the way");
+    await expect(page.getByRole("region", { name: "Next step" })).toContainText("Mark as delivered");
+    await expect(page.getByText(/Not sent: no email service is connected|^Sent |Waiting to be sent/).first()).toBeVisible();
 
     // 3. The shopper: one answer for every miss, nothing personal in the address
     await page.goto(storeUrl("demo", "/track"));

@@ -7,8 +7,7 @@ import { StatusBadge } from "@/components/dashboard/status-badge";
 import { bulkConfirmOrdersAction } from "@/lib/actions/order-actions";
 import { formatPaise } from "@/lib/money";
 
-export type OrderRow = { id: string; orderNumber: string; placedAt: string; source: string; customerName: string; customerPhone: string; pieces: number; totalInPaise: number; status: string; paymentStatus: string; fulfillmentStatus: string };
-const words = (key: string) => key.charAt(0) + key.slice(1).toLowerCase().replace(/_/g, " ");
+export type OrderRow = { id: string; orderNumber: string; placedAt: string; source: string; customerName: string; customerPhone: string; pieces: number; totalInPaise: number; status: string; statusText: string; paymentText: string; deliveryText: string; nextStep: string };
 
 export function OrderTable({ storeId, orders, canConfirm }: { storeId: string; orders: OrderRow[]; canConfirm: boolean }) {
   const router = useRouter();
@@ -36,7 +35,7 @@ export function OrderTable({ storeId, orders, canConfirm }: { storeId: string; o
       <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
         <table className="w-full text-sm">
           <thead className="border-b border-neutral-200 bg-neutral-50 text-left text-neutral-600">
-            <tr>{["", "Order", "Customer", "Items", "Total", "Payment", "Delivery", "Status"].map((h, i) => <th key={i} scope="col" className="px-4 py-3 font-medium">{h || <span className="sr-only">Choose</span>}</th>)}</tr>
+            <tr>{["", "Order", "Customer", "Items", "Total", "Payment", "Delivery", "Status", "Next step"].map((h, i) => <th key={i} scope="col" className="px-4 py-3 font-medium">{h || <span className="sr-only">Choose</span>}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-neutral-100">
             {orders.map((o) => (
@@ -46,9 +45,10 @@ export function OrderTable({ storeId, orders, canConfirm }: { storeId: string; o
                 <td className="px-4 py-3">{o.customerName}<span className="block text-neutral-600">{o.customerPhone}</span></td>
                 <td className="px-4 py-3">{o.pieces}</td>
                 <td className="px-4 py-3">{formatPaise(o.totalInPaise)}</td>
-                <td className="px-4 py-3">{words(o.paymentStatus).replace("Cod", "Cash")}</td>
-                <td className="px-4 py-3">{words(o.fulfillmentStatus).replace("Rto", "Coming back")}</td>
-                <td className="px-4 py-3"><StatusBadge status={o.status} /></td>
+                <td className="px-4 py-3">{o.paymentText}</td>
+                <td className="px-4 py-3">{o.deliveryText}</td>
+                <td className="px-4 py-3"><StatusBadge status={o.status} label={o.statusText} /></td>
+                <td className="px-4 py-3">{o.nextStep}</td>
               </tr>
             ))}
           </tbody>

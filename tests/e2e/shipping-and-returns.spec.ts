@@ -28,6 +28,7 @@ test.describe("Phase 13 Shipping, 1-Click Ship & Returns Queue", () => {
     await page.getByLabel("Book with my connected courier").check();
     await page.getByRole("button", { name: "Pack parcel" }).click();
     await expect(page.getByRole("link", { name: "Print label" })).toBeVisible({ timeout: 20_000 });
+    page.on("dialog", (dialog) => void dialog.accept()); // "Has the parcel arrived?"
     await page.getByRole("button", { name: "Handed over" }).click();
     await page.getByRole("button", { name: "Delivered", exact: true }).click({ timeout: 20_000 });
     await expect(page.getByText("Cash collected on delivery.")).toBeVisible({ timeout: 20_000 });

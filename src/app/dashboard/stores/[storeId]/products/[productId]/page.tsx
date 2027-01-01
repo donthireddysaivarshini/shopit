@@ -3,6 +3,7 @@ import { checkPagePermission } from "@/lib/dal";
 import { AccessDenied } from "@/components/dashboard/access-denied";
 import { prisma } from "@/lib/db";
 import { getCategoryChoices, getChoiceGroupNames, getOptionPresets, getPhotoLibrary } from "@/lib/catalog/form-data";
+import { PHOTO_OPTIONS, photoOptions } from "@/lib/catalog/photo-options";
 import { ProductForm } from "@/components/dashboard/product-form";
 
 export default async function EditProductPage({
@@ -22,7 +23,7 @@ export default async function EditProductPage({
       include: {
         // Variants that were taken off sale are listed too, so they can be put back with their history.
         variants: { orderBy: { sortOrder: "asc" } },
-        media: { orderBy: { position: "asc" }, include: { media: true, optionValue: { include: { option: true } } } },
+        media: { orderBy: { position: "asc" }, include: { media: true, shownFor: PHOTO_OPTIONS } },
         options: { orderBy: { position: "asc" }, include: { values: { orderBy: { position: "asc" } } } },
         faqs: { orderBy: { sortOrder: "asc" } },
         collections: true,
@@ -43,8 +44,7 @@ export default async function EditProductPage({
     mediaId: m.mediaId,
     url: m.media.url,
     alt: m.altOverride ?? m.media.alt,
-    optionName: m.optionValue?.option.name,
-    optionValue: m.optionValue?.value,
+    shownFor: photoOptions(m),
   }));
 
   const video = product.videoMediaId ? await prisma.mediaAsset.findFirst({ where: { id: product.videoMediaId, storeId, kind: "VIDEO" }, select: { id: true, url: true } }) : null;

@@ -53,7 +53,7 @@ const MERCHANT: Record<string, string> = {
   ORDERS_CANCEL_REFUND: "processOrderRefund cancelOrder refundReturn updateReturnRequest collectReturn resolveExchange",
   ORDERS_READ: "refreshShipmentTracking",
   ORDERS_FULFILL:
-    "pauseOrders kitchenStep recordPayment resendNotification confirmOrder bulkConfirmOrders issueInvoice addOrderNote editOrderContact createManualOrder createOrderShipment updateShipmentStatus markCodRemitted",
+    "pauseOrders kitchenStep recordPayment resendNotification confirmOrder bulkConfirmOrders issueInvoice addOrderNote editOrderContact createManualOrder createOrderShipment updateShipmentStatus editParcelTracking markCodRemitted",
   SETTINGS_WRITE:
     "saveOrdering updateCheckoutSettings updateAfterSaleSettings addShippingRule deleteShippingRule updateNotificationSetting updateSender saveNotificationTemplate resetNotificationTemplate previewNotification sendTestNotification generateOnboardingPolicies confirmPolicies updatePolicyPage updateReviewSettings updateStoreProfile updateStoreCustomFields updateStoreShippingSettings updateStorePreferences updateTaxSettings updatePrivacySettings",
   STAFF_MANAGE: "inviteStaff revokeInvite updateStaffRole revokeStaff",

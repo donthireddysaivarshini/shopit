@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { PRODUCT_COLOUR_OPTION } from "@/lib/catalog/limits";
+import { PHOTO_OPTIONS, photoOptions } from "@/lib/catalog/photo-options";
+import { ownPhotos } from "@/lib/catalog/variant-picker";
 import { prisma } from "@/lib/db";
 import { escapeXml } from "@/lib/seo";
 import { plainExcerpt } from "@/lib/storefront-seo";
@@ -14,7 +16,7 @@ export type FeedSettings = z.infer<typeof feedSettingsSchema>;
 
 const include = {
   variants: { where: { isActive: true }, orderBy: { sortOrder: "asc" } }, category: { select: { name: true, parent: { select: { name: true } } } },
-  media: { orderBy: { position: "asc" }, include: { media: { select: { url: true, kind: true } }, optionValue: { select: { value: true, option: { select: { name: true } } } } } },
+  media: { orderBy: { position: "asc" }, include: { media: { select: { url: true, kind: true } }, shownFor: PHOTO_OPTIONS } },
 } satisfies Prisma.ProductInclude;
 export type FeedProduct = Prisma.ProductGetPayload<{ include: typeof include }>;
 
@@ -31,7 +33,7 @@ const find = (options: Record<string, string>, name: RegExp) => Object.entries(o
 
 /** The items of one product as name and value pairs, or the reason why it is left out. */
 export function toFeedItems(p: FeedProduct, store: { name: string; origin: string }, defaults: FeedSettings): { items: [string, string][][]; problem: string | null; missing: string[] } {
-  const photos = p.media.filter((m) => m.media.kind === "IMAGE");
+  const photos = p.media.filter((m) => m.media.kind === "IMAGE").map((m) => ({ ...m, options: photoOptions(m) }));
   if (photos.length === 0) return { items: [], problem: "no photo", missing: [] };
   const custom = (p.customFields && typeof p.customFields === "object" ? p.customFields : {}) as Record<string, unknown>;
   const own = <T extends string>(key: string, allowed: readonly T[], fallback: T | ""): T | "" => allowed.find((a) => a === String(custom[key] ?? "").trim().toLowerCase()) ?? fallback;
@@ -49,9 +51,8 @@ export function toFeedItems(p: FeedProduct, store: { name: string; origin: strin
     const options = !v ? {} : Object.keys(saved).length > 0 ? saved : { [v.optionName]: v.optionValue };
     const colour = find(options, PRODUCT_COLOUR_OPTION);
     const size = find(options, /size/i);
-    // Photos of this colour first, then those of no colour; never a photo of another colour.
-    const mine = photos.filter((m) => m.optionValue && options[m.optionValue.option.name] === m.optionValue.value);
-    const pictures = [...mine, ...photos.filter((m) => !m.optionValue)];
+    // Photos of this variant first, then the general ones; never a photo of another colour.
+    const pictures = [...ownPhotos(photos, options), ...photos.filter((m) => Object.keys(m.options).length === 0)];
     const shown = (pictures.length > 0 ? pictures : photos).map((m) => url(m.media.url));
     const price = v ? v.priceInPaise ?? p.priceInPaise + v.priceAdjustmentInPaise : p.priceInPaise;
     const mrp = v?.mrpInPaise ?? p.mrpInPaise;

@@ -47,11 +47,31 @@ describe("choosing a variant (AC-PDP-01)", () => {
   });
 
   it("shows the photos of the colour, else the general ones, else all", () => {
-    const photo = (id: string, value?: string) => ({ id, option: value ? { name: "Color", value } : null });
+    const photo = (id: string, value?: string) => ({ id, options: (value ? { Color: value } : {}) as Record<string, string> });
     const photos = [photo("all"), photo("r1", "Red"), photo("r2", "Red")];
     expect(photosFor(photos, { Color: "Red" }).map((p) => p.id)).toEqual(["r1", "r2"]);
     expect(photosFor(photos, { Color: "Blue" }).map((p) => p.id)).toEqual(["all"]);
     expect(photosFor(photos.slice(1), { Color: "Blue" })).toHaveLength(2);
     expect(photosFor(photos, {})).toHaveLength(3);
+    // No photo is about a size, so a size alone hides nothing.
+    expect(photosFor(photos, { Size: "M" })).toHaveLength(3);
+    expect(photosFor(photos, { Color: "Red", Size: "M" }).map((p) => p.id)).toEqual(["r1", "r2"]);
+  });
+
+  it("puts the closest photo first when photos belong to two options (ADR-045)", () => {
+    const photo = (id: string, options: Record<string, string> = {}) => ({ id, options });
+    const photos = [
+      photo("general"), photo("feeding", { Type: "Feeding" }), photo("red", { Colour: "Red" }), photo("feeding-red", { Type: "Feeding", Colour: "Red" }),
+      photo("plain-red", { Type: "Non-Feeding", Colour: "Red" }), photo("plain-blue", { Type: "Non-Feeding", Colour: "Blue" }),
+    ];
+    const ids = (selection: Record<string, string>) => photosFor(photos, selection).map((p) => p.id);
+    expect(ids({ Type: "Feeding", Colour: "Red" })).toEqual(["feeding-red", "red", "feeding"]);
+    expect(ids({ Type: "Non-Feeding", Colour: "Red", Size: "M" })).toEqual(["plain-red", "red"]);
+    expect(ids({ Type: "Non-Feeding", Colour: "Blue" })).toEqual(["plain-blue"]);
+    // The type is still open: no photo of a wrong colour, and none twice.
+    expect(ids({ Colour: "Red" })).toEqual(["red", "feeding-red", "plain-red"]);
+    expect(ids({ Type: "Non-Feeding", Colour: "Green" })).toEqual(["general"]);
+    expect(photosFor(photos.slice(1), { Type: "Non-Feeding", Colour: "Green" }).length).toBeGreaterThan(0);
+    expect(photosFor([], { Colour: "Red" })).toEqual([]);
   });
 });

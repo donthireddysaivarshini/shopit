@@ -4,6 +4,7 @@ import { OrderTable } from "@/components/dashboard/order-table";
 import { checkPagePermission } from "@/lib/dal";
 import { prisma } from "@/lib/db";
 import { filterQuery, ORDER_FILTERS, ORDER_TABS, orderWhere, readOrderFilter } from "@/lib/orders/list";
+import { DELIVERY_WORDS, merchantNextStep, merchantStatus, PAYMENT_WORDS } from "@/lib/orders/states";
 import { hasStorePermission } from "@/lib/rbac";
 
 const PAGE_SIZE = 20;
@@ -26,6 +27,7 @@ export default async function OrdersPage({ params, searchParams }: { params: Pro
     prisma.order.findMany({ where, orderBy: [{ placedAt: "desc" }, { id: "desc" }], include: { items: { select: { quantity: true } } }, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
     ...(["TO_CONFIRM", "TO_PACK", "NEEDS_REFUND"] as const).map((tab) => prisma.order.count({ where: orderWhere(storeId, { ...readOrderFilter({}), tab }) })),
   ]);
+  const toRefund = new Set((await prisma.order.findMany({ where: { AND: [orderWhere(storeId, { ...readOrderFilter({}), tab: "NEEDS_REFUND" }), { id: { in: orders.map((o) => o.id) } }] }, select: { id: true } })).map((o) => o.id));
   const waiting: Record<string, number> = { TO_CONFIRM: counts[0], TO_PACK: counts[1], NEEDS_REFUND: counts[2] };
   const base = `/dashboard/stores/${storeId}/orders`;
   const query = filterQuery(filter);
@@ -72,7 +74,9 @@ export default async function OrdersPage({ params, searchParams }: { params: Pro
       ) : (
         <OrderTable storeId={storeId} canConfirm={canFulfill} orders={orders.map((o) => ({
           id: o.id, orderNumber: o.orderNumber, placedAt: o.placedAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }), source: words(o.source), customerName: o.customerName, customerPhone: o.customerPhone,
-          pieces: o.items.reduce((sum, i) => sum + i.quantity, 0), totalInPaise: o.totalInPaise, status: o.status, paymentStatus: o.paymentStatus, fulfillmentStatus: o.fulfillmentStatus,
+          pieces: o.items.reduce((sum, i) => sum + i.quantity, 0), totalInPaise: o.totalInPaise, status: o.status,
+          statusText: merchantStatus(o), paymentText: PAYMENT_WORDS[o.paymentStatus] ?? words(o.paymentStatus), deliveryText: DELIVERY_WORDS[o.fulfillmentStatus] ?? words(o.fulfillmentStatus),
+          nextStep: merchantNextStep(o, { moneyToReturn: toRefund.has(o.id) }).title,
         }))} />
       )}
 

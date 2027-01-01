@@ -199,7 +199,8 @@ test("07 Add product variants", async ({ browser }) => {
       await page.getByLabel("Add to Size").fill("S, M, L");
       await page.getByRole("button", { name: "+ Colour" }).click();
       await page.getByLabel("Add to Colour").fill("Maroon, Black");
-      await page.getByLabel("Colour shown for Maroon").fill("#7a1f3d");
+      await page.getByRole("button", { name: "Change Maroon" }).click();
+      await page.getByLabel("HEX of Maroon").fill("#7a1f3d");
       const many = page.getByRole("group", { name: "Change many at once" });
       await many.getByLabel("Stock").fill("3");
       await many.getByRole("button", { name: "Set" }).click();
@@ -235,9 +236,9 @@ test("08 Upload product images", async ({ browser }) => {
   const colour = (r: number, g: number, b: number) => execFileSync(process.execPath, ["-e", `require("sharp")({create:{width:900,height:1200,channels:3,background:{r:${r},g:${g},b:${b}}}}).png().toBuffer().then(b=>process.stdout.write(b))`]);
   await page.getByLabel("Upload photos").setInputFiles([{ name: "maroon.png", mimeType: "image/png", buffer: colour(122, 31, 61) }, { name: "black.png", mimeType: "image/png", buffer: colour(20, 20, 20) }]);
   await page.getByLabel("Description of photo 1").fill("Kurta in maroon", { timeout: 40_000 });
-  await page.getByLabel("Photo 1 is shown for").selectOption({ label: "Maroon" });
+  await page.getByLabel("Colour of photo 1").selectOption("Maroon");
   await page.getByLabel("Description of photo 2").fill("Kurta in black", { timeout: 40_000 });
-  await page.getByLabel("Photo 2 is shown for").selectOption({ label: "Black" });
+  await page.getByLabel("Colour of photo 2").selectOption("Black");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(() => productOf(store(), "Demo Cotton Kurta").media.map((m: { position: number }) => m.position).sort(), { timeout: 30_000 }).toEqual([0, 1]);
   notTested("changing the order by dragging; a photo in use cannot be deleted (covered by catalog-v2)");
@@ -583,6 +584,7 @@ test("23 Order tracking", async ({ browser }) => {
   await expect(stranger.getByText(/Too many attempts/)).toBeVisible({ timeout: 25_000 });
 
   const staff = await as(browser, "staff");
+  staff.on("dialog", (dialog) => void dialog.accept()); // "Has the parcel arrived?"
   for (const id of [S.order1, S.order2]) {
     await staff.goto(dash(`/orders/${id}`));
     await staff.getByRole("button", { name: "Delivered", exact: true }).click({ timeout: 25_000 });

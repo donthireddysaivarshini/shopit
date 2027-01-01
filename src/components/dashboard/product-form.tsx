@@ -234,7 +234,12 @@ export function ProductForm({
 
       <Part number={4} title={food ? "Sizes and choices" : template === "electronics" ? "Versions" : "Sizes and colours"} about={food ? "Sizes have their own price. Crust, toppings and other extras are choices." : "Only if the product comes in different ones. We make all combinations for you."}>
         <VariantEditor
-          storeId={storeId} productId={product?.id} productName={name} template={template} variants={product?.variants} options={options} onOptionsChange={setOptions} presets={presets} basePriceRupees={basePrice} trackInventory={trackInventory}
+          storeId={storeId} productId={product?.id} productName={name} template={template} variants={product?.variants} options={options} onOptionsChange={setOptions}
+          onRename={(option, to) => setPhotos((prev) => prev.map((photo) => ({
+            ...photo,
+            shownFor: Object.fromEntries(Object.entries(photo.shownFor).map(([name, value]) => (name !== option ? [name, value] : "option" in to ? [to.option, value] : [name, value === to.from ? to.value : value]))),
+          })))}
+          presets={presets} basePriceRupees={basePrice} trackInventory={trackInventory}
         />
         {(food || choiceGroups.length > 0) && (
           <fieldset className="border-t border-neutral-200 pt-4">

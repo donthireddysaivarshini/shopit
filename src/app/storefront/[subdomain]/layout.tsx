@@ -30,7 +30,7 @@ export default async function StorefrontLayout({
   if (!store || (!isPreview && store.status !== "ACTIVE")) notFound();
 
   const notice = isDemoStore(store.subdomain) && !isPreview ? <DemoNotice templateKey={store.template.key} /> : isPreview && (
-        <div role="status" className="bg-black px-4 py-2 text-center text-xs font-semibold text-white">
+        <div role="status" className="bg-black px-4 py-2 text-center text-xs font-semibold text-white in-data-in-editor:hidden">
           Preview with unpublished changes. {isSharedPreviewParam(subdomain) ? "Only people with this private link can see this page, and orders are turned off." : "Only your team can see this page, and orders are turned off."}
           {store.status !== "ACTIVE" && " Your store is not live yet."}
           {isSharedPreviewParam(subdomain) && (

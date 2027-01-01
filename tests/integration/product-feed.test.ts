@@ -27,7 +27,7 @@ describe("Product feed for Google", () => {
     for (const [position, { url, colour }] of photos.entries()) {
       const media = await prisma.mediaAsset.create({ data: { storeId, url } });
       const value = colour && option ? await prisma.productOptionValue.create({ data: { optionId: option.id, value: colour, position } }) : null;
-      await prisma.productMedia.create({ data: { storeId, productId: p.id, mediaId: media.id, position, optionValueId: value?.id } });
+      await prisma.productMedia.create({ data: { storeId, productId: p.id, mediaId: media.id, position, ...(value ? { shownFor: { create: { optionValueId: value.id } } } : {}) } });
     }
     return p;
   };

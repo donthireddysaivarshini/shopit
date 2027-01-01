@@ -2,6 +2,8 @@
  * Rules for choosing size, colour and other options (SF-PDP-02 to 08). Pure, so the shop page and the
  * tests use the same code. A shopper can never end up with a combination that cannot be bought.
  */
+import { PRODUCT_COLOUR_OPTION } from "@/lib/catalog/limits";
+
 export type PickerVariant = {
   id: string;
   options: Record<string, string>;
@@ -55,10 +57,30 @@ export function initialSelection(variants: PickerVariant[], options: PickerOptio
 
 export const missingOption = (options: PickerOption[], selection: Selection): string | null => options.find((o) => !selection[o.name])?.name ?? null;
 
-/** Photos of the chosen colour; all photos when none belongs to it. */
-export function photosFor<T extends { option: { name: string; value: string } | null }>(photos: T[], selection: Selection): T[] {
-  const own = photos.filter((p) => p.option && selection[p.option.name] === p.option.value);
+/**
+ * Photos that belong to what is chosen, the closest first (ADR-045): those whose every option is chosen
+ * come before those with one still open, more matching options before fewer, and on a tie a colour goes
+ * first because it changes the look most. A photo of another value is never among them.
+ */
+export function ownPhotos<T extends { options: Selection }>(photos: T[], selection: Selection): T[] {
+  return photos
+    .flatMap((photo) => {
+      const pairs = Object.entries(photo.options);
+      const matching = pairs.filter(([name, value]) => selection[name] === value);
+      if (matching.length === 0 || pairs.some(([name, value]) => selection[name] && selection[name] !== value)) return [];
+      const colour = matching.some(([name]) => PRODUCT_COLOUR_OPTION.test(name));
+      return [{ photo, rank: (matching.length === pairs.length ? 100 : 0) + matching.length * 10 + (colour ? 1 : 0) }];
+    })
+    .sort((a, b) => b.rank - a.rank)
+    .map(({ photo }) => photo);
+}
+
+/** The gallery for a choice: its own photos, else the general ones, else all. Never empty when there is a photo. */
+export function photosFor<T extends { options: Selection }>(photos: T[], selection: Selection): T[] {
+  // A size that no photo is about says nothing about the photos.
+  if (!photos.some((p) => Object.keys(p.options).some((name) => selection[name]))) return photos;
+  const own = ownPhotos(photos, selection);
   if (own.length > 0) return own;
-  const shared = photos.filter((p) => p.option === null);
-  return Object.keys(selection).length > 0 && shared.length > 0 ? shared : photos;
+  const general = photos.filter((p) => Object.keys(p.options).length === 0);
+  return general.length > 0 ? general : photos;
 }

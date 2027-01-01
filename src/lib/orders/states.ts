@@ -95,3 +95,48 @@ export function shopperStatus(order: { status: string; paymentStatus: string; fu
   if (status === "PAID") return "Payment received";
   return paymentStatus === "COD_PENDING" ? (pickup ? "Order confirmed, pay when you collect" : "Order confirmed, pay on delivery") : "Order confirmed";
 }
+
+type OrderFacts = { status: string; paymentStatus: string; fulfillmentStatus: string; paymentMethod: string; fulfilmentType?: string };
+
+/** The way of an order in five steps, or four when the customer collects it. "at" is the step it has reached; null: it was stopped. */
+export function orderPath(order: OrderFacts): { steps: string[]; at: number | null } {
+  const pickup = order.fulfilmentType === "PICKUP";
+  const steps = pickup ? ["Received", "Confirmed", "Ready to collect", "Collected"] : ["Received", "Confirmed", "Packed", "On the way", "Delivered"];
+  const place: Partial<Record<OrderStatusKey, number>> = { PENDING_PAYMENT: 0, PAID: 0, CONFIRMED: 1, READY_TO_SHIP: 2, SHIPPED: pickup ? 2 : 3 };
+  if (["CANCELLED", "FAILED"].includes(order.status)) return { steps, at: null };
+  return { steps, at: place[order.status as OrderStatusKey] ?? steps.length - 1 };
+}
+
+/** What the merchant does next, in a few words for the list and one sentence for the order (MERCHANT_DASHBOARD §9.2). */
+export function merchantNextStep(order: OrderFacts, more: { moneyToReturn?: boolean; courierReports?: boolean } = {}): { title: string; text: string } {
+  const pickup = order.fulfilmentType === "PICKUP";
+  const cash = order.paymentStatus === "COD_PENDING";
+  if (more.moneyToReturn) return { title: "Send the money back", text: "The customer paid, but this order is closed or was paid twice. Use Refund below." };
+  switch (order.status) {
+    case "PENDING_PAYMENT":
+      return order.paymentMethod === "COD"
+        ? { title: "Confirm the order", text: "The customer pays in cash. Call them if you are not sure, then confirm." }
+        : { title: "Wait for the payment", text: "Do not send anything yet. The order goes on by itself when the payment provider reports the money." };
+    case "PAID": return { title: "Confirm the order", text: "The money is here, but there was not enough stock. Confirm when you have the items, or cancel and refund." };
+    case "CONFIRMED": return { title: pickup ? "Prepare the order" : "Pack the order", text: pickup ? "Put the items together. The customer is told that the order is ready when you press the button." : "Put the items in a parcel, say who delivers it and press Pack parcel." };
+    case "READY_TO_SHIP": return pickup ? { title: "Hand it to the customer", text: `Press Collected when the customer has the order${cash ? " and has paid" : ""}.` } : { title: "Hand over the parcel", text: more.courierReports ? "Give it to the courier. The courier reports each step." : "Press Handed over when the parcel leaves your shop." };
+    case "SHIPPED":
+      if (order.fulfillmentStatus === "RTO") return { title: "The parcel comes back", text: "When it is back in your shop, pack it again or cancel the order." };
+      if (order.fulfillmentStatus === "PARTIALLY_FULFILLED") return { title: "Pack the rest", text: "Some items of this order are not packed yet." };
+      return more.courierReports ? { title: "On the way", text: "The courier reports the delivery. There is nothing for you to do." } : { title: "Mark as delivered", text: `Press Delivered when the customer has the parcel${cash ? " and has paid in cash" : ""}.` };
+    case "RETURN_REQUESTED": return { title: "Answer the return", text: "The customer wants to send items back. Approve or decline it under Returns." };
+    default: return { title: "Nothing to do", text: { CANCELLED: "This order was cancelled.", FAILED: "The customer did not pay in time, so this order was closed.", RETURNED: "All items came back." }[order.status] ?? "This order is finished." };
+  }
+}
+
+/** Order.status in words for the merchant. */
+export function merchantStatus(order: OrderFacts): string {
+  const pickup = order.fulfilmentType === "PICKUP";
+  const words: Partial<Record<OrderStatusKey, string>> = {
+    PENDING_PAYMENT: order.paymentMethod === "COD" ? "To confirm" : "Waiting for payment", PAID: "Paid, to confirm", CONFIRMED: "Confirmed", READY_TO_SHIP: pickup ? "Ready to collect" : "Packed",
+    SHIPPED: order.fulfillmentStatus === "RTO" ? "Coming back" : "Shipped", DELIVERED: pickup ? "Collected" : "Delivered", RETURN_REQUESTED: "Return requested", RETURNED: "Returned", CANCELLED: "Cancelled", FAILED: "Not paid",
+  };
+  return words[order.status as OrderStatusKey] ?? order.status;
+}
+export const PAYMENT_WORDS: Record<string, string> = { UNPAID: "Not paid yet", PENDING: "Payment is being checked", PAID: "Paid", PARTIALLY_REFUNDED: "Partly refunded", REFUNDED: "Refunded", FAILED: "Payment failed", COD_PENDING: "Cash to collect", COD_COLLECTED: "Cash collected" };
+export const DELIVERY_WORDS: Record<string, string> = { UNFULFILLED: "Not packed", PARTIALLY_FULFILLED: "Partly packed", FULFILLED: "Packed", IN_TRANSIT: "On the way", DELIVERED: "Delivered", RTO: "Coming back", RETURNED: "Returned" };

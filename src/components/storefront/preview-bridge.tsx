@@ -9,6 +9,8 @@ export function PreviewBridge() {
   const router = useRouter();
   useEffect(() => {
     if (window.parent === window) return;
+    // The editor says itself that this is a preview; the black line would only be in the way.
+    document.documentElement.dataset.inEditor = "";
     const tell = (message: ToEditor) => window.parent.postMessage(message, window.location.origin);
     const root = () => document.querySelector<HTMLElement>("[data-template]");
 

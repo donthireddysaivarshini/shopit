@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { allocateRefund, itemsValue, piecesValue, type RefundableLine } from "@/lib/orders/refund-lines";
-import { canTransitionOrderStatus, canTransitionReturn, canTransitionShipmentStatus, deriveFulfillment, shopperStatus, statusFromShipments } from "@/lib/orders/states";
+import { canTransitionOrderStatus, canTransitionReturn, canTransitionShipmentStatus, deriveFulfillment, merchantNextStep, merchantStatus, orderPath, shopperStatus, statusFromShipments } from "@/lib/orders/states";
 
 const STATUSES = ["PENDING_PAYMENT", "PAID", "CONFIRMED", "READY_TO_SHIP", "SHIPPED", "FULFILLED", "DELIVERED", "RETURN_REQUESTED", "RETURNED", "REFUNDED", "CANCELLED", "FAILED"];
 
@@ -35,6 +35,25 @@ describe("Order states (AC-ORD-02)", () => {
   it("the shopper reads what the three fields say together", () => {
     const say = (status: string, paymentStatus: string, fulfillmentStatus = "UNFULFILLED") => shopperStatus({ status, paymentStatus, fulfillmentStatus, paymentMethod: "COD" });
     expect([say("CONFIRMED", "COD_PENDING"), say("SHIPPED", "PAID", "PARTIALLY_FULFILLED"), say("SHIPPED", "PAID", "RTO"), say("CANCELLED", "REFUNDED")]).toEqual(["Order confirmed, pay on delivery", "Partly shipped", "Returning to the seller", "Cancelled, refunded"]);
+  });
+});
+
+describe("What the merchant reads (MERCHANT_DASHBOARD 9.2)", () => {
+  const order = { status: "CONFIRMED", paymentStatus: "PAID", fulfillmentStatus: "UNFULFILLED", paymentMethod: "RAZORPAY", fulfilmentType: "DELIVERY" };
+  it("shows how far the order is", () => {
+    const at = (status: string, more = {}) => orderPath({ ...order, status, ...more }).at;
+    expect(["PENDING_PAYMENT", "PAID", "CONFIRMED", "READY_TO_SHIP", "SHIPPED", "DELIVERED", "RETURN_REQUESTED", "RETURNED"].map((s) => at(s))).toEqual([0, 0, 1, 2, 3, 4, 4, 4]);
+    expect([at("CANCELLED"), at("FAILED")]).toEqual([null, null]);
+    expect(orderPath({ ...order, status: "DELIVERED", fulfilmentType: "PICKUP" })).toMatchObject({ at: 3, steps: ["Received", "Confirmed", "Ready to collect", "Collected"] });
+  });
+  it("names one next step, and never asks to send what is not paid", () => {
+    const next = (change: object, more = {}) => merchantNextStep({ ...order, ...change }, more).title;
+    expect(next({ status: "PENDING_PAYMENT", paymentStatus: "UNPAID" })).toBe("Wait for the payment");
+    expect(next({ status: "PENDING_PAYMENT", paymentMethod: "COD", paymentStatus: "COD_PENDING" })).toBe("Confirm the order");
+    expect([next({}), next({ status: "READY_TO_SHIP" }), next({ status: "SHIPPED" }), next({ status: "SHIPPED" }, { courierReports: true }), next({ status: "SHIPPED", fulfillmentStatus: "PARTIALLY_FULFILLED" })]).toEqual(["Pack the order", "Hand over the parcel", "Mark as delivered", "On the way", "Pack the rest"]);
+    expect(next({ status: "CANCELLED" }, { moneyToReturn: true })).toBe("Send the money back");
+    expect([next({ status: "DELIVERED" }), next({ status: "FAILED" })]).toEqual(["Nothing to do", "Nothing to do"]);
+    expect(merchantStatus({ ...order, status: "PENDING_PAYMENT" })).toBe("Waiting for payment");
   });
 });
 

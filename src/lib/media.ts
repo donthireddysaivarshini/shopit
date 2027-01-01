@@ -74,7 +74,7 @@ export async function importImageFromUrl(storeId: string, url: string, userId: s
   return (await createImageAsset({ id, storeId, userId, buffer, folder: "products", alt: "" })).id;
 }
 
-export type ProductPhoto = { mediaId: string; alt?: string; optionValueId?: string | null };
+export type ProductPhoto = { mediaId: string; alt?: string; /** The choices it shows; the caller has checked that they belong to the product. */ optionValueIds?: string[] };
 
 /**
  * Replaces the photos of a product. The old "images" columns are kept equal to it, because the
@@ -95,8 +95,12 @@ export async function setProductPhotosTx(tx: Tx, storeId: string, productId: str
       mediaId: p.mediaId,
       position,
       altOverride: altOf(p) === assets.get(p.mediaId)!.alt ? null : altOf(p),
-      optionValueId: p.optionValueId ?? null,
+      optionValueId: p.optionValueIds?.[0] ?? null,
     })),
+  });
+  const rows = await tx.productMedia.findMany({ where: { productId, storeId }, select: { id: true, mediaId: true } });
+  await tx.productMediaOption.createMany({
+    data: known.flatMap((p) => (p.optionValueIds ?? []).map((optionValueId) => ({ productMediaId: rows.find((r) => r.mediaId === p.mediaId)!.id, optionValueId }))),
   });
   await tx.$executeRaw`UPDATE "Product" SET images = ${known.map((p) => assets.get(p.mediaId)!.url)},
     "imageAlts" = ${JSON.stringify(Object.fromEntries(known.map((p) => [assets.get(p.mediaId)!.url, altOf(p)])))}::jsonb

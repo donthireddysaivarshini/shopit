@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { Eye, EyeOff, Monitor, Redo2, Smartphone, Tablet, Undo2 } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Redo2, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
@@ -21,6 +21,7 @@ import * as edit from "@/templates/core/edit";
 import { isMessage, type ToEditor } from "@/templates/core/preview-messages";
 import type { SettingDef } from "@/templates/core/settings";
 import { getManifest } from "@/templates/registry";
+import { ScaledFrame, ScreenButtons, type Screen } from "./preview-frame";
 import { SAVE_TEXT, useThemeDraft } from "./use-theme-draft";
 import { SettingField, type EditorChoices, type FieldContext } from "./setting-field";
 
@@ -29,7 +30,6 @@ const PAGES: { key: PageTemplateKey; label: string }[] = [
   { key: "home", label: "Home page" }, { key: "collection", label: "Product lists" }, { key: "product", label: "Product page" }, { key: "search", label: "Search results" },
   { key: "cart", label: "Bag" }, { key: "page", label: "Pages" }, { key: "policy", label: "Policies" }, { key: "notFound", label: "Page not found" },
 ];
-const VIEWS = [["desktop", "Computer", Monitor, "100%"], ["tablet", "Tablet", Tablet, "768px"], ["phone", "Phone", Smartphone, "390px"]] as const;
 
 type HistoryAction = { type: "change"; next: ThemeDocument; topic: string | null } | { type: "undo" } | { type: "redo" } | { type: "load"; document: ThemeDocument };
 function historyReducer(h: edit.History, a: HistoryAction): edit.History {
@@ -62,7 +62,7 @@ export function ThemeEditor({
   const doc = history.present;
   const [page, setPage] = useState<PageTemplateKey>("home");
   const [selected, setSelected] = useState<Selected>(null);
-  const [view, setView] = useState<(typeof VIEWS)[number][0]>("desktop");
+  const [view, setView] = useState<Screen>("desktop");
   const [showPreview, setShowPreview] = useState(false); // small screens show one side at a time
   const [changed, setChanged] = useState(hasChanges);
   const [problems, setProblems] = useState<ThemeProblem[]>([]);
@@ -277,8 +277,10 @@ export function ThemeEditor({
   const path = samplePaths[page];
 
   return (
-    <div className="flex h-[calc(100dvh-7rem)] min-h-140 flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white">
+    // The whole window: next to the menu of the dashboard a shop for computers has no room.
+    <div className="fixed inset-0 z-45 flex flex-col overflow-hidden bg-white">
       <header className="flex flex-wrap items-center gap-2 border-b border-neutral-200 px-3 py-2">
+        <Link href={`/dashboard/stores/${storeId}`} prefetch={false} aria-label="Back to the dashboard" className="flex h-10 items-center gap-2 rounded-lg px-2 text-sm hover:bg-neutral-100"><ArrowLeft className="h-4 w-4" aria-hidden /><span className="max-lg:sr-only">Dashboard</span></Link>
         <h1 className="sr-only">Store design</h1>
         <label className="flex items-center gap-2 text-sm">
           <span className="sr-only">Page to edit</span>
@@ -289,9 +291,7 @@ export function ThemeEditor({
             {PAGES.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
           </select>
         </label>
-        <div role="group" aria-label="Screen size" className="flex max-lg:hidden">
-          {VIEWS.map(([key, label, Icon]) => <button key={key} type="button" aria-label={label} aria-pressed={view === key} onClick={() => setView(key)} className={clsx("flex h-10 w-10 items-center justify-center rounded-lg", view === key && "bg-neutral-100")}><Icon className="h-4 w-4" aria-hidden /></button>)}
-        </div>
+        <div className={clsx(!showPreview && "max-lg:hidden")}><ScreenButtons value={view} onChange={setView} /></div>
         <button type="button" aria-label="Undo" disabled={history.past.length === 0} className="flex h-10 w-10 items-center justify-center disabled:opacity-30" onClick={() => dispatch({ type: "undo" })}><Undo2 className="h-4 w-4" aria-hidden /></button>
         <button type="button" aria-label="Redo" disabled={history.future.length === 0} className="flex h-10 w-10 items-center justify-center disabled:opacity-30" onClick={() => dispatch({ type: "redo" })}><Redo2 className="h-4 w-4" aria-hidden /></button>
         <button type="button" className="min-h-10 rounded-lg border border-neutral-300 px-3 text-sm lg:hidden" onClick={() => setShowPreview(!showPreview)}>{showPreview ? "Edit" : "Preview"}</button>
@@ -343,7 +343,7 @@ export function ThemeEditor({
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[17rem_1fr_21rem]">
+      <div className="grid min-h-0 flex-1 lg:grid-cols-[16rem_minmax(0,1fr)_19rem] xl:grid-cols-[17rem_minmax(0,1fr)_21rem]">
         <nav aria-label="Sections" className={clsx("overflow-y-auto border-r border-neutral-200 p-2", (showPreview || selected) && "max-lg:hidden")}>
           {sectionList("header", "Header")}
           {sectionList(page, PAGES.find((p) => p.key === page)!.label)}
@@ -357,9 +357,9 @@ export function ThemeEditor({
             </ul>
           </section>
         </nav>
-        <div className={clsx("min-w-0 overflow-auto bg-neutral-100", !showPreview && "max-lg:hidden")}>
+        <div className={clsx("min-h-0 min-w-0 bg-neutral-100", !showPreview && "max-lg:hidden")}>
           {path ? (
-            <iframe key={page} ref={frame} title="Preview of your store" src={previewPath(storeId, path)} className="mx-auto block h-full bg-white" style={{ width: VIEWS.find((v) => v[0] === view)![3] }} />
+            <ScaledFrame key={page} frame={frame} title="Preview of your store" src={previewPath(storeId, path)} screen={view} />
           ) : <p className="p-10 text-center text-sm text-neutral-500">Add a {page === "product" ? "product" : page === "page" ? "page" : "policy"} first to see this here.</p>}
         </div>
         <aside aria-label="Settings" className={clsx("overflow-y-auto border-l border-neutral-200 p-4", (showPreview || !selected) && "max-lg:hidden")}>

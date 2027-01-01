@@ -920,22 +920,35 @@ model MediaAsset {
 
 /// Ordered product gallery, optionally tied to an option value such as a colour (roadmap Phase 3).
 model ProductMedia {
-  id            String              @id @default(cuid())
+  id            String               @id @default(cuid())
   storeId       String
-  store         Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store         Store                @relation(fields: [storeId], references: [id], onDelete: Cascade)
   productId     String
-  product       Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product       Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
   mediaId       String
-  media         MediaAsset          @relation(fields: [mediaId], references: [id], onDelete: NoAction)
-  position      Int                 @default(0)
+  media         MediaAsset           @relation(fields: [mediaId], references: [id], onDelete: NoAction)
+  position      Int                  @default(0)
   altOverride   String?
-  /// Ties the photo to a colour (or another option value).
+  /// Replaced by shownFor; still written for one release.
   optionValueId String?
-  optionValue   ProductOptionValue? @relation(fields: [optionValueId], references: [id], onDelete: SetNull)
-  createdAt     DateTime            @default(now())
+  optionValue   ProductOptionValue?  @relation(fields: [optionValueId], references: [id], onDelete: SetNull)
+  /// The choices it shows, at most one value of each option. None: it fits every variant.
+  shownFor      ProductMediaOption[]
+  createdAt     DateTime             @default(now())
 
   @@unique([productId, mediaId])
   @@index([productId, position])
+}
+
+/// Ties a photo to option values, such as "Red", or "Feeding" and "Red" (ADR-045).
+model ProductMediaOption {
+  productMediaId String
+  productMedia   ProductMedia       @relation(fields: [productMediaId], references: [id], onDelete: Cascade)
+  optionValueId  String
+  optionValue    ProductOptionValue @relation(fields: [optionValueId], references: [id], onDelete: Cascade)
+
+  @@id([productMediaId, optionValueId])
+  @@index([optionValueId])
 }
 
 /// Append-only history of every stock change (roadmap Phase 3). `variantId` has no foreign key on
@@ -998,13 +1011,14 @@ model ProductOption {
 }
 
 model ProductOptionValue {
-  id        String         @id @default(cuid())
+  id        String               @id @default(cuid())
   optionId  String
-  option    ProductOption  @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  option    ProductOption        @relation(fields: [optionId], references: [id], onDelete: Cascade)
   value     String
-  position  Int            @default(0)
+  position  Int                  @default(0)
   swatchHex String?
   media     ProductMedia[]
+  shownBy   ProductMediaOption[]
 
   @@unique([optionId, value])
 }

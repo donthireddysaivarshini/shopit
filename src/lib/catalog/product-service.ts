@@ -1,5 +1,6 @@
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import { PHOTO_OPTIONS, photoOptions } from "@/lib/catalog/photo-options";
 import type { ProductInput, ProductOptionInput } from "@/lib/catalog/product-input";
 import { redirectSlugTx } from "@/lib/catalog/slugs";
 import { planVariantDiff } from "@/lib/catalog/variant-diff";
@@ -35,30 +36,61 @@ async function checkReferences(tx: Tx, storeId: string, input: ProductInput): Pr
   }
 }
 
-/** Keeps the ids of options and values that stay, because photos point at them. */
-async function saveOptionsTx(tx: Tx, productId: string, options: ProductOptionInput[]): Promise<void> {
-  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-  const saved = await tx.productOption.findMany({ where: { productId }, include: { values: true } });
-  await tx.productOption.deleteMany({ where: { productId, id: { in: saved.filter((o) => !options.some((n) => same(n.name, o.name))).map((o) => o.id) } } });
-
-  for (const [position, option] of options.entries()) {
-    const old = saved.find((o) => same(o.name, option.name));
-    if (!old) {
-      await tx.productOption.create({
-        data: { productId, name: option.name, position, values: { create: option.values.map((v, i) => ({ ...v, position: i })) } },
-      });
-      continue;
-    }
-    await tx.productOption.update({ where: { id: old.id }, data: { name: option.name, position } });
-    await tx.productOptionValue.deleteMany({
-      where: { optionId: old.id, id: { in: old.values.filter((v) => !option.values.some((n) => same(n.value, v.value))).map((v) => v.id) } },
-    });
-    for (const [i, value] of option.values.entries()) {
-      const oldValue = old.values.find((v) => same(v.value, value.value));
-      if (oldValue) await tx.productOptionValue.update({ where: { id: oldValue.id }, data: { ...value, position: i } });
-      else await tx.productOptionValue.create({ data: { optionId: old.id, ...value, position: i } });
+/** Finds the saved row of each entry: by its id first, then by its name. Ids of other products find nothing. */
+function matchSaved<S extends { id: string }, N extends { id?: string }>(saved: S[], next: N[], nameOf: (row: S | N) => string): Map<N, S> {
+  const found = new Map<N, S>();
+  const free = new Set(saved);
+  for (const test of [(n: N, s: S) => n.id === s.id, (n: N, s: S) => nameOf(n).toLowerCase() === nameOf(s).toLowerCase()]) {
+    for (const entry of next) {
+      const row = found.has(entry) ? undefined : [...free].find((s) => test(entry, s));
+      if (!row) continue;
+      found.set(entry, row);
+      free.delete(row);
     }
   }
+  return found;
+}
+
+/** Keeps the ids of options and values that stay, also under another name, because photos point at them. */
+async function saveOptionsTx(tx: Tx, productId: string, options: ProductOptionInput[]): Promise<void> {
+  const saved = await tx.productOption.findMany({ where: { productId }, include: { values: true } });
+  const savedOption = matchSaved(saved, options, (o) => o.name);
+  const savedValue = new Map(options.flatMap((o) => [...matchSaved(savedOption.get(o)?.values ?? [], o.values, (v) => v.value)]));
+  const staying = new Set([...savedValue.values()].map((v) => v.id));
+  const gone = saved.flatMap((o) => o.values).filter((v) => !staying.has(v.id)).map((v) => v.id);
+  if (gone.length > 0) {
+    // "Feeding and Red" without Red must not become a photo of everything that is Feeding.
+    const loose = (await tx.productMedia.findMany({ where: { productId, shownFor: { some: { optionValueId: { in: gone } } } }, select: { id: true } })).map((m) => m.id);
+    await tx.productMediaOption.deleteMany({ where: { productMediaId: { in: loose } } });
+    await tx.productMedia.updateMany({ where: { id: { in: loose } }, data: { optionValueId: null } });
+    await tx.productOptionValue.deleteMany({ where: { id: { in: gone } } });
+  }
+  const kept = new Set([...savedOption.values()].map((o) => o.id));
+  await tx.productOption.deleteMany({ where: { productId, id: { in: saved.filter((o) => !kept.has(o.id)).map((o) => o.id) } } });
+
+  // Names are unique. Park those that change first, so "Red" and "Maroon" can swap.
+  for (const [option, old] of savedOption) if (option.name !== old.name) await tx.productOption.update({ where: { id: old.id }, data: { name: old.id } });
+  for (const [value, old] of savedValue) if (value.value !== old.value) await tx.productOptionValue.update({ where: { id: old.id }, data: { value: old.id } });
+
+  for (const [position, option] of options.entries()) {
+    const old = savedOption.get(option);
+    const { id: optionId } = old
+      ? await tx.productOption.update({ where: { id: old.id }, data: { name: option.name, position } })
+      : await tx.productOption.create({ data: { productId, name: option.name, position } });
+    for (const [i, value] of option.values.entries()) {
+      const data = { value: value.value, swatchHex: value.swatchHex, position: i };
+      const oldValue = savedValue.get(value);
+      if (oldValue) await tx.productOptionValue.update({ where: { id: oldValue.id }, data });
+      else await tx.productOptionValue.create({ data: { optionId, ...data } });
+    }
+  }
+}
+
+/** The value ids of a photo. When one of its choices no longer exists, it becomes a general photo. */
+function valueIdsOf(shownFor: Record<string, string>, values: { id: string; value: string; option: { name: string } }[]): string[] {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const ids = Object.entries(shownFor).map(([name, value]) => values.find((v) => same(v.option.name, name) && same(v.value, value))?.id);
+  return ids.every((id) => id !== undefined) ? [...new Set(ids as string[])] : [];
 }
 
 async function saveVariantsTx(tx: Tx, productId: string, rows: NonNullable<ProductInput["variants"]>["rows"]): Promise<void> {
@@ -139,9 +171,7 @@ async function saveDetailsTx(tx: Tx, storeId: string, productId: string, input: 
       input.photos.map((photo) => ({
         mediaId: photo.mediaId,
         alt: photo.alt,
-        optionValueId: values.find(
-          (v) => v.option.name.toLowerCase() === photo.optionName?.toLowerCase() && v.value.toLowerCase() === photo.optionValue?.toLowerCase()
-        )?.id,
+        optionValueIds: valueIdsOf(photo.shownFor, values),
       }))
     );
   }
@@ -291,7 +321,7 @@ export async function duplicateProduct(storeId: string, productId: string): Prom
         include: {
           variants: { where: { isActive: true } },
           options: { include: { values: true } },
-          media: { include: { optionValue: { include: { option: true } } } },
+          media: { include: { shownFor: PHOTO_OPTIONS }, orderBy: { position: "asc" } },
           faqs: true,
           modifierGroups: true,
           collections: { where: { collection: { type: "MANUAL" } } },
@@ -338,12 +368,8 @@ export async function duplicateProduct(storeId: string, productId: string): Prom
         },
         include: { options: { include: { values: true } } },
       });
-      await tx.productMedia.createMany({
-        data: media.map((m) => ({
-          storeId, productId: copy.id, mediaId: m.mediaId, position: m.position, altOverride: m.altOverride,
-          optionValueId: copy.options.find((o) => o.name === m.optionValue?.option.name)?.values.find((v) => v.value === m.optionValue?.value)?.id ?? null,
-        })),
-      });
+      const values = copy.options.flatMap((option) => option.values.map((v) => ({ ...v, option })));
+      await setProductPhotosTx(tx, storeId, copy.id, media.map((m) => ({ mediaId: m.mediaId, alt: m.altOverride ?? undefined, optionValueIds: valueIdsOf(photoOptions(m), values) })));
       return { id: copy.id, name: copy.name };
     }, TX)
     .catch(uniqueSlugError);

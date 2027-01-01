@@ -10,7 +10,7 @@ import type { ThemeGlobals } from "@/templates/shared/globals";
 
 export type SaveState = "saved" | "waiting" | "saving" | "failed" | "conflict";
 export const SAVE_TEXT: Record<SaveState, string> = { saved: "Saved", waiting: "Not saved yet", saving: "Saving...", failed: "Not saved", conflict: "Not saved" };
-const AUTOSAVE_MS = 1000;
+const AUTOSAVE_MS = 600;
 const cssOf = (doc: ThemeDocument) => globalStyle(doc.settings as unknown as ThemeGlobals) as Record<string, string>;
 
 /**

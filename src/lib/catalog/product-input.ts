@@ -14,13 +14,16 @@ const optionalLine = (max: number) => line(max).transform((v) => v || null);
 const optionalMoney = z.number().positive().max(10_000_000).nullish().transform((v) => (v ? rupeesToPaise(v) : null));
 const hex = z.string().regex(/^#[0-9a-f]{6}$/i).transform((v) => v.toLowerCase());
 
+const optionId = z.string().min(1).max(40).optional().catch(undefined);
 const optionSchema = z.object({
+  /** Set for an option or value that is saved already, so that another name is not another thing. */
+  id: optionId,
   name: line(40).min(1),
   values: z
     .array(
       z.union([
-        line(40).min(1).transform((value) => ({ value, swatchHex: null as string | null })),
-        z.object({ value: line(40).min(1), swatchHex: z.union([hex, z.literal("")]).nullish().transform((v) => v || null) }),
+        line(40).min(1).transform((value) => ({ value, swatchHex: null as string | null, id: undefined as string | undefined })),
+        z.object({ id: optionId, value: line(40).min(1), swatchHex: z.union([hex, z.literal("")]).nullish().transform((v) => v || null) }),
       ])
     )
     .min(1)
@@ -41,16 +44,20 @@ const variantSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
-const photoSchema = z.object({
-  mediaId: z.string().min(1),
-  alt: line(200).default(""),
-  optionName: z.string().optional(),
-  optionValue: z.string().optional(),
-});
+const photoSchema = z
+  .object({
+    mediaId: z.string().min(1),
+    alt: line(200).default(""),
+    /** The choices it shows, for example { Colour: "Red" }. Empty: it fits every variant. */
+    shownFor: z.record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(40)).optional(),
+    optionName: z.string().optional(),
+    optionValue: z.string().optional(),
+  })
+  .transform(({ optionName, optionValue, shownFor, ...photo }) => ({ ...photo, shownFor: shownFor ?? (optionName && optionValue ? { [optionName]: optionValue } : {}) }));
 
 const faqSchema = z.object({ question: line(300), answer: z.string().trim().max(2000) });
 
-export type ProductOptionInput = { name: string; values: { value: string; swatchHex: string | null }[] };
+export type ProductOptionInput = { id?: string; name: string; values: { id?: string; value: string; swatchHex: string | null }[] };
 
 export type ProductInput = {
   fields: {
@@ -136,7 +143,7 @@ function readNumber(formData: FormData, key: string, label: string, options: { m
 
 function readVariants(formData: FormData, declared: ProductOptionInput[], basePriceInPaise: number) {
   const rows = readList(formData, "variantsJson", variantSchema, "variants", MAX_VARIANT_COMBINATIONS);
-  const options: ProductOptionInput[] = declared.map((o) => ({ name: o.name, values: [...o.values] }));
+  const options: ProductOptionInput[] = declared.map((o) => ({ ...o, values: [...o.values] }));
 
   const variants = rows.map((row, i): IncomingVariantInput => {
     const given =
@@ -247,7 +254,7 @@ export function readProductForm(formData: FormData): { input: ProductInput; erro
     const declared = readList(formData, "optionsJson", optionSchema, "options", 3).map((option) => {
       if (names.has(option.name.toLowerCase())) throw new InputError(`The option "${option.name}" is listed twice.`);
       names.add(option.name.toLowerCase());
-      return { name: option.name, values: [...new Map(option.values.map((v) => [v.value.toLowerCase(), v])).values()] };
+      return { id: option.id, name: option.name, values: [...new Map(option.values.map((v) => [v.value.toLowerCase(), v])).values()] };
     });
     const variants = formData.has("variantsJson") ? readVariants(formData, declared, priceInPaise) : null;
 

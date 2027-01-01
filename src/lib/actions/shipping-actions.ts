@@ -12,7 +12,7 @@ import { logActivity } from "@/lib/audit";
 import { moveReturn, refundReturn, resolveExchange } from "@/lib/orders/returns";
 import { OrderError, type Actor } from "@/lib/orders/service";
 import { parcelSize } from "@/lib/shipping/parcel";
-import { createReturnPickup, createShipment, moveShipment } from "@/lib/orders/shipments";
+import { createReturnPickup, createShipment, editOwnTracking, moveShipment } from "@/lib/orders/shipments";
 import { RefundError } from "@/lib/payments/refunds";
 import type { StorePermission } from "@/lib/rbac";
 import { getWebhookOrigin } from "@/lib/request-origin";
@@ -96,15 +96,16 @@ export async function testShippingIntegrationAction(
 
 type ShipResult = { ok: boolean; awbNumber?: string; error?: string };
 
+const ownParcel = z.object({
+  courierName: z.string().trim().min(2, "Enter who delivers the parcel.").max(80),
+  trackingNumber: z.string().trim().max(60).regex(/^[\w./-]*$/, "The tracking number can hold letters, numbers and - . / only."),
+  trackingUrl: z.string().trim().max(500).refine((v) => v === "" || validateTrackingUrl(v) !== null, "The tracking link has to start with https://.").transform((v) => validateTrackingUrl(v)),
+});
 const parcelSchema = z.object({
   provider: z.enum(["SHIPROCKET", "SELF_SHIP", "MOCK"]).optional(),
   parcel: parcelSize.optional(),
   items: z.array(z.object({ orderItemId: z.string().min(1).max(60), quantity: z.number().int().min(0).max(999) })).max(100).optional(),
-  own: z.object({
-    courierName: z.string().trim().min(2, "Enter who delivers the parcel.").max(80),
-    trackingNumber: z.string().trim().max(60).regex(/^[\w./-]*$/, "The tracking number can hold letters, numbers and - . / only."),
-    trackingUrl: z.string().trim().max(500).refine((v) => v === "" || validateTrackingUrl(v) !== null, "The tracking link has to start with https://.").transform((v) => validateTrackingUrl(v)),
-  }).optional(),
+  own: ownParcel.optional(),
 });
 
 /** Runs an order step for staff and turns refusals into messages. */
@@ -126,6 +127,14 @@ export async function createOrderShipmentAction(storeId: string, orderId: string
     const { awbNumber } = await createShipment({ storeId, orderId, actor, ...parcelSchema.parse(input) });
     await logActivity({ storeId, actorUserId: actor.userId, action: "SHIPMENT_CREATED", entityType: "Order", entityId: orderId, metadata: { awbNumber } });
     return { awbNumber };
+  });
+}
+
+/** Carrier, number and link of a parcel the store sends itself. */
+export async function editParcelTrackingAction(storeId: string, shipmentId: string, input: z.input<typeof ownParcel>): Promise<{ ok: boolean; error?: string }> {
+  return asStaff(storeId, "ORDERS_FULFILL", true, async (actor) => {
+    await editOwnTracking({ storeId, shipmentId, own: ownParcel.parse(input), actor });
+    return {};
   });
 }
 

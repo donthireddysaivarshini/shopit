@@ -21,6 +21,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => (session.id ? { user: session } : null)) }));
 
 import { POST as upload } from "@/app/api/uploads/route";
+import { loadProductPage } from "@/lib/catalog/product-page";
+import { photosFor } from "@/lib/catalog/variant-picker";
 import { deleteMediaAssetAction, updateMediaAssetAction } from "@/lib/actions/media-actions";
 import { saveStoreOptionPresetAction } from "@/lib/actions/option-preset-actions";
 import {
@@ -62,7 +64,7 @@ describe("Phase 3: saving products and the photo library", () => {
       include: {
         variants: { orderBy: { sortOrder: "asc" } },
         options: { orderBy: { position: "asc" }, include: { values: { orderBy: { position: "asc" } } } },
-        media: { orderBy: { position: "asc" }, include: { optionValue: true } },
+        media: { orderBy: { position: "asc" }, include: { optionValue: true, shownFor: true } },
       },
     });
   async function send(file: Buffer, name = "a.png", toStore = storeId, folder = "products") {
@@ -196,6 +198,59 @@ describe("Phase 3: saving products and the photo library", () => {
     const { storageKey } = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: front.mediaId } });
     expect(await deleteMediaAssetAction(storeId, front.mediaId)).toEqual({ ok: true });
     expect(existsSync(path.join(process.cwd(), "public", "uploads", storageKey))).toBe(false);
+  });
+
+  it("ties photos to a colour, a type or both, and a new name or a removed value leaves nothing behind (ADR-045)", async () => {
+    const photos = await Promise.all([1, 2, 3, 4].map(async () => (await send(png)).body.mediaId));
+    const names = (values: Record<string, string>[]) => photos.map((mediaId, i) => ({ mediaId, shownFor: values[i] }));
+    const rows = (colours: string[]) => ["Feeding", "Non-Feeding"].flatMap((Type) => colours.map((Colour) => ({ optionValues: { Type, Colour }, inventory: 2 })));
+    expect(await create({
+      name: "Mapped Kurti", variantsJson: rows(["Red", "Blue"]),
+      optionsJson: [{ name: "Type", values: ["Feeding", "Non-Feeding"] }, { name: "Colour", values: [{ value: "Red", swatchHex: "#722F37" }, { value: "Blue", swatchHex: null }] }],
+      mediaJson: names([{ Type: "Feeding", Colour: "Red" }, { type: "non-feeding", colour: "red" }, { Colour: "Blue" }, {}]),
+    })).toBeNull();
+    const load = async () => {
+      const page = (await loadProductPage(storeId, "mapped-kurti", 0))!;
+      const shown = (selection: Record<string, string>) => photosFor(page.photos, selection).map((p) => photos.indexOf(page.product.media.find((m) => m.id === p.id)!.mediaId));
+      return { page, shown };
+    };
+    const first = await load();
+    expect([first.shown({ Type: "Feeding", Colour: "Red" }), first.shown({ Type: "Non-Feeding", Colour: "Red" }), first.shown({ Type: "Feeding", Colour: "Blue" })]).toEqual([[0], [1], [2]]);
+    expect(first.page.purchase.options.find((o) => o.name === "Colour")!.values[0]).toEqual({ value: "Red", hex: "#722f37" });
+
+    // "Red" becomes "Wine Red" and "Colour" becomes "Shade"; photos and variants stay tied.
+    const before = await bySlug("mapped-kurti");
+    const ids = (p: typeof before) => p.options.map((o) => ({ id: o.id, name: o.name, values: o.values.map((v) => ({ id: v.id, value: v.value, swatchHex: v.swatchHex })) }));
+    const [type, colour] = ids(before);
+    const red = colour.values[0].id;
+    const renamed = { ...colour, name: "Shade", values: [{ ...colour.values[0], value: "Blue" }, { ...colour.values[1], value: "Wine Red" }] }; // swapped names are the hard case
+    const newName = (c: string) => (c === "Red" ? "Blue" : "Wine Red");
+    const variantsJson = before.variants.map((v) => {
+      const { Type, Colour } = v.optionValues as Record<string, string>;
+      return { id: v.id, optionValues: { Type, Shade: newName(Colour) } };
+    });
+    expect(await update(before.id, { name: "Mapped Kurti", optionsJson: [type, renamed], variantsJson, mediaJson: names([{ Type: "Feeding", Shade: "Blue" }, { Type: "Non-Feeding", Shade: "Blue" }, { Shade: "Wine Red" }, {}]) })).toBeNull();
+    const after = await bySlug("mapped-kurti");
+    expect(after.options[1].values.find((v) => v.value === "Blue")!.id).toBe(red);
+    expect(after.variants.map((v) => v.id).sort()).toEqual(before.variants.map((v) => v.id).sort());
+    const second = await load();
+    expect([second.shown({ Type: "Feeding", Shade: "Blue" }), second.shown({ Type: "Feeding", Shade: "Wine Red" })]).toEqual([[0], [2]]);
+
+    // A copy has its own links.
+    expect((await duplicateProductAction(storeId, before.id)).error ?? null).toBeNull();
+    const links = (productId: string) => prisma.productMediaOption.findMany({ where: { productMedia: { productId } }, include: { optionValue: { include: { option: true } } } });
+    const copy = await prisma.product.findFirstOrThrow({ where: { storeId, slug: { startsWith: "mapped-kurti-copy" } } });
+    expect((await links(copy.id)).map((l) => l.optionValue.option.productId)).toEqual(Array(5).fill(copy.id));
+
+    // "Blue" (once red) goes. Its photos must not turn into photos of everything that is "Feeding", and the form need not send photos.
+    const left = { ...renamed, values: [renamed.values[1]] };
+    expect(await update(before.id, { name: "Mapped Kurti", optionsJson: [type, left], variantsJson: variantsJson.filter((v) => v.optionValues.Shade === "Wine Red") })).toBeNull();
+    expect((await links(before.id)).map((l) => l.optionValue.value)).toEqual(["Wine Red"]);
+    expect(await links(copy.id)).toHaveLength(5);
+
+    // Ids of another product in the form change nothing there.
+    await create({ name: "Other Kurti", optionsJson: [{ id: type.id, name: "Type", values: [{ id: type.values[0].id, value: "Stolen" }] }], variantsJson: [{ optionValues: { Type: "Stolen" } }] });
+    expect(await prisma.productOptionValue.findUniqueOrThrow({ where: { id: type.values[0].id } })).toMatchObject({ value: "Feeding", optionId: type.id });
   });
 
   it("does not let one store use, rename or delete a photo of another", async () => {

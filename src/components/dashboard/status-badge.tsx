@@ -22,7 +22,7 @@ const STYLES: Record<string, string> = {
   FAILED: "bg-white text-black ring-black",
 };
 
-export function StatusBadge({ status }: { status: string }) {
+export function StatusBadge({ status, label }: { status: string; /** Better words than the name of the status. */ label?: string }) {
   return (
     <span
       className={clsx(
@@ -30,7 +30,7 @@ export function StatusBadge({ status }: { status: string }) {
         STYLES[status] ?? "bg-neutral-100 text-neutral-700 ring-neutral-300"
       )}
     >
-      {status.replace(/_/g, " ")}
+      {label ?? status.replace(/_/g, " ")}
     </span>
   );
 }

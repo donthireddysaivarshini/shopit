@@ -68,8 +68,7 @@ test("the customiser shows a working preview that only the team can open", async
   const storeId = await openDemoStoreDashboard(page);
   await page.goto(`/dashboard/stores/${storeId}/customize`);
   const preview = page.frameLocator('iframe[title="Preview of your store"]');
-  await expect(preview.getByRole("status").first()).toContainText(/Preview/, { timeout: 30_000 });
-  await expect(preview.getByRole("link", { name: /^Demo Coffee Co\./ }).first()).toBeVisible();
+  await expect(preview.getByRole("link", { name: /^Demo Coffee Co\./ }).first()).toBeVisible({ timeout: 30_000 });
 
   const stranger = await (await browser.newContext()).newPage();
   await stranger.goto(`/preview/${storeId}`);

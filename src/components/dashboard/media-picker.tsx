@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { thumbnailUrl } from "@/lib/image-sizes";
 
-export type LibraryPhoto = { mediaId: string; url: string; alt: string };
+export type LibraryPhoto = { mediaId: string; url: string; alt: string; /** Only right after an upload. */ fileName?: string };
 
 export async function uploadPhoto(storeId: string, file: File, folder: "products" | "theme" | "general"): Promise<LibraryPhoto> {
   const body = new FormData();
@@ -15,7 +15,7 @@ export async function uploadPhoto(storeId: string, file: File, folder: "products
   const res = await fetch("/api/uploads", { method: "POST", body }).catch(() => null);
   const data = (await res?.json().catch(() => null)) as (Partial<LibraryPhoto> & { error?: string }) | null;
   if (!res?.ok || !data?.mediaId || !data.url) throw new Error(`${file.name}: ${data?.error ?? "the upload failed. Please try again."}`);
-  return { mediaId: data.mediaId, url: data.url, alt: data.alt ?? "" };
+  return { mediaId: data.mediaId, url: data.url, alt: data.alt ?? "", fileName: file.name };
 }
 
 /** Upload new photos or choose ones the store already has. */

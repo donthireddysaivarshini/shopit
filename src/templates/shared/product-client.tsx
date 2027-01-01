@@ -148,9 +148,9 @@ export function ProductMain({
   const picker = useRef<HTMLDivElement>(null);
 
   const variant = selectedVariant(variants, options, selection);
-  const ofColour = photosFor(photos, selection);
+  const ofChoice = photosFor(photos, selection);
   // The first photo is the picture of the video until it plays.
-  const shots: ProductPhoto[] = videoUrl ? [...ofColour, { ...(ofColour[0] ?? { url: "", width: null, height: null, blurDataUrl: null, position: "50% 50%", option: null }), id: "video", alt: `Video of ${name}`, videoUrl }] : ofColour;
+  const shots: ProductPhoto[] = videoUrl ? [...ofChoice, { ...(ofChoice[0] ?? { url: "", width: null, height: null, blurDataUrl: null, position: "50% 50%", options: {} }), id: "video", alt: `Video of ${name}`, videoUrl }] : ofChoice;
   const chosen = single ?? variant;
   const anyToBuy = !launchAt && !choicesBlocked(groups) && (single ? single.canBuy : variants.some((v) => v.canBuy));
   const extra = groups.flatMap((g) => g.options).reduce((sum, o) => sum + (chosenIds.includes(o.id) ? o.priceInPaise : 0), 0);
@@ -222,7 +222,7 @@ export function ProductMain({
   const total = chosen && food ? `, ${formatPaise((chosen.priceInPaise + extra) * amount)}` : "";
   const addLabel = !anyToBuy ? "Sold out" : pending ? "Adding..." : food ? `Add to order${total}` : design === "classic" || design === "electronics" ? "Add to cart" : "Add to bag";
 
-  const gallery = <Gallery key={shots[0]?.id} photos={shots} settings={settings} soldOut={!anyToBuy && !launchAt} square={design !== "fashion" && design !== "minimal"} />;
+  const gallery = <Gallery key={shots.map((s) => s.id).join()} photos={shots} settings={settings} soldOut={!anyToBuy && !launchAt} square={design !== "fashion" && design !== "minimal"} />;
   const priceBlock = (
         <div aria-live="polite">
           <p className="flex flex-wrap items-baseline gap-3">{price}</p>

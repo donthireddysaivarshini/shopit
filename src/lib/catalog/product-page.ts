@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { findProductCards, toResolvedImage } from "@/lib/catalog/product-cards";
+import { PHOTO_OPTIONS, photoOptions } from "@/lib/catalog/photo-options";
 import { CHOICE_GROUPS } from "@/lib/catalog/choices";
 import type { PickerOption, PickerVariant } from "@/lib/catalog/variant-picker";
 import { reviewsAreOn } from "@/lib/review-service";
@@ -12,14 +13,14 @@ const VISIBLE = { status: "ACTIVE" as const, isActive: true, deletedAt: null };
 const include = {
   variants: { where: { isActive: true }, orderBy: { sortOrder: "asc" } },
   options: { orderBy: { position: "asc" }, include: { values: { orderBy: { position: "asc" } } } },
-  media: { orderBy: { position: "asc" }, include: { media: true, optionValue: { include: { option: true } } } },
+  media: { orderBy: { position: "asc" }, include: { media: true, shownFor: PHOTO_OPTIONS } },
   faqs: { orderBy: { sortOrder: "asc" } },
   modifierGroups: CHOICE_GROUPS,
   sizeChart: true,
   category: { include: { parent: true } },
 } satisfies Prisma.ProductInclude;
 
-export type ProductPhoto = ResolvedImage & { id: string; option: { name: string; value: string } | null; videoUrl?: string };
+export type ProductPhoto = ResolvedImage & { id: string; /** The choices it shows; empty when it fits all. */ options: Record<string, string>; videoUrl?: string };
 export type Purchase = {
   options: PickerOption[];
   variants: PickerVariant[];
@@ -69,7 +70,7 @@ export async function loadProductPage(storeId: string, slug: string, lowStockFro
     photos: product.media.map((m): ProductPhoto => ({
       ...toResolvedImage(m.media, m.altOverride || m.media.alt || product.name),
       id: m.id,
-      option: m.optionValue ? { name: m.optionValue.option.name, value: m.optionValue.value } : null,
+      options: photoOptions(m),
     })),
     /** Shown after the photos of every colour. */
     video: video && { url: video.url },

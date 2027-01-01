@@ -192,6 +192,24 @@ export async function moveShipment(input: { storeId: string; shipmentId: string;
   }
 }
 
+/** A store that sends parcels itself often learns the number later, or typed it wrong. Booked couriers keep theirs. */
+export async function editOwnTracking(input: { storeId: string; shipmentId: string; own: NonNullable<NewShipment["own"]>; actor: Actor }): Promise<void> {
+  const { storeId, shipmentId, own, actor } = input;
+  const found = await prisma.shipment.findFirst({ where: { id: shipmentId, storeId }, select: { orderId: true } });
+  if (!found) throw new OrderError("Parcel not found.");
+  await prisma.$transaction(async (tx) => {
+    const order = await lockOrderTx(tx, storeId, found.orderId);
+    const now = await tx.shipment.findUniqueOrThrow({ where: { id: shipmentId } });
+    if (now.provider !== "SELF_SHIP" || now.direction !== "FORWARD") throw new OrderError("The courier gave this parcel its number. It cannot be changed here.");
+    if (["PENDING", "DELIVERED", "RTO_DELIVERED", "CANCELLED", "LOST"].includes(now.status)) throw new OrderError("This parcel is finished, so its tracking cannot be changed any more.");
+    if (now.courierName === own.courierName && now.awbNumber === own.trackingNumber && now.trackingUrl === own.trackingUrl) return;
+    await tx.shipment.update({ where: { id: shipmentId }, data: { courierName: own.courierName, awbNumber: own.trackingNumber, trackingUrl: own.trackingUrl } });
+    await tx.order.update({ where: { id: order.id }, data: { courierName: own.courierName, trackingNumber: own.trackingNumber } });
+    const message = `Tracking changed: ${own.courierName}${own.trackingNumber && `, tracking number ${own.trackingNumber}`}.`;
+    await addOrderEventTx(tx, order, { type: "TRACKING_EDITED", message, actor, visible: true, metadata: { shipmentId } });
+  }, ORDER_TX);
+}
+
 /** Before our own change, so that we never call a parcel cancelled that the courier still collects. */
 export async function cancelWithCourier(shipment: { storeId: string; provider: string; awbNumber: string }): Promise<void> {
   if (shipment.provider === "SELF_SHIP" || !shipment.awbNumber) return;
