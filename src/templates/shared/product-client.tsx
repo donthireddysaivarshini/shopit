@@ -15,7 +15,7 @@ import { checkChoices, choicesBlocked, defaultChoices, type ChoiceGroup } from "
 import type { DesignKey } from "../core/define";
 import { CompareToggle, Countdown, NotifyMe } from "./card-client";
 import { ChoiceFields, NoteField } from "./choice-fields";
-import { RememberProduct, showMessage, useShop, WishlistHeart } from "./shop-client";
+import { announceAdded, RememberProduct, showMessage, useShop, WishlistHeart } from "./shop-client";
 
 type Settings = {
   galleryLayout: "left" | "bottom" | "stacked"; imageFit: "contain" | "cover"; enableZoom: boolean; stickyGallery: boolean; showSku: boolean;
@@ -200,7 +200,8 @@ export function ProductMain({
       if ("added" in result && result.added) track({ type: "cart_item_added", item: result.added });
       if (then === "checkout") router.push(paths.checkout);
       else {
-        showMessage({ text: ("notice" in result && result.notice) || (food ? "Added to your order" : "Added to bag"), link: { href: paths.cart, label: food ? "View order" : "View bag" } });
+        const notice = "notice" in result && result.notice;
+        announceAdded(shop, notice || (food ? "Added to your order" : "Added to bag"), food ? "View order" : "View bag", Boolean(notice));
         router.refresh();
       }
     });

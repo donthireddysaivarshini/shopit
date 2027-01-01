@@ -43,6 +43,7 @@ const LAYOUT = [
   s.select("containerWidth", "Page width", [{ value: "narrow", label: "Narrow" }, { value: "default", label: "Normal" }, { value: "wide", label: "Wide" }, { value: "full", label: "Full" }], "wide"),
   s.select("sectionSpacing", "Space between sections", [{ value: "compact", label: "Little" }, { value: "comfortable", label: "Normal" }, { value: "spacious", label: "Much" }], "comfortable"),
   s.select("productGridGap", "Space between products", [{ value: "tight", label: "Tight" }, { value: "normal", label: "Normal" }], "tight"),
+  s.select("afterAdd", "After adding to the bag", [{ value: "message", label: "Show a short message" }, { value: "drawer", label: "Open the bag at the side" }], "message"),
   s.checkbox("animations", "Movement and fading", true),
 ] as const;
 const PRODUCT_CARD = [

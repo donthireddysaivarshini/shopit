@@ -9,7 +9,7 @@ import { addToCartAction } from "@/lib/actions/cart-actions";
 import { MAX_COMPARE } from "@/lib/catalog/compare";
 import { notifyMeAction } from "@/lib/actions/shop-actions";
 import { track } from "@/lib/tracking/events";
-import { showMessage, useShop } from "./shop-client";
+import { announceAdded, showMessage, useShop } from "./shop-client";
 
 /** Puts a product without choices into the bag from a list. */
 export function QuickAdd({ productId, name, label, className, compact = false }: { productId: string; name: string; label: string; className?: string; compact?: boolean }) {
@@ -33,7 +33,8 @@ export function QuickAdd({ productId, name, label, className, compact = false }:
             return;
           }
           if ("added" in result && result.added) track({ type: "cart_item_added", item: result.added });
-          showMessage({ text: ("notice" in result && result.notice) || `${name} is in your bag`, link: { href: shop.cartHref, label: "View bag" } });
+          const notice = "notice" in result && result.notice;
+          announceAdded(shop, notice || `${name} is in your bag`, "View bag", Boolean(notice));
           router.refresh();
         })
       }

@@ -12,7 +12,7 @@ import { formatPaise } from "@/lib/money";
 import type { ProductCardData } from "../core/settings";
 
 /** What small parts anywhere on the page need to know about this shop and shopper. */
-type Shop = { param: string; storeId: string; wishlist: string[]; cartHref: string };
+type Shop = { param: string; storeId: string; wishlist: string[]; cartHref: string; /** The bag opens at the side after adding. */ drawer?: boolean };
 const ShopContext = createContext<Shop | null>(null);
 
 export function ShopProvider({ shop, children }: { shop: Shop; children: ReactNode }) {
@@ -25,6 +25,13 @@ export const useShop = () => useContext(ShopContext);
 type Message = { text: string; link?: { href: string; label: string } };
 const TOAST = "shop:message";
 export const showMessage = (message: Message) => window.dispatchEvent(new CustomEvent<Message>(TOAST, { detail: message }));
+
+export const BAG_OPEN = "shop:bag";
+/** Something went into the bag: the bag itself, or a short message, as the merchant wants it. News always gets its message. */
+export function announceAdded(shop: Shop, text: string, linkLabel: string, isNews: boolean) {
+  if (shop.drawer) window.dispatchEvent(new Event(BAG_OPEN));
+  if (!shop.drawer || isNews) showMessage({ text, link: { href: shop.cartHref, label: linkLabel } });
+}
 
 export function Messages() {
   const [message, setMessage] = useState<Message | null>(null);

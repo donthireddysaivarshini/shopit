@@ -33,6 +33,17 @@ test("a visitor explores the fashion demo from the home page up to the last step
   await choose(/^M(\s|$)/);
   await shot(page, "demo-product");
   await page.getByRole("main").getByRole("button", { name: "Add to bag" }).first().click();
+  // The bag opens at the side: change it there, close it with the keyboard, and the page is as before.
+  const bag = page.getByRole("dialog", { name: "Your bag" });
+  await expect(bag.getByRole("link", { name: "Embroidered Festive Kurta" })).toBeVisible({ timeout: 25_000 });
+  await bag.getByRole("button", { name: /^One more of/ }).click();
+  await expect(bag.locator("output")).toHaveText("2", { timeout: 20_000 });
+  await bag.getByRole("button", { name: /^One less of/ }).click();
+  await expect(bag.locator("output")).toHaveText("1", { timeout: 20_000 });
+  expect(await serious(page)).toEqual([]);
+  await shot(page, "bag-at-the-side");
+  await page.keyboard.press("Escape");
+  await expect(bag).toBeHidden();
   await expect(page.getByRole("link", { name: "Bag, 1 item" })).toBeVisible({ timeout: 25_000 });
   await page.goto(storeUrl("demo-fashion", "/checkout"));
   await fillCheckout(page, "Curious Visitor");

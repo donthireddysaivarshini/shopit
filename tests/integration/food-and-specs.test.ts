@@ -11,7 +11,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), updateTag: vi.fn(), unst
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); }, notFound: () => { throw new Error("NEXT_NOT_FOUND"); } }));
 vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session } : null) }));
 
-import { addToCartAction, removeFromCartAction, setCartItemQuantityAction } from "@/lib/actions/cart-actions";
+import { addToCartAction, getBagAction, removeFromCartAction, setCartItemQuantityAction } from "@/lib/actions/cart-actions";
 import { checkoutAction, quoteCheckoutAction } from "@/lib/actions/checkout-actions";
 import { addSpecSetAction } from "@/lib/actions/custom-field-actions";
 import { deleteChoiceGroupAction, kitchenStepAction, pauseOrdersAction, saveChoiceGroupAction, saveOrderingAction, setDishSoldOutAction, setOptionAvailableAction, type OrderingInput } from "@/lib/actions/food-actions";
@@ -125,6 +125,14 @@ describe("Food to order and technical products", () => {
     await setOptionAvailableAction(a, option.Olives, false);
     expect((await add({ options: ["Classic", "Olives"] })).error).toBe("Olives is not available right now.");
     await setOptionAvailableAction(a, option.Olives, true);
+  });
+
+  it("the bag at the side shows this shop's bag with today's prices", async () => {
+    await add({ size: "Large", options: ["Classic", "Corn"] });
+    const view = await getBagAction("x");
+    expect(view).toMatchObject({ itemsInPaise: 69900, hasProblems: false, lines: [{ name: "Garden Pizza", label: "Large, Classic, Corn", quantity: 1, unitPriceInPaise: 69900 }] });
+    visitStore(fx.storeB.subdomain);
+    expect(await getBagAction("x")).toEqual({ lines: [], itemsInPaise: 0, hasProblems: false });
   });
 
   it("a guest's bag never outgrows its cookie", async () => {

@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { cartLineKey, clearCart, getCart, getCoupon, itemKey, MAX_CART_LINES, saveCoupon, updateCart, type CartItem } from "@/lib/cart";
 import { cleanNote, MAX_CHOICES } from "@/lib/catalog/choices";
-import { checkItems } from "@/lib/checkout/bag";
+import { checkItems, type BagLine } from "@/lib/checkout/bag";
+import { storefrontPath } from "@/lib/storefront-url";
 import { quoteBag, type QuoteStore } from "@/lib/checkout/quote";
 import { allowAttempt, TOO_MANY } from "@/lib/client-limit";
 import { getActionStore, STORE_UNAVAILABLE } from "@/lib/request-store";
@@ -88,6 +89,22 @@ export async function removeFromCartAction(subdomainParam: string, productId: st
   const key = cartLineKey(productId, variantId, readExtras(formData));
   await updateCart(target.storeId, (items) => items.filter((i) => !same(i, key)));
   revalidatePath(target.path, "layout");
+}
+
+export type BagView = { lines: (Pick<BagLine, "key" | "productId" | "variantId" | "optionIds" | "note" | "name" | "label" | "imageUrl" | "imageAlt" | "unitPriceInPaise" | "quantity" | "max"> & { href: string })[]; itemsInPaise: number; hasProblems: boolean };
+
+/** The bag of this browser for the panel at the side; prices and stock as they are now. */
+export async function getBagAction(subdomainParam: string): Promise<BagView> {
+  const target = await getActionStore(subdomainParam);
+  if (!target) return { lines: [], itemsInPaise: 0, hasProblems: false };
+  const bag = await checkItems(target.store, await getCart(target.storeId));
+  return {
+    lines: bag.lines.map(({ key, productId, variantId, optionIds, note, name, label, imageUrl, imageAlt, unitPriceInPaise, quantity, max, slug }) => ({
+      key, productId, variantId, optionIds, note, name, label, imageUrl, imageAlt, unitPriceInPaise, quantity, max, href: storefrontPath(subdomainParam, `/products/${slug}${variantId ? `?variant=${variantId}` : ""}`),
+    })),
+    itemsInPaise: bag.lines.reduce((sum, l) => sum + l.unitPriceInPaise * l.quantity, 0),
+    hasProblems: bag.unavailable.length > 0 || bag.notices.length > 0,
+  };
 }
 
 /** The shopper has seen the messages about changed prices and lowered numbers: keep the new state. */

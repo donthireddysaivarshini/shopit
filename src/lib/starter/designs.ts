@@ -33,6 +33,7 @@ export const DESIGNS: Record<string, Design> = {
     photos: ["hero-wide", "hero-tall", "hero2-wide", "hero2-tall", "loom"],
     draw(d, { image, category }) {
       Object.assign(d.settings.colors, { primary: "#3b1a26", primaryText: "#ffffff", accent: "#e0a93b", accentText: "#1f1208", background: "#fffdfa", surface: "#f6efe6", border: "#e6dccd", text: "#1f1417", mutedText: "#66565a" });
+      Object.assign(d.settings.layout, { afterAdd: "drawer" });
       const { sections: home } = d.templates.home;
       const slides = home.hero;
       const first = slides.blocks!["slide-1"];

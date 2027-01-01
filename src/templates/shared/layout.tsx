@@ -31,7 +31,7 @@ export type FrameData = {
   mustShowPoweredBy: boolean;
 };
 
-export function PageRoot({ globals, shop, editing, children }: { globals: ThemeGlobals; /** Inside the editor every font can be chosen without loading the page again. */ editing: boolean; shop: { param: string; storeId: string; wishlist: string[]; cartHref: string }; children: ReactNode }) {
+export function PageRoot({ globals, shop, editing, children }: { globals: ThemeGlobals; /** Inside the editor every font can be chosen without loading the page again. */ editing: boolean; shop: { param: string; storeId: string; wishlist: string[]; cartHref: string; drawer?: boolean }; children: ReactNode }) {
   const t = globals.typography;
   return (
     <div

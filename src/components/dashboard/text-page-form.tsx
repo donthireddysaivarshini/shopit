@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useKeptForm } from "@/components/dashboard/use-kept-form";
 import { RichText } from "@/components/storefront/rich-text";
 import { Button } from "@/components/ui/button";
@@ -56,8 +56,10 @@ export function TextEditor({ name, value, onChange, id, rows = 16, maxLength = 1
 }
 
 export function TextPageForm({
-  action, saved, kind, menus = [], standardText,
+  action, saved, kind, menus = [], standardText, photo,
 }: {
+  /** The field for a photo, on pages the merchant writes. */
+  photo?: ReactNode;
   action: (state: PageFormState, data: FormData) => Promise<PageFormState>; saved: Saved; kind: "page" | "policy"; menus?: { id: string; name: string }[]; standardText?: { title: string; contentMd: string };
 }) {
   const { state, pending, onSubmit } = useKeptForm(action, { error: null });
@@ -76,6 +78,7 @@ export function TextPageForm({
         <Label htmlFor="page-content">Text</Label>
         <TextEditor id="page-content" name="contentMd" value={text} onChange={setText} />
       </div>
+      {photo}
       {standardText && (
         <div className="rounded-lg border border-neutral-200 p-4 text-sm">
           <button type="button" className="underline" aria-expanded={comparing} onClick={() => setComparing(!comparing)}>Create from my store details</button>

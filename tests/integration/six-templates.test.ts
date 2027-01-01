@@ -12,6 +12,10 @@ vi.mock("next/font/local", async () => ({ default: (await import("../lib/fonts-m
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({}), redirect: (url: string) => { throw new Error(`REDIRECT:${url}`); }, notFound: () => { throw new Error("NOT_FOUND"); } }));
 vi.mock("@/lib/auth", () => ({ auth: async () => (session.id ? { user: session } : null) }));
 
+import { ThemeTextPage } from "@/components/storefront/theme-text-page";
+import { upsertPageAction } from "@/lib/actions/page-actions";
+import { toResolvedImage } from "@/lib/catalog/product-cards";
+import { findMediaUsage } from "@/lib/media";
 import { createStoreAction } from "@/lib/actions/store-actions";
 import { saveThemeDraftAction } from "@/lib/actions/theme-actions";
 import { starterKitFor } from "@/lib/starter/kits";
@@ -111,6 +115,26 @@ describe("Six templates", () => {
     const [ofA, ofB] = [await ids(a.id), await ids(b.id)];
     expect(ofA.filter((id) => ofB.includes(id))).toEqual([]);
     expect(ofA.filter((id) => JSON.stringify(document).includes(id)).length).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("a page can have a photo of this store, never one of another", async () => {
+    const [mine, other] = [await create("fashion", "about-a"), await create("fashion", "about-b")];
+    const [own, foreign] = await Promise.all([mine.id, other.id].map((storeId) => prisma.mediaAsset.findFirstOrThrow({ where: { storeId, kind: "IMAGE" } })));
+    Object.assign(session, { id: mine.ownerId });
+    const save = (imageMediaId: string) => {
+      const fd = new FormData();
+      Object.entries({ title: "Our story", contentMd: "We began small.", status: "PUBLISHED", imageMediaId, imagePlace: "SIDE" }).forEach(([k, v]) => fd.set(k, v));
+      return upsertPageAction(mine.id, null, { error: null }, fd).then((r) => r.error, (e: Error) => e.message);
+    };
+    expect(await save(foreign.id)).toMatch(/no longer in your library/);
+    expect(await save(own.id)).toMatch(/^REDIRECT:/);
+    expect(await prisma.page.findFirstOrThrow({ where: { storeId: mine.id, title: "Our story" } })).toMatchObject({ imageMediaId: own.id, imagePlace: "SIDE" });
+    visitStore(mine.subdomain);
+    const store = (await getStoreByParam(mine.subdomain))!;
+    const html = renderToStaticMarkup(await ThemeTextPage({ store, param: mine.subdomain, place: "page", title: "Our story", text: "We began small.", updatedAt: new Date(), path: "/pages/our-story", photo: { image: toResolvedImage(own), place: "SIDE" } }) as never);
+    expect(html).toContain(own.url);
+    // A photo on a page is in use, so it is not deleted by accident.
+    expect((await findMediaUsage(mine.id, own)).map((u) => u.label)).toContain('Page "Our story"');
   }, 60_000);
 
   it("a shop from before keeps its colour, words and announcement in the new design", async () => {

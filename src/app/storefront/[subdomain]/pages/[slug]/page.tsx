@@ -2,6 +2,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { isPreviewParam } from "@/lib/preview";
 import { storefrontPath } from "@/lib/storefront-url";
 import { prisma } from "@/lib/db";
+import { toResolvedImage } from "@/lib/catalog/product-cards";
 import { ThemeTextPage } from "@/components/storefront/theme-text-page";
 import { getStoreByParam } from "@/lib/store-resolution";
 import { pageMetadata, plainExcerpt } from "@/lib/storefront-seo";
@@ -40,5 +41,6 @@ export default async function StorefrontCmsPage({
     notFound();
   }
 
-  return <ThemeTextPage store={store} param={subdomain} place="page" title={page.title} text={page.contentMd} updatedAt={page.updatedAt} path={storefrontPath(subdomain, `/pages/${page.slug}`)} />;
+  const photo = page.imageMediaId ? await prisma.mediaAsset.findFirst({ where: { id: page.imageMediaId, storeId: store.id } }) : null;
+  return <ThemeTextPage store={store} param={subdomain} place="page" title={page.title} text={page.contentMd} photo={photo && { image: toResolvedImage(photo), place: page.imagePlace }} updatedAt={page.updatedAt} path={storefrontPath(subdomain, `/pages/${page.slug}`)} />;
 }

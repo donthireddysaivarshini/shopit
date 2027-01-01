@@ -15,7 +15,7 @@ function formOf(item: Item, quantity?: number): FormData {
 }
 const quiet = "inline-flex min-h-11 items-center text-sm underline underline-offset-4 disabled:opacity-50";
 
-function useQuantity(param: string, item: Item) {
+function useQuantity(param: string, item: Item, onChanged?: () => void) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
@@ -23,13 +23,14 @@ function useQuantity(param: string, item: Item) {
     start(async () => {
       const result = await setCartItemQuantityAction(param, item.productId, item.variantId ?? undefined, formOf(item, quantity));
       setMessage(result.error ?? result.notice ?? null);
+      onChanged?.();
       router.refresh();
     });
   return { pending, message, change };
 }
 
-export function BagLineControls({ param, item, quantity, max }: { param: string; item: Item; quantity: number; max: number }) {
-  const { pending, message, change } = useQuantity(param, item);
+export function BagLineControls({ param, item, quantity, max, onChanged }: { param: string; item: Item; quantity: number; max: number; onChanged?: () => void }) {
+  const { pending, message, change } = useQuantity(param, item, onChanged);
   const step = "flex h-11 w-11 items-center justify-center text-lg disabled:opacity-40";
   return (
     <div>

@@ -841,6 +841,8 @@ model Page {
   publishedAt    DateTime?
   seoTitle       String?
   seoDescription String?
+  imageMediaId   String?
+  imagePlace     String    @default("TOP") // "TOP" | "SIDE"
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 

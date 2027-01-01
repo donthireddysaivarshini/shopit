@@ -23,6 +23,8 @@ const pageSchema = z.object({
   status: z.enum(["DRAFT", "PUBLISHED"]).default("DRAFT"),
   seoTitle: optional(120, "The search title"),
   seoDescription: optional(320, "The search description"),
+  imageMediaId: z.string().max(40).default("").transform((v) => v || null),
+  imagePlace: z.enum(["TOP", "SIDE"]).catch("TOP"),
   addToMenuId: z.string().default("").transform((v) => v || null),
   expectedUpdatedAt: z.string().default(""),
 });
@@ -51,6 +53,7 @@ export async function upsertPageAction(storeId: string, pageId: string | null, _
       if (existing && expectedUpdatedAt && existing.updatedAt.toISOString() !== expectedUpdatedAt) {
         throw new PageError("Someone else changed this page after you opened it. Copy your text, reload the page and save again.");
       }
+      if (fields.imageMediaId && !(await tx.mediaAsset.findFirst({ where: { id: fields.imageMediaId, storeId, kind: "IMAGE" }, select: { id: true } }))) throw new PageError("This photo is no longer in your library. Choose another one.");
       const same = await tx.page.findUnique({ where: { storeId_slug: { storeId, slug } }, select: { id: true } });
       if (same && same.id !== pageId) throw new PageError(`Another page already uses the address "${slug}".`);
       const published = status === "PUBLISHED";

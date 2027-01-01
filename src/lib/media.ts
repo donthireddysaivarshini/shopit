@@ -122,7 +122,7 @@ export async function findMediaUsage(storeId: string, asset: Pick<MediaAsset, "i
       prisma.storeTheme.findMany({ where: { storeId }, select: { document: true } }),
       prisma.themeVersion.findMany({ where: { storeId }, select: { document: true } }),
     ]),
-    prisma.page.findMany({ where: { storeId }, select: { title: true, contentMd: true } }),
+    prisma.page.findMany({ where: { storeId }, select: { title: true, contentMd: true, imageMediaId: true } }),
     prisma.returnRequest.findMany({ where: { storeId, photos: { array_contains: [asset.id] } }, select: { order: { select: { orderNumber: true } } } }),
     prisma.review.findMany({ where: { storeId, media: { some: { mediaId: asset.id } } }, select: { authorName: true } }),
   ]);
