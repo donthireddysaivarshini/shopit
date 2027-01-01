@@ -64,7 +64,8 @@ export function Launch({ section, globals }: SectionProps<typeof launch>) {
   const product = s.product;
   if (!product) return null;
   const photo = s.image ?? product.images[0];
-  const button = buttonClass(globals.buttons.style, "min-h-13 px-8");
+  // On a band in the main colour a filled button takes the colours of the words.
+  const button = buttonClass(globals.buttons.style, "min-h-13 px-8 !border-(--fg) !bg-(--fg) !text-(--bg)");
   return (
     <Band id={section.id} settings={s} wide label={product.name}>
       <div className="grid md:grid-cols-2">

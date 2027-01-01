@@ -116,7 +116,7 @@ export function CategoryCircles({ section }: Props<typeof defs.categoryCircles>)
         )}
       >
         {s.categories.map((c) => (
-          <li key={c.id} className={clsx(phoneRow && "w-25 shrink-0 snap-start md:w-auto md:shrink", wideRow && "md:w-36")}>
+          <li key={c.id} className={clsx(phoneRow && "w-25 shrink-0 snap-start md:shrink", wideRow ? "md:w-36" : phoneRow && "md:w-auto")}>
             <CategoryTile category={c} round={clsx(phoneRow ? "rounded-full" : "rounded-(--r-corner)", wideRow ? "md:rounded-full" : "md:rounded-(--r-corner)")} accent={s.showAccentBorder && !wideRow} sizes={phoneRow ? "(min-width: 768px) 33vw, 100px" : "(min-width: 768px) 33vw, 50vw"} />
           </li>
         ))}
