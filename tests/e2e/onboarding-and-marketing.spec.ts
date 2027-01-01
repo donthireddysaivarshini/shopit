@@ -72,7 +72,9 @@ test.describe("Phase 4 Marketing Site, Pricing, Legal Pages & Onboarding Wizard"
     await page.goto(`/dashboard/stores/${storeId}/onboarding?step=4`);
     await expect(page.getByText(/Nobody can pay yet/)).toBeVisible({ timeout: 20_000 });
     await page.getByRole("link", { name: "Set up payments" }).click();
-    await page.getByLabel(/Enable Cash on Delivery/i).check({ timeout: 25_000 });
+    const cash = page.getByRole("switch", { name: /^Cash on delivery/ });
+    await cash.click({ timeout: 25_000 });
+    await expect(cash).toHaveAttribute("aria-checked", "true", { timeout: 25_000 });
     await page.getByRole("button", { name: /Save Cash on Delivery/i }).click();
     await expect(page.getByText(/COD settings saved/i)).toBeVisible({ timeout: 25_000 });
 
